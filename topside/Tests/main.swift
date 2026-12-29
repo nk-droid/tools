@@ -358,4 +358,48 @@ check(Cleaner.git(main, ["log", "--format=%s", "-1", "clean"]) == "two\n", "the 
 check(Cleaner.putBack(gone2.moved).isEmpty && Cleaner.git("\(lab)/clean", ["status", "--porcelain"]) == "" && FileManager.default.fileExists(atPath: "\(lab)/clean/node_modules/x"), "and it can be put back as it was")
 try? FileManager.default.removeItem(atPath: lab)
 
+// Subscriptions
+let jan = { (d: Int) in parseDay(String(format: "2027-01-%02d", d))!.addingTimeInterval(15 * 3600) }
+let listText = """
+{"how":"x","extra":{"keep":1},"subscriptions":[
+{"name":"Later","trialEnds":"2027-02-20","price":120,"every":"yearly","mine":"kept as is"},
+{"name":"Soon","plan":"Pro","trialEnds":"2027-01-12","price":9.99,"every":"month","cancel":"https://a.b/c","card":"Visa 1234"},
+{"name":"Rupees","trialEnds":"2027-01-20","price":499,"currency":"inr","every":"month","cancelBy":"2027-01-10"},
+{"name":"Credit","trialEnds":"2027-01-08","charges":false},{"name":"Usage","trialEnds":"2027-03-01","after":"pay as you go"},
+{"name":"No date","status":"trial","price":5},{"name":""},{"name":"Bad link","status":"trial","trialEnds":"2027-13-45","cancel":"file:///etc"},{"name":"Soon","trialEnds":"2027-01-12"},
+{"name":"Monthly","renews":"2026-10-31","price":20,"every":"month"},{"name":"Yearly","status":"active","renews":"2024-01-15","price":96,"every":"year"},
+{"name":"Weekly","renews":"2026-12-30","price":3,"every":"week"},{"name":"Plain","price":4,"every":"month"},{"name":"Pay","after":"pay as you go"}]}
+"""
+let subs = SubscriptionList.read(Data(listText.utf8))!
+func sub(_ n: String) -> Subscription { subs.first { $0.name == n }! }
+func next(_ n: String, _ d: Int) -> String? { sub(n).nextRenewal(jan(d)).map(dayText) }
+check(subs.count == 13 && Set(subs.map(\.id)).count == 13, "everything with a name is read, also one that is in the list twice")
+check(sub("Soon").status == .trial && sub("Monthly").status == .active && sub("Plain").status == .active, "without a status, something with an end date is a trial and the rest is active")
+check(dayText(sub("Soon").cancelBy!) == "2027-01-11" && dayText(sub("Rupees").cancelBy!) == "2027-01-10", "the last safe day is the day before, unless the list says otherwise")
+check(sub("Soon").daysLeft(jan(9)) == 2 && sub("Soon").daysLeft(jan(11)) == 0 && sub("Soon").daysLeft(jan(12)) == -1, "days are counted by the calendar")
+check([sub("Soon"), sub("Later"), sub("Credit"), sub("No date"), sub("Bad link"), sub("Monthly")].map { $0.group(jan(5)) } == [.decide, .trial, .trial, .decide, .decide, .active] && sub("Credit").group(jan(9)) == .cancelled, "soon and undated trials need a decision, and one that just stops doesn't")
+check(next("Monthly", 5) == "2027-01-31" && sub("Monthly").nextRenewal(parseDay("2027-02-02")!).map(dayText) == "2027-02-28" && sub("Monthly").nextRenewal(parseDay("2027-03-01")!).map(dayText) == "2027-03-31", "a plan that renews on the 31st stays there after February")
+check(next("Yearly", 15) == "2027-01-15" && next("Yearly", 16) == "2028-01-15" && next("Weekly", 7) == "2027-01-13" && next("Weekly", 6) == "2027-01-06" && next("Plain", 5) == nil, "yearly and weekly renewals roll on, and without a date there is none")
+check(sub("Soon").outcome(jan(5)) == "Then $9.99 a month from 12 Jan" && sub("Soon").outcome(jan(12)) == "Charges $9.99 a month today" && sub("Soon").outcome(jan(13)) == "Ended 12 Jan, may have charged $9.99 a month", "a trial says what happens if nothing is done")
+check(sub("Monthly").outcome(jan(5)) == "$20 a month, renews 31 Jan" && sub("Monthly").countdown(jan(5)) == "in 26 days" && sub("Plain").outcome(jan(5)) == "$4 a month" && sub("Pay").outcome(jan(5)) == "Pay as you go", "an active one says when it renews")
+check(sub("Rupees").cost == "₹499 a month" && sub("Later").cost == "$120 a year" && sub("Credit").outcome(jan(5)) == "Stops by itself on 8 Jan, no charge", "prices in words")
+check(monthlyTotal(subs.filter { $0.status == .trial }) == "₹499 and $19.99" && monthlyTotal(subs.filter { $0.status == .active }) == "$45", "monthly totals keep currencies apart, spread years and weeks, and leave out one-time prices")
+check(sub("Soon").page != nil && sub("Bad link").page == nil, "only web links open")
+check(["2027-01-03", "2027-01-04", "2027-01-08", "2027-01-10", "2027-01-11", "2027-01-12"].map { ChargeAlert.stage(sub("Soon"), parseDay($0)!) } == [nil, 1, 2, 3, 4, 5], "trial alerts a week, three days and a day before, on the day, and after")
+check([7, 8, 13, 14, 15, 16].map { ChargeAlert.stage(sub("Yearly"), jan($0)) } == [nil, 1, 1, 2, 2, nil] && ChargeAlert.stage(sub("Monthly"), jan(31)) == nil, "a yearly plan warns a week and a day before, a monthly one doesn't")
+check(ChargeAlert.due([sub("Soon")], told: [ChargeAlert.key(sub("Soon")): 2], now: jan(9)).isEmpty && ChargeAlert.due([sub("Soon")], told: [ChargeAlert.key(sub("Soon")): 2], now: jan(10)).count == 1 && ChargeAlert.due([sub("Credit"), sub("No date")], told: [:], now: jan(8)).isEmpty, "each one once, and none for a trial that just stops")
+check(ChargeAlert.key(sub("Yearly"), jan(10)) != ChargeAlert.key(sub("Yearly"), jan(20)), "next year's renewal warns again")
+func marked(_ d: Data, _ s: Subscription.Status?) -> (Data, Subscription) { let n = SubscriptionList.set(sub("Soon").id, s, in: d, now: jan(9))!; return (n, SubscriptionList.read(n)!.first { $0.id == sub("Soon").id }!) }
+let (d1, keptOne) = marked(Data(listText.utf8), .active), (d2, stopped) = marked(d1, .cancelled), (d3, back) = marked(d2, nil), (_, again) = marked(d1, .trial)
+check(keptOne.status == .active && dayText(keptOne.nextRenewal(jan(9))!) == "2027-01-12" && dayText(keptOne.nextRenewal(jan(20))!) == "2027-02-12" && ChargeAlert.stage(keptOne, jan(12)) == nil, "a kept trial goes on as active and renews from the day it ended")
+check(stopped.outcome(jan(9)) == "Cancelled 9 Jan" && ChargeAlert.stage(stopped, jan(11)) == nil && stopped.nextRenewal(jan(9)) == nil, "a cancelled one stops asking")
+check(back.status == .active && back.changed == nil && again.status == .trial, "undo goes back to what it was, and a kept trial can be open again")
+let whole = (try! JSONSerialization.jsonObject(with: d3)) as! [String: Any], text3 = String(decoding: d3, as: UTF8.self)
+check((whole["extra"] as? [String: Int]) == ["keep": 1] && text3.contains("kept as is") && text3.contains(": 9.99,") && text3.contains(": false") && (whole["subscriptions"] as! [Any]).count == 14, "nothing else in the list changes")
+check(SubscriptionList.read(Data("{\"subscriptions\": [".utf8)) == nil && SubscriptionList.set("t:x:y", .active, in: Data(listText.utf8)) == nil, "a broken list is never written over")
+let made = NSTemporaryDirectory() + "sb-subs-\(getpid())/subscriptions.json"
+SubscriptionList.create(made); let first = try? Data(contentsOf: URL(fileURLWithPath: made)); SubscriptionList.save(Data(listText.utf8), made); SubscriptionList.create(made)
+check(first.flatMap(SubscriptionList.read) == [] && SubscriptionList.read(try! Data(contentsOf: URL(fileURLWithPath: made)))!.count == 13 && (try! FileManager.default.attributesOfItem(atPath: made)[.posixPermissions] as! Int) == 0o600, "an empty list is made once, for this user only")
+try? FileManager.default.removeItem(atPath: (made as NSString).deletingLastPathComponent)
+
 print(failed == 0 ? "All passed" : "\(failed) failed"); exit(failed == 0 ? 0 : 1)
