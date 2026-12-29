@@ -321,4 +321,41 @@ let count: [String: Any] = ["type": "event_msg", "timestamp": "2026-12-29T15:14:
 xu.feed(line(count), history: false); xu.feed(line(count), history: false)
 check(xu.costs.count == 1 && abs(xu.costs[0].amount - (0.1 + 0.09 + 0.6)) < 1e-9, "Codex use counts once")
 
+// Cleanup, on projects made for the test.
+let lab = URL(fileURLWithPath: NSTemporaryDirectory()).resolvingSymlinksInPath().path + "/sb-lab-\(getpid())", main = lab + "/main"
+func sh(_ c: String) { let p = Process(); p.executableURL = URL(fileURLWithPath: "/bin/bash"); p.arguments = ["-c", "set -e; cd '\(lab)'; " + c]; p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice; try! p.run(); p.waitUntilExit(); if p.terminationStatus != 0 { check(false, "test setup: \(c.prefix(60))") } }
+try! FileManager.default.createDirectory(atPath: lab, withIntermediateDirectories: true)
+sh("""
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
+git init -q main; cd main; printf 'node_modules/\nplans/\ndist/\n' > .gitignore; echo '{}' > package.json; echo a > a.txt; mkdir plans; echo p > plans/p.md; git add .; git commit -qm one
+for n in clean dirty untracked loose own shared locked fresh busy; do git worktree add -q ../$n -b $n; done
+cd ../clean; mkdir node_modules dist; head -c 3000000 /dev/urandom > node_modules/x; echo b > dist/b; echo c > c.txt; git add .; git commit -qm two
+cd ../dirty; echo z >> a.txt; cd ../untracked; echo z > new.txt
+cd ../loose; git checkout -q --detach; echo y > y; git add .; git commit -qm lost
+cd ../own; mkdir plans; echo mine > plans/p.md; cd ../shared; mkdir plans; echo p > plans/p.md
+cd ../main; git worktree lock ../locked
+for d in .git/worktrees/*; do [ $d = .git/worktrees/fresh ] || touch -t 202601010000 $d/HEAD $d/logs/HEAD; done
+""")
+func verdict(_ n: String) -> String { switch Cleaner.judge(copy: "\(lab)/\(n)", busy: ["\(lab)/busy/src"]) { case .fine: return "fine"; case .keep(_, let w): return w; case .notACopy: return "no copy" } }
+check(verdict("clean") == "fine" && verdict("shared") == "fine", "a copy with everything committed can go")
+check(verdict("dirty").contains("committed") && verdict("untracked").contains("committed") && verdict("loose").contains("no branch"), "a copy with changes, new files or loose commits stays")
+check(verdict("own").hasPrefix("plans isn't"), "so does one with ignored files that differ from the main copy")
+check(verdict("locked").contains("locked") && verdict("fresh").contains("last") && verdict("busy") == "in use" && verdict("main") == "no copy", "and one that is locked, recent, in use or the main one")
+sh("rm -rf broken; cp -R clean broken; echo 'gitdir: /nowhere' > broken/.git")
+check(verdict("broken") == "no copy", "a copy git can't read is left alone")
+sh("mkdir -p old/web/node_modules old/web/dist tracked/node_modules bare/node_modules new/node_modules; for d in old/web tracked new; do echo '{}' > $d/package.json; head -c 40000000 /dev/urandom > $d/node_modules/x; done; echo x > bare/node_modules/x; cd tracked; git init -q; git add -f .; cd ..; touch -t 202601010000 old/web/package.json tracked/package.json tracked/.git/HEAD bare/node_modules/x; find old tracked -type f -exec touch -t 202601010000 {} +")
+let seen2 = Cleaner.look(in: [lab], busy: ["\(lab)/busy/src"])
+check(Set(seen2.found.map(\.project)) == ["old"] && seen2.found.first?.detail == "node_modules" && seen2.found.first!.bytes > 3.9e7 && seen2.found.first!.bytes < 4.2e7, "only the old untracked build folder is offered, with its real size")
+check(seen2.kept.count == 7 && Set(seen2.kept.map(\.project)) == ["main"], "copies that stay are listed with the reason")
+check(Cleaner.look(in: [lab], busy: ["\(lab)/old/web/src"]).found.isEmpty, "nothing in use is offered")
+check(Cleaner.project(of: "/x/shop/backend") == "/x/shop" && Cleaner.project(of: "/x/shop") == "/x/shop" && Cleaner.project(of: home + "/code/web") == home + "/code/web", "a backend folder counts as part of its project")
+sh("cp -c old/web/node_modules/x old/web/node_modules/y"); check(Cleaner.frees("\(lab)/old/web/node_modules") < 1e6, "files shared between copies don't count as space to gain")
+sh("rm old/web/node_modules/y")
+let group = Leftover(kind: .copies, project: "main", paths: ["\(lab)/clean", "\(lab)/dirty"], bytes: 0, lastUsed: Date())
+let gone2 = Cleaner.trash(group, busy: [])
+check(gone2.moved.items.map(\.from) == ["\(lab)/clean"] && gone2.left == 1 && !FileManager.default.fileExists(atPath: "\(lab)/clean") && FileManager.default.fileExists(atPath: "\(lab)/dirty"), "moving checks again, so a copy that changed since stays")
+check(Cleaner.git(main, ["log", "--format=%s", "-1", "clean"]) == "two\n", "the commits are still in the main copy")
+check(Cleaner.putBack(gone2.moved).isEmpty && Cleaner.git("\(lab)/clean", ["status", "--porcelain"]) == "" && FileManager.default.fileExists(atPath: "\(lab)/clean/node_modules/x"), "and it can be put back as it was")
+try? FileManager.default.removeItem(atPath: lab)
+
 print(failed == 0 ? "All passed" : "\(failed) failed"); exit(failed == 0 ? 0 : 1)
