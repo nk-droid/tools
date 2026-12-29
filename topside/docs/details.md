@@ -1,0 +1,211 @@
+# Topside in detail
+
+What each part does exactly, where it gets its data, and what it can't do. For a quick look, see the [README](../README.md).
+
+- [The pages](#the-pages)
+- [Alerts](#alerts)
+- [Answering from the notch](#answering-from-the-notch)
+- [States](#states) and [time left](#time-left)
+- [Weekly use](#weekly-use)
+- [Subscriptions](#subscriptions)
+- [Cleanup](#cleanup)
+- [Network speed](#network-speed)
+- [Where the data comes from](#where-the-data-comes-from)
+- [Known gaps](#known-gaps)
+- [Checking it](#checking-it)
+
+## The pages
+
+The left of the notch picks the page. The right has the options for that page: which tool, which day, or which kind of subscription. Everything goes back to normal when the board closes.
+
+When the board was opened with the pointer, typing still goes to the app in front. The first arrow key, or the shortcut, takes the keyboard for the board. Escape closes the board either way.
+
+**Closed:** The number of sessions working (left) and needing you (right). If none need you, the right side shows a limit with less than 15% left, or else how many sessions just finished. With nothing going on, only the notch shows.
+
+**Sessions**
+
+- **The list:** Limits at the top, then sessions by state. Click a row to go to its window. Idle sessions stay folded into one line. When there are too many sessions to fit, working rows shrink to one line, then agents are only counted, and after that the list scrolls.
+- **Answering:** When Claude asks for permission, the row shows the exact command or change with Allow and Deny. When it asks a question, the row shows the choices. A note drops out of the notch too. See [Answering from the notch](#answering-from-the-notch).
+- **Background work:** Agents, commands and monitors a session started are listed under it, with what each Claude agent is doing right now. A session that is only waiting for them counts as working, and is done when they are.
+
+**Summary**
+
+- **Today and Yesterday:** What each project finished today or yesterday, and everything that waits on you. Each project shows its latest result. Click it to see all of them. A day ends at 5 in the morning. Runs under a minute are left out unless a project has nothing else.
+- **Week:** Which projects used the weekly limit, for each tool. Click a project to see its sessions. Clicking the limits on the Sessions page goes there too.
+
+**Mac**
+
+- **Network:** How much is going down and up right now, for all apps together. Click the speed test for the most your connection can do. See [Network speed](#network-speed).
+- **Disk:** Free space and the three biggest folders. Click the card to see more, and a folder to see it in Finder.
+- **Cleanup:** Old project copies and build folders, with the space each would free. Point at a row to move it to the Trash, which needs a second click. See [Cleanup](#cleanup).
+- **Servers:** Every program and container project that listens on a port, with how long it has run. Click a port to open it in the browser. Point at a row to stop it, which needs a second click. Shared ports and tunnels that open a port to the internet are marked. Databases installed on the Mac can't be stopped here.
+
+**Subscriptions**
+
+Free trials, paid plans and cancelled ones in one list, with the last safe day to cancel, the next renewal, the price, the card and account used, and the page to cancel on. The top shows the next charge and what everything costs a month. See [Subscriptions](#subscriptions).
+
+## Alerts
+
+- **A session is done:** when a session has worked for a minute or more and is done, a note drops out of the notch with the first line of its answer, or its question. Several at once are combined. Stopping a session by hand gives no alert.
+- **Usage is back:** when a session stopped because a limit was used up and there is usage again, a note says so, once per stop. The row stays under Needs you for a day.
+- **The disk is getting full:** once when less than 20 GB is free and once below 8 GB. The closed notch shows the free space too.
+- **Claude asks something:** see [Answering from the notch](#answering-from-the-notch).
+- **A trial or long plan is about to charge:** see [Subscriptions](#subscriptions).
+
+Alerts make no sound, show for 12 seconds (30 for prompts and subscriptions), and wait until someone is at the Mac. The gear menu turns each kind off. An alert is skipped if the board is open at that moment.
+
+## Answering from the notch
+
+Choose Turn on on the Sessions page, or "Answer Claude's prompts here" in the gear menu. It adds one entry to `~/.claude/settings.json`, a hook for permission prompts, and changes nothing else in it. The file as it was is kept in `~/Library/Application Support/Topside`. Turning it off removes the entry. Sessions that are already open pick it up.
+
+- The prompt also shows in Claude Code as usual. Whichever is answered first counts.
+- If the board isn't running, Claude Code asks as it always does.
+- A command that is too long to show in full, or has hidden characters, can't be allowed from the notch, only denied or opened.
+- For the first 0.7 seconds after the board opens or a prompt arrives, answers are ignored, so a click or key meant for something else can't allow anything.
+- **Replies and Continue aren't possible.** Claude Code marks text that comes in from outside as not written by the user, and Claude rightly doesn't treat it as a yes. Click the row to go to the window instead.
+- Codex prompts can't be answered here.
+
+## States
+
+| State | Meaning |
+|---|---|
+| Needs you | In the last day: asked a question, asked for permission or an answer (Claude only), ran out of usage or stopped with an error |
+| Working | Running now, or waiting for agents, commands or monitors it started |
+| Just finished | Stopped within the last hour |
+| Idle | Everything else |
+
+## Time left
+
+The range comes from that session's own past runs that lasted longer than the current one, or from the tool's other open sessions when it has fewer than 12. It covers the middle 70% of them, so expect it to be wrong about 3 times in 10. This was measured on Claude runs only. "Longer than usual" means fewer than 4 past runs lasted this long.
+
+## Weekly use
+
+Each request in the tools' own files is weighed by its tokens and the model's price, and the used part of the weekly limit is split by those weights. It is an estimate: the tools don't publish how they count. Use on other computers or on claude.ai isn't in those files, so it is spread over the projects shown.
+
+## Subscriptions
+
+One list for everything that charges a card or UPI, or will. An entry is one of these:
+
+- **Trial:** listed under Decide soon in its last seven days, and under Free trials before that. "Keep it" moves it to Paid plans, with its price and card, and it renews from the day the trial ended. One that never charges moves to Free plans.
+- **Paid:** paid for now, sorted by the next renewal. The next date is worked out from any earlier one, so it never needs updating.
+- **Free:** an app you use on its free plan. Nothing is charged, so there is no date, price or alert.
+- **Cancelled:** folded at the bottom, with Undo.
+
+### Adding one
+
+Click Add and type it right on the board. An empty list shows the form by itself. Only the name is needed.
+
+- For a trial, click how long it lasts, from 7 days to a year, or type the end date: `12 Jan`, `12/1`, `2027-01-12` or `14 days`. The form shows what it understood. A paid plan can start from any earlier renewal.
+- Prices are in INR or USD, every week, month, 3 months, 6 months or year. Another currency works when typed with the price, like `9 EUR`, and so do words like `pay as you go`.
+- It can be paid by card or UPI. A new entry starts with the currency and way to pay of the last one.
+- A full card number is cut down to its last 4 digits when it is saved.
+- Return goes to the next thing that is asked and then saves. Tab moves between fields. Escape goes back without saving.
+- The board stays open while you type. A click outside closes it and keeps what you typed for when you come back.
+
+To change or remove an entry, open its row and click Edit.
+
+### Filters
+
+All, Trials, Paid and Free, next to Add. Only the kinds you have are there, and the numbers at the top are for what is shown. Cancelled ones are under All.
+
+### The file
+
+The list is kept in `~/Library/Application Support/Topside/subscriptions.json`. You never need to open it, but Claude or a script can change it too, and the board picks that up within a few seconds.
+
+| Field | Meaning |
+|---|---|
+| `name`, `plan` | What it is. Only the name is required |
+| `status` | `trial`, `active` or `cancelled`. The buttons on the page set this. If left out, an entry with `trialEnds` is a trial and any other is active |
+| `trialEnds` | The day a trial charges, as `2027-01-31` |
+| `cancelBy` | The last safe day to cancel a trial. The day before `trialEnds` if left out |
+| `renews` | Any renewal date of an active plan, past or future |
+| `price`, `currency`, `every` | For example `10`, `USD`, `month`. `every` can be `week`, `month`, `3 months`, `6 months` or `year` |
+| `after` | Instead of a price, for example `pay as you go` |
+| `charges` | `false` if a trial just stops, or if an active one is free |
+| `card` or `upi` | What pays for it: `Visa ending 1234` or a UPI ID |
+| `account`, `cancel`, `note` | Shown when the row is opened. `cancel` is the web address of the cancel or billing page. Never put a full card number here |
+
+### When it warns you
+
+- **Trial alerts** come a week, three days and one day before the last safe day, on that day, and once if the trial ends and nothing was chosen. On the last day, and until something is chosen, the closed notch shows a card too.
+- **Renewal alerts** come a week and a day before a plan renews that charges every 3 months or less often. Weekly and monthly plans give none.
+- Alerts only come while the app is running, so turn on Open at login.
+### Good to know
+
+- "I cancelled it" only notes that you did. The board never cancels anything itself and can't see your accounts.
+- A trial without an end date is listed under Decide soon but gives no alerts.
+- Monthly totals spread longer and weekly prices, leave out prices without `every`, and don't convert currencies.
+- If the file has a mistake in it, the page says so and nothing is written to it.
+
+## Cleanup
+
+The Mac page looks every 12 hours at most, in the folders under your home folder that hold projects with an open session.
+
+- **Project copies** are extra working copies made with `git worktree`. One is offered only if it hasn't been used for 3 days, has no uncommitted changes, all its commits are on a branch, and any files git ignores are the same in the main copy. A copy that is locked or in use is left alone.
+- **Build folders** are ones a tool makes again, such as `node_modules`, `.venv` and `.next`. One is offered only if the file it is made from is beside it, git doesn't track it, and its project has been quiet for 14 days. Without git, a folder named frontend, backend or similar counts as part of the folder above it.
+- The search goes 8 levels deep and takes the first 100 folders of any one folder, so projects below that aren't found. It takes a minute or two at low priority.
+- The eight biggest are listed. Click the line below them for the rest.
+- Everything is checked again right before it moves. Put back is there for a day, as long as the Trash isn't emptied.
+- The size is what would really be freed. Package tools share files between copies, so it is often far less than Finder shows. The space comes back when the Trash is emptied.
+- After emptying the Trash, `git worktree prune` in the main project clears git's record of the removed copies. Until then their branches can't be checked out elsewhere.
+
+## Network speed
+
+Download and Upload are measured every 2 seconds from the counters macOS keeps for Wi-Fi, Ethernet and phones on a cable. Traffic inside your own network counts too. What goes through a VPN is counted once.
+
+The speed test is the one that comes with macOS (`networkQuality`). It takes about 15 seconds, talks to Apple's servers and runs only when you click it or press T. It moves as much data as the connection allows: about 360 MB at 100 Mbps, and more on a faster one. The last result stays until the next test.
+
+Both are in megabits a second (Mbps), like internet plans. Divide by 8 for megabytes.
+
+## Where the data comes from
+
+| | Claude Code | Codex |
+|---|---|---|
+| Open sessions | `~/.claude/sessions` | Lock files held by running Codex programs |
+| Activity and past runs | `~/.claude/projects` | `~/.codex/sessions` |
+| Permission prompts, errors | `~/.claude/session-manager` log | Session file (errors only) |
+| Prompts to answer | A hook, if turned on | Not available |
+| Weekly use | `~/.claude/projects` | `~/.codex/sessions` |
+| Subscriptions | The list described above | The same list |
+| Limits | Saved copy in `~/.claude.json` | Session files and Codex itself |
+
+Limits go out of date, so the app asks each tool for current ones: once at the start, every 2 minutes while the board is open, and every 10 minutes while that tool is working or has a session waiting for usage. In that case it also asks right after a reset. This runs a short `claude` or `codex` process that calls no model and starts no session. If it fails, the board shows how old the numbers are.
+
+"May run out in" assumes the rest of the window goes like the part so far. It shows only when that would be before the reset.
+
+The app makes no network requests, except for the speed test you start yourself, and never sees a login. The tools use their own.
+
+## Known gaps
+
+- The usage alert covers only sessions that are still open.
+- Codex doesn't write approval prompts to its session files, so a Codex session waiting for approval shows as working.
+- The Summary takes Claude's runs from the records its stop hook writes, so it needs at least one stop hook, such as the session manager's. A session that waits on you without ending in a question mark isn't listed under Waiting on you.
+- Folder sizes are measured when the Mac page opens and are older than 12 hours. That takes a few minutes at low priority. Caches are npm, uv, pip, pnpm, Gradle, Homebrew, Playwright, CocoaPods and Xcode builds.
+- Commands older than 3 hours are treated as servers and left out, and so are monitors that never give up.
+- All of this relies on the tools' own files, which may change in an update.
+
+## Checking it
+
+### What the board would show
+
+`Topside --dump` prints what the board would show. Add `--ask` for current limits, `--week` for weekly use, or `--cleanup` for what cleanup would offer. None of them change anything.
+
+### Pictures
+
+`Topside --render file.png` draws the board with made-up sessions. Pick the page and add what you want to see:
+
+| Page | Options |
+|---|---|
+| Sessions | `--prompts`, `--several`, `--long`, `--offer`, `--codex`, `--idle`, `--small` for the closed notch |
+| `--today`, `--week` | `--more` opens a project |
+| `--mac` | `--testing`, `--untested`, `--cleanup`, `--many` for a long list, `--moved`, `--more` |
+| `--subscriptions` | `--trials`, `--paid`, `--free`, `--more`, `--login`, `--empty` |
+| `--subscriptions --form` | `--paid`, `--upi`, `--free`, `--edit`, `--wrong` |
+
+`--notice` draws a note instead. `--room 1400` helps if the picture is cut off, and `--plain` leaves out the gray around it.
+
+### The running app
+
+`--open-at-login on` or `off` does the same as the gear menu, and `status` says which it is.
+
+`--pin` keeps the board open, `--sample 14` fills it with that many made-up sessions, and `--sample 14 --selftest` checks the shortcut and keys. The self-test takes the keyboard for a few seconds and waits for a pause in typing first.
