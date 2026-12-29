@@ -33,7 +33,7 @@ When the board was opened with the pointer, typing still goes to the app in fron
 - **Today and Yesterday:** What each project finished today or yesterday, and everything that waits on you. Each project shows its latest result. Click it to see all of them. A day ends at 5 in the morning. Runs under a minute are left out unless a project has nothing else.
 - **Week:** Which projects used the weekly limit, for each tool. Click a project to see its sessions. Clicking the limits on the Sessions page goes there too.
 
-**Mac**
+**System**
 
 - **Network:** How much is going down and up right now, for all apps together. Click the speed test for the most your connection can do. See [Network speed](#network-speed).
 - **Disk:** Free space and the three biggest folders. Click the card to see more, and a folder to see it in Finder.
@@ -139,7 +139,7 @@ The list is kept in `~/Library/Application Support/Topside/subscriptions.json`. 
 
 ## Cleanup
 
-The Mac page looks every 12 hours at most, in the folders under your home folder that hold projects with an open session.
+The System page looks every 12 hours at most, in the folders under your home folder that hold projects with an open session.
 
 - **Project copies** are extra working copies made with `git worktree`. One is offered only if it hasn't been used for 3 days, has no uncommitted changes, all its commits are on a branch, and any files git ignores are the same in the main copy. A copy that is locked or in use is left alone.
 - **Build folders** are ones a tool makes again, such as `node_modules`, `.venv` and `.next`. One is offered only if the file it is made from is beside it, git doesn't track it, and its project has been quiet for 14 days. Without git, a folder named frontend, backend or similar counts as part of the folder above it.
@@ -180,7 +180,7 @@ The app makes no network requests, except for the speed test you start yourself,
 - The usage alert covers only sessions that are still open.
 - Codex doesn't write approval prompts to its session files, so a Codex session waiting for approval shows as working.
 - The Summary takes Claude's runs from the records its stop hook writes, so it needs at least one stop hook, such as the session manager's. A session that waits on you without ending in a question mark isn't listed under Waiting on you.
-- Folder sizes are measured when the Mac page opens and are older than 12 hours. That takes a few minutes at low priority. Caches are npm, uv, pip, pnpm, Gradle, Homebrew, Playwright, CocoaPods and Xcode builds.
+- Folder sizes are measured when the System page opens and are older than 12 hours. That takes a few minutes at low priority. Caches are npm, uv, pip, pnpm, Gradle, Homebrew, Playwright, CocoaPods and Xcode builds.
 - Commands older than 3 hours are treated as servers and left out, and so are monitors that never give up.
 - All of this relies on the tools' own files, which may change in an update.
 
@@ -198,7 +198,7 @@ The app makes no network requests, except for the speed test you start yourself,
 |---|---|
 | Sessions | `--prompts`, `--several`, `--long`, `--offer`, `--codex`, `--idle`, `--small` for the closed notch |
 | `--today`, `--week` | `--more` opens a project |
-| `--mac` | `--testing`, `--untested`, `--cleanup`, `--many` for a long list, `--moved`, `--more` |
+| `--mac`, the System page | `--testing`, `--untested`, `--cleanup`, `--many` for a long list, `--moved`, `--more` |
 | `--subscriptions` | `--trials`, `--paid`, `--free`, `--more`, `--login`, `--empty` |
 | `--subscriptions --form` | `--paid`, `--upi`, `--free`, `--edit`, `--wrong` |
 

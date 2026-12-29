@@ -12,7 +12,7 @@
 |---|---|---|
 | **Sessions** | Every open session, what it is doing, whether it needs you, and what is left of each limit | Go to its window, answer Claude's prompts |
 | **Summary** | What each project finished today or yesterday, and which ones used the weekly limit | Open a project to see each result |
-| **Mac** | Network speed, disk space, old files and running servers | Test the speed, free up space, open or stop a server |
+| **System** | Network speed, disk space, old files and running servers | Test the speed, free up space, open or stop a server |
 | **Subscriptions** | Trials, paid plans and free plans, and what charges next | Add one, open its cancel page, note that you cancelled |
 
 ## Start it
@@ -52,7 +52,7 @@ It needs Apple's command line tools (`xcode-select --install`), and has only bee
 | A, D | Allow or deny the picked prompt |
 | 1 to 9 | Choose an answer |
 | N | Add a subscription, on that page |
-| T | Test the network speed, on the Mac page |
+| T | Test the network speed, on the System page |
 | Escape | Close |
 
 If you opened it with the pointer, typing still goes to the app in front until you press an arrow key or the shortcut.
