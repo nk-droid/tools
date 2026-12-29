@@ -304,4 +304,21 @@ if CommandLine.arguments.count > 1 {
     unlink(path)
 }
 
+// Where the limit went.
+func cost(_ id: Int, _ a: Double, _ at: Double = 100) -> Cost { Cost(id: id, at: at, amount: a) }
+let split = splitUse([SessionUse(id: "a", provider: .claude, project: "p", title: "One", costs: [cost(1, 2), cost(2, 1, 5)]), SessionUse(id: "a", provider: .claude, project: "p", title: "", costs: [cost(3, 1)]),
+                      SessionUse(id: "b", provider: .claude, project: "p", title: "", costs: [cost(1, 2), cost(4, 2)]), SessionUse(id: "c", provider: .claude, project: "q", title: "", costs: [cost(5, 5)]),
+                      SessionUse(id: "d", provider: .codex, project: "q", title: "", costs: [cost(6, 50)])], provider: .claude, since: Date(timeIntervalSince1970: 50), used: 60)
+check(split.map(\.name) == ["p", "q"] && split.map(\.share) == [30, 30] && split[0].sessions.map(\.title) == ["One", "Untitled session"] && split[0].sessions.map(\.share) == [18, 12], "the used part is split by project, agents included, copies once, old requests left out")
+check(percent(0.4) == "under 1%" && percent(38.6) == "39%" && percent(0) == "0%", "percent wording")
+check(seconds("2026-12-29T15:14:52.169Z") == Transcript.date("2026-12-29T15:14:52.000Z")!.timeIntervalSince1970, "fast time reading")
+var cu = ClaudeUse()
+let answer: [String: Any] = ["type": "assistant", "timestamp": "2026-12-29T15:14:52.169Z", "message": ["id": "msg_1", "model": "claude-opus-5-6", "usage": ["input_tokens": 1_000_000, "output_tokens": 1_000_000, "cache_read_input_tokens": 1_000_000, "cache_creation_input_tokens": 2_000_000, "cache_creation": ["ephemeral_1h_input_tokens": 1_000_000]]]]
+cu.feed(line(answer), history: false); cu.feed(line(answer), history: false)
+check(cu.costs.count == 1 && abs(cu.costs[0].amount - (4 + 20 + 0.2 + 8 + 5)) < 1e-9, "an answer in several lines counts once, at its price")
+var xu = CodexUse()
+let count: [String: Any] = ["type": "event_msg", "timestamp": "2026-12-29T15:14:52.169Z", "payload": ["type": "token_count", "info": ["total_token_usage": ["total_tokens": 9], "last_token_usage": ["input_tokens": 1_000_000, "cached_input_tokens": 900_000, "output_tokens": 100_000]]]]
+xu.feed(line(count), history: false); xu.feed(line(count), history: false)
+check(xu.costs.count == 1 && abs(xu.costs[0].amount - (0.1 + 0.09 + 0.6)) < 1e-9, "Codex use counts once")
+
 print(failed == 0 ? "All passed" : "\(failed) failed"); exit(failed == 0 ? 0 : 1)
