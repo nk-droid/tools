@@ -232,5 +232,76 @@ let sid = "06e4eca8-65e4-4e55-8e2f-e4dc49676325"
 let log = "2026-12-29 22:00:00 INFO  [notification] no alert for \(sid) (attention): muted\n2026-12-29 22:01:00 INFO  [stop-failure] no alert for \(sid) (error): muted\n2026-12-29 22:02:00 INFO  [stop] no alert for \(sid) (done): muted"
 let al = parseAlerts(log)[sid]
 check(al?.attention != nil && al?.error != nil && al!.error! > al!.attention!, "alerts are read from the log")
+// Prompts that can be answered from the board.
+func ask(_ tool: String, _ input: [String: Any]) -> Ask? { Ask(["session_id": "s", "tool_name": tool, "tool_input": input], id: 1) }
+func object(_ d: Data) -> [String: Any] { (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] ?? [:] }
+let run = ask("Bash", ["command": "git push\nls", "description": "Push it"])!
+check(run.title == "Wants to run a command" && run.note == "Push it" && run.lines == ["git push", "ls"] && !run.tooLong, "a command is shown in full")
+check(ask("Bash", ["command": "ls", "dangerouslyDisableSandbox": true])!.title.hasSuffix("outside the sandbox"), "leaving the sandbox is mentioned")
+check(ask("Bash", ["command": String(repeating: "x\n", count: 40)])!.tooLong && ask("Bash", ["command": String(repeating: "x\n", count: 40)])!.lines.count == Ask.most, "a long command can't be allowed from here")
+check(ask("Bash", ["command": "ls \u{202E}abc"])!.tooLong && ask("Bash", ["command": "ls\u{1B}[8m"])!.tooLong && ask("Bash", ["command": ""])!.tooLong, "nor one with hidden characters, nor an empty one")
+check(ask("Bash", ["command": String(repeating: "a", count: 150)])!.lines.map(\.count) == [70, 70, 10], "long lines wrap")
+check(ask("Edit", ["file_path": "/a/b.txt", "old_string": "x", "new_string": "y\nz"])!.lines == ["/a/b.txt", "- x", "+ y", "+ z"], "an edit shows both sides")
+check(ask("mcp__mail__send_mail", ["to": "a"])!.title == "Wants to use send_mail from mail" && ask("mcp__mail__send_mail", ["to": "a"])!.lines.contains("  \"to\" : \"a\""), "other tools show their input")
+check(ask("ExitPlanMode", [:]) == nil && ask("AskUserQuestion", ["questions": []]) == nil, "plans and empty questions are left to Claude Code")
+let quiz: [String: Any] = ["questions": [["question": "Which?", "header": "H", "multiSelect": false, "options": [["label": "A", "description": "a"], ["label": "B", "description": "b"]]]]]
+let q1 = ask("AskUserQuestion", quiz)!, a1 = (object(q1.answered(["B"]))["hookSpecificOutput"] as? [String: Any])?["decision"] as? [String: Any]
+check((a1?["updatedInput"] as? [String: Any])?["answers"] as? [String: String] == ["Which?": "B"] && ((a1?["updatedInput"] as? [String: Any])?["questions"] as? [Any])?.count == 1 && a1?["behavior"] as? String == "allow", "an answer goes back with the questions")
+check(((object(run.denied)["hookSpecificOutput"] as? [String: Any])?["decision"] as? [String: Any])?["behavior"] as? String == "deny", "deny says deny")
+
+// The settings entry.
+func adds(_ s: String) -> String? { try? AnswerSetup.adding(s) }
+let forms = ["", "{}", "{ }", "{\"a\": 1}", "{\n  \"a\": \"}],{\\\"\",\n  \"hooks\": {}\n}\n", "{\"hooks\": {\"Stop\": [{\"hooks\": []}]}, \"z\": [1, {\"b\": 2}]}", "{\"hooks\": {\"PermissionRequest\": [], \"Stop\": []}}",
+             "{\"hooks\": {\"PermissionRequest\": [{\"hooks\": [{\"type\": \"command\", \"command\": \"x, ]}\"}]}]}}"]
+check(forms.allSatisfy { f in adds(f).map { $0.contains("Topside/answer") && (try? AnswerSetup.removing($0)).map { object(Data($0.utf8)) as NSDictionary == { var d = object(Data(f.utf8)); if var h = d["hooks"] as? [String: Any] { if (h["PermissionRequest"] as? [Any])?.isEmpty == true { h["PermissionRequest"] = nil }; d["hooks"] = h } ; return d as NSDictionary }() || f.count < 40 } ?? false } ?? false }, "the entry can be added to and removed from settings of any form")
+check(adds(adds(forms[5])!) == adds(forms[5]), "it is added once")
+check(adds("{\"hooks\": []}") == nil && adds("{ // note\n}") == nil && adds("[]") == nil, "settings it doesn't understand are left alone")
+if let mine = try? String(contentsOfFile: AnswerSetup.settings, encoding: .utf8) {      // in memory only
+    let on = adds(mine) ?? "", off = (try? AnswerSetup.removing(on)) ?? ""
+    let lines = mine.components(separatedBy: "\n"), new = on.components(separatedBy: "\n")
+    check(AnswerSetup.isOn() || on.count > mine.count && off == mine && lines.allSatisfy { l in new.contains { $0.hasPrefix(l) } }, "this Mac's own settings survive adding and removing, letter for letter")
+}
+
+// The helper and the desk, over a real socket.
+if CommandLine.arguments.count > 1 {
+    let path = NSTemporaryDirectory() + "sb-\(getpid()).sock", desk = AnswerDesk()
+    var arrived = 0
+    desk.changed = { arrived += 1 }
+    desk.known = { $0 != "stranger" }
+    check(desk.listen(path), "the desk listens")
+    func helper(_ d: [String: Any], _ done: @escaping (String, Int32) -> Void) -> Process {
+        let p = Process(), i = Pipe(), o = Pipe()
+        p.executableURL = URL(fileURLWithPath: CommandLine.arguments[1]); p.arguments = [path]; p.standardInput = i; p.standardOutput = o
+        try! p.run()
+        DispatchQueue.global().async {
+            i.fileHandleForWriting.write(try! JSONSerialization.data(withJSONObject: d)); try? i.fileHandleForWriting.close()
+            let s = String(decoding: o.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self); p.waitUntilExit()
+            DispatchQueue.main.async { done(s, p.terminationStatus) }
+        }
+        return p
+    }
+    func until(_ s: Double = 5, _ f: () -> Bool) -> Bool { let e = Date().addingTimeInterval(s); while !f(), Date() < e { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }; return f() }
+    func req(_ s: String, _ c: String) -> [String: Any] { ["session_id": s, "tool_name": "Bash", "tool_input": ["command": c]] }
+    var got: (String, Int32)?
+    _ = helper(req("s", String(repeating: "long ", count: 60000))) { got = ($0, $1) }
+    check(until { desk.asks.count == 1 }, "a request of 300 KB arrives")
+    desk.finish(desk.asks[0].id, desk.asks[0].allowed)
+    check(until { got != nil } && got!.0.contains("\"allow\"") && got!.1 == 0 && desk.asks.isEmpty, "the answer reaches Claude Code")
+    got = nil; _ = helper(req("stranger", "ls")) { got = ($0, $1) }
+    check(until { got != nil } && got!.0 == "" && got!.1 == 0 && desk.asks.isEmpty, "sessions that aren't on the board go on at once")
+    let gone = helper(req("s", "ls")) { _, _ in }
+    check(until { desk.asks.count == 1 }, "another one arrives"); gone.terminate()
+    check(until { desk.asks.isEmpty }, "it goes when Claude Code stops the hook")
+    got = nil; _ = helper(req("s", "ls")) { got = ($0, $1) }
+    _ = until { desk.asks.count == 1 }
+    var s = Session(id: "s", pid: 0, project: "", title: "", detail: "", state: .working, since: Date(), cwd: "")
+    s.waiting = false; s.changed = Date().addingTimeInterval(-60); desk.update([s]); let early = desk.asks.count
+    s.waiting = true; s.changed = Date(); desk.update([s]); let during = desk.asks.count
+    s.waiting = false; s.changed = Date(); desk.update([s])
+    check(early == 1 && during == 1 && desk.asks.isEmpty && until { got != nil } && got!.0 == "", "a prompt answered in Claude Code is dropped without an answer")
+    let p = Process(); p.executableURL = URL(fileURLWithPath: CommandLine.arguments[1]); p.arguments = [path + "x"]; p.standardInput = Pipe(); try! p.run(); p.waitUntilExit()
+    check(p.terminationStatus == 0, "without the board, the helper ends at once")
+    unlink(path)
+}
 
 print(failed == 0 ? "All passed" : "\(failed) failed"); exit(failed == 0 ? 0 : 1)
