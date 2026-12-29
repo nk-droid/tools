@@ -1,0 +1,758 @@
+import AppKit
+import Carbon.HIToolbox
+import ServiceManagement
+import SwiftUI
+
+/// `--sample 14` shows that many made-up sessions, to check long lists.
+let sample = CommandLine.arguments.firstIndex(of: "--sample").flatMap { i in CommandLine.arguments.dropFirst(i + 1).first.flatMap { Int($0) } }
+
+func madeUp(_ n: Int) -> [Session] {
+    (0..<n).map { i in
+        let state: SessionState = i < 3 ? .needsYou : i < n - 3 ? .working : i < n - 2 ? .finished : .idle
+        var s = Session(id: "\(i)", provider: i % 3 == 0 ? .codex : .claude, pid: 0, project: "project \(i + 1)", title: "Made-up session",
+                        detail: state == .needsYou ? "Want me to push it?" : "Run the test suite", state: state,
+                        since: Date().addingTimeInterval(Double(-60 * (i + 1))), eta: state == .working ? .left(120, 1500) : nil, cwd: "")
+        if i == 1 { s.ask = madeUpAsk() } else if i == 2 { s.ask = madeUpQuestion() }
+        return s
+    }
+}
+
+func madeUpAsk(_ command: String = "npm run build && npx wrangler deploy --env production", id: Int = 1) -> Ask {
+    Ask(["session_id": "", "tool_name": "Bash", "tool_input": ["command": command, "description": "Deploy the new checkout"]], id: id, at: Date().addingTimeInterval(-40))!
+}
+func madeUpQuestion() -> Ask {
+    func o(_ l: String, _ d: String) -> [String: Any] { ["label": l, "description": d] }
+    return Ask(["session_id": "", "tool_name": "AskUserQuestion", "tool_input": ["questions": [
+        ["question": "Where should the offline copy be kept?", "multiSelect": false, "options": [o("On the phone", "Works without a connection, uses more space"), o("In the cloud", "Shared between devices, needs a connection once a day"), o("Both", "The most work")]],
+        ["question": "Which platforms first?", "multiSelect": true, "options": [o("Android", "Most of the users"), o("iOS", "Needs a review")]]]]], id: 2, at: Date().addingTimeInterval(-100))!
+}
+
+/// Made-up data for the Summary and Mac pages.
+func madeUpPanels(_ store: SessionStore) {
+    func f(_ ago: Double, _ took: Double, _ t: String, _ q: String? = nil) -> Finish { Finish(at: Date().addingTimeInterval(-ago * 60), took: took * 60, text: t, question: q) }
+    func w(_ p: String, _ by: Provider, _ d: [Finish]) -> Work { Work(id: "w\(p)\(by)", provider: by, project: p, title: "", cwd: "", inVSCode: true, done: d, running: false) }
+    store.work = [w("storefront", .claude, [f(95, 22, "Coupons work at checkout, and the total updates right away."), f(60, 31, "The order page now loads in under a second. I moved the slow part of the work to the server and kept the old page as a fallback."),
+                                            f(30, 12, "Refunds go through the new payment service."), f(12, 18, "Search finds products by colour and size."), f(4, 26, "The new checkout is ready.", "Want me to push it to main?")]),
+                  w("storefront", .codex, [f(40, 9, "Fixed the two failing cart tests.")]),
+                  w("website", .claude, [f(11, 14, "Dark mode is on every page and all tests pass.")]),
+                  w("reports", .codex, [f(50, 6, "The monthly report is drafted.", "Should I send it to the finance folder?")])]
+    func s(_ id: String, _ n: String, _ d: String, _ p: [Int], _ hours: Double) -> Server { Server(id: id, name: n, detail: d, ports: p, web: Set(p), since: Date().addingTimeInterval(-hours * 3600)) }
+    var tunnel = s("t", "ngrok", "Port 5173 is open to the internet", [], 3); tunnel.isPublic = true
+    var boxes = s("c", "reports", "3 containers", [3001, 5433], 220); boxes.web = [3001]; boxes.containers = ["a", "b", "c"]
+    var db = s("d", "PostgreSQL", "Database", [5432], 220); db.web = []; db.canStop = false
+    store.servers = markClashes([tunnel, s("a", "storefront", "web, vite", [5173], 3), s("b", "api", "uvicorn", [8000], 30), s("e", "game", "http.server", [8000], 1), boxes, db])
+    store.speed = Speed(down: 12.4e6, up: 340e3); store.speedTest = SpeedTest(down: 93e6, up: 100e6, at: Date().addingTimeInterval(-200))
+    if store.disk == nil { store.disk = Disk(free: 13.6e9, total: 494e9) }
+    store.foldersAt = Date().addingTimeInterval(-7300)
+    store.folders = [Folder(path: "/1", name: "projects/storefront", bytes: 33.4e9), Folder(path: "/2", name: "Ollama models", bytes: 24.3e9), Folder(path: "/3", name: "npm", bytes: 10.3e9, isCache: true),
+                     Folder(path: "/4", name: "uv", bytes: 8.6e9, isCache: true), Folder(path: "/5", name: "Claude Code history", bytes: 5.4e9)]
+    func l(_ k: Leftover.Kind, _ p: String, _ paths: [String], _ b: Double, _ days: Double) -> Leftover { Leftover(kind: k, project: p, paths: paths, bytes: b, lastUsed: Date().addingTimeInterval(-days * 86400)) }
+    store.leftovers = [l(.copies, "storefront", (1...9).map { "/copies/\($0)" }, 3.1e9, 12), l(.builds, "website", ["/website/node_modules", "/website/.next"], 1.4e9, 61), l(.builds, "reports", ["/reports/.venv"], 6.2e8, 140), l(.copies, "game", ["/copies/fix"], 8e7, 25)]
+    store.kept = [Kept(project: "storefront", path: "/copies/x", why: "has changes that aren't committed"), Kept(project: "game", path: "/copies/y", why: "has commits that are on no branch")]
+    func day(_ n: Int) -> Date { Calendar.current.date(byAdding: .day, value: n, to: Calendar.current.startOfDay(for: Date()))! }
+    func t(_ name: String, _ plan: String, _ on: Int, _ price: Double?, _ every: String = "month", _ change: (inout Subscription) -> Void = { _ in }) -> Subscription {
+        var x = Subscription(id: "t:\(name)", name: name, plan: plan, status: .trial, trialEnds: day(on), cancelBy: day(on - 1), price: price, every: every); change(&x); return x
+    }
+    func a(_ name: String, _ plan: String, _ on: Int, _ price: Double, _ every: String = "month") -> Subscription { Subscription(id: "t:\(name)", name: name, plan: plan, renews: day(on), price: price, every: every) }
+    func more(_ x: inout Subscription) { x.card = "Visa ending 4821"; x.account = "me@example.com"; x.page = URL(string: "https://example.com"); x.note = "Cancel under Settings, Billing" }
+    store.subscriptions = [t("Designer", "Pro", 2, 15, "month", more), t("Voice API", "", 6, nil) { $0.after = "pay as you go" }, t("Notes", "Plus", 19, 96, "year"), t("Credits", "$25 free", 12, nil) { $0.charges = false },
+                           { var x = a("Editor", "Pro", 9, 20); more(&x); return x }(), a("Domain name", "", 5, 12, "year"), Subscription(id: "t:Network", name: "Network", plan: "Personal", charges: false), { var x = a("Music", "Family", 21, 499, "3 months"); x.currency = "INR"; x.upi = "name@bank"; return x }(), t("Recorder", "", -3, 12) { $0.status = .cancelled; $0.changed = day(-5) }]
+    var n = 0
+    func u(_ p: String, _ by: Provider, _ t: [(String, Double)]) -> [SessionUse] { t.map { n += 1; return SessionUse(id: "\(n)", provider: by, project: p, title: $0.0, costs: [Cost(id: n, at: Date().addingTimeInterval(-60).timeIntervalSince1970, amount: $0.1)]) } }
+    store.use = u("storefront", .claude, [("Checkout redesign", 14), ("Refunds", 7), ("Search by colour", 3)]) + u("game", .claude, [("Level editor", 9)]) + u("website", .claude, [("Dark mode", 4), ("Blog", 1)]) + u("mobile", .claude, [("Offline mode", 0.3)])
+        + u("storefront", .codex, [("Cart tests", 8)]) + u("reports", .codex, [("Monthly report", 3)])
+}
+
+final class NotchPanel: NSPanel {
+    /// The board only takes the keyboard while someone types in the form on it. The app in front stays active.
+    var typing = false
+    var onLeave: () -> Void = {}
+    override var canBecomeKey: Bool { typing }
+    override func resignKey() { super.resignKey(); if typing { onLeave() } }
+    /// There is no menu bar to handle these.
+    override func performKeyEquivalent(with e: NSEvent) -> Bool {
+        guard typing, let t = firstResponder as? NSTextView, e.modifierFlags.intersection([.command, .control, .option]) == .command else { return super.performKeyEquivalent(with: e) }
+        switch e.charactersIgnoringModifiers {
+        case "v": t.pasteAsPlainText(nil)
+        case "c": t.copy(nil)
+        case "x": t.cut(nil)
+        case "a": t.selectAll(nil)
+        case "z": t.undoManager?.undo()
+        case "Z": t.undoManager?.redo()
+        default: return super.performKeyEquivalent(with: e)
+        }
+        return true
+    }
+    override func constrainFrameRect(_ r: NSRect, to screen: NSScreen?) -> NSRect { r }   // allow the menu bar area
+}
+
+final class HoverView<Content: View>: NSHostingView<Content> {
+    var entered: () -> Void = {}
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.filter { $0.owner === self && $0.userInfo?["board"] != nil }.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+                                       owner: self, userInfo: ["board": true]))
+    }
+    override func mouseEntered(with event: NSEvent) { super.mouseEntered(with: event); entered() }
+}
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    let store = sample.map { SessionStore(sessions: madeUp($0)) } ?? SessionStore(), model = BoardModel()
+    var panel: NotchPanel!
+    let keys = KeyCatcher()
+    var watch: Timer?
+    var outsideSince: Date?
+    var hasShortcut = false
+    var sinks: [Any] = []
+    let pinned = CommandLine.arguments.contains("--pin") || CommandLine.arguments.contains("--selftest")   // stay open, for screenshots and checks
+
+    func applicationDidFinishLaunching(_ n: Notification) {
+        panel = NotchPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.isOpaque = false; panel.backgroundColor = .clear; panel.hasShadow = false
+        panel.level = .init(rawValue: NSWindow.Level.mainMenu.rawValue + 3)
+        panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
+        panel.hidesOnDeactivate = false; panel.isReleasedWhenClosed = false
+        let view = HoverView(rootView: BoardView(store: store, model: model))
+        view.sizingOptions = []
+        view.entered = { [weak self] in self?.hoverStarted() }
+        panel.contentView = view
+
+        model.opensAtLogin = SMAppService.mainApp.status == .enabled
+        model.toggleLogin = { [weak self] in
+            let s = SMAppService.mainApp
+            do { if s.status == .enabled { try s.unregister() } else { try s.register() } } catch { NSSound.beep() }
+            self?.model.opensAtLogin = s.status == .enabled
+        }
+        model.openNotice = { [weak self] in
+            guard let self, let notice = self.model.notice else { return }
+            if notice.disk != nil { self.expand(); self.model.tab = .mac; return }
+            if notice.kind == .charge { self.expand(); self.model.tab = .subscriptions; self.model.openedProjects.formUnion(notice.charges.prefix(1).map(\.id)); return }
+            if notice.ask != nil, let s = notice.sessions.first { self.morph { self.model.notice = nil }; Opener.open(s); return }
+            let list = notice.sessions
+            guard let first = list.first else { return }
+            if list.count > 1 { self.expand() } else { self.morph { self.model.notice = nil }; Opener.open(first) }
+        }
+        model.closeNotice = { [weak self] in self?.morph { self?.model.notice = nil } }
+        store.usageBack = { [weak self] in self?.tell(.usage, $0) }
+        store.finished = { [weak self] in self?.tell(.done, $0) }
+        store.chargeSoon = { [weak self] in self?.startNotices() }
+        store.diskLow = { [weak self] in self?.lowDisk = $0; self?.startNotices() }
+        model.tabChanged = { [weak self] in
+            guard let self else { return }
+            self.stopTyping(); self.dropEmptyForm()
+            self.store.tab = self.model.tab; self.store.week = self.model.span == .week
+            if sample == nil { self.store.lookAgain() }
+        }
+        model.testSpeed = { [weak self] in
+            guard let store = self?.store else { return }
+            if sample == nil { store.testSpeed() } else { store.testingSpeed = true }
+        }
+        model.openPort = { [weak self] p in self?.collapse(); NSWorkspace.shared.open(URL(string: "http://localhost:\(p)")!) }
+        model.showFolder = { [weak self] p in self?.collapse(); NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: p)]) }
+        model.trash = { [weak self] l in
+            guard let self, self.confirmed(l.id) else { return }
+            if sample == nil { self.store.trash(l) } else { self.store.leftovers?.removeAll { $0.id == l.id } }
+        }
+        model.mark = { [weak self] t, status in
+            guard let self else { return }
+            self.model.openedProjects.remove(t.id)
+            if status == .cancelled { self.model.openedProjects.insert(SubscriptionsPlan.done) }       // that is where Undo is
+            if sample == nil { self.store.mark(t, status) } else { self.store.subscriptions = self.store.subscriptions?.map { var x = $0; if x.id == t.id { x.status = status ?? .trial; x.changed = Date() }; return x } }
+        }
+        model.openList = { [weak self] in
+            guard sample == nil else { return }
+            SubscriptionList.create(); self?.store.readSubscriptions(); self?.collapse()
+            NSWorkspace.shared.open(URL(fileURLWithPath: SubscriptionList.path))
+        }
+        setUpForm()
+        model.openPage = { [weak self] u in self?.collapse(); if sample == nil { NSWorkspace.shared.open(u) } }
+        model.putBack = { [weak self] m in if sample == nil { self?.store.putBack(m) } }
+        model.stop = { [weak self] s, force in
+            guard let self, self.confirmed(s.id) else { return }
+            self.model.stopping[s.id] = Date()
+            // Forget it after a while, in case the same project starts again.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 60) { self.model.stopping[s.id] = nil }
+            if sample == nil { self.store.stop(s, force: force) { if !s.containers.isEmpty { self.model.stopping[s.id] = nil } } }
+        }
+        keys.onKey = { [weak self] in self?.key($0) ?? false }
+        keys.onLeave = { [weak self] in self?.collapse() }
+        hasShortcut = Shortcut.on(Shortcut.main, key: kVK_ANSI_S, modifiers: controlKey | optionKey) { [weak self] in
+            guard let self else { return }
+            if !self.model.expanded { self.expand(byKeyboard: true) } else if self.keys.isKeyWindow || self.panel.isKeyWindow { self.collapse() } else { self.takeKeyboard() }
+        }
+        setUpAnswers()
+        model.openSession = { [weak self] s in self?.collapse(); Opener.open(s) }
+        for change in [store.objectWillChange, model.objectWillChange] {
+            sinks.append(change.sink { [weak self] _ in DispatchQueue.main.async { self?.place() } })
+        }
+        NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in self?.place() }
+        if sample == nil { store.start() } else { madeUpPanels(store) }
+        place(); panel.orderFrontRegardless()
+        if sample != nil, CommandLine.arguments.contains("--notice") { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self.tell(.usage, Array(self.store.sessions.prefix(1))); self.tell(.done, [self.store.sessions[self.store.sessions.count - 2]]) } }
+        if CommandLine.arguments.contains("--selftest") { selfTest() }
+        if pinned || CommandLine.arguments.contains("--open") { expand() }
+        if let i = CommandLine.arguments.firstIndex(of: "--tab"), let t = Tab(rawValue: CommandLine.arguments[i + 1]) { model.tab = t }
+    }
+
+    /// The screen with a notch, or the main one when the lid is closed.
+    func place(atLeast: CGSize = .zero) {
+        guard let screen = NSScreen.screens.first(where: { $0.safeAreaInsets.top > 0 }) ?? NSScreen.main else { return }
+        var notch = CGSize(width: 120, height: max(24, screen.frame.maxY - screen.visibleFrame.maxY)), mid = screen.frame.midX
+        if let l = screen.auxiliaryTopLeftArea, let r = screen.auxiliaryTopRightArea, screen.safeAreaInsets.top > 0 {
+            notch = CGSize(width: r.minX - l.maxX, height: screen.safeAreaInsets.top); mid = (l.maxX + r.minX) / 2
+        }
+        if model.notch != notch { model.notch = notch }
+        Metrics.maxList = max(300, screen.frame.height * 0.86 - notch.height - Metrics.limitsHeight(store.limits) - Metrics.side - 6)
+        var size = model.expanded ? boardSize : model.notice != nil ? Board.noticeSize(model.notice!, notch: notch) : Board.closedSize(wings: store.hasWings, notch: notch)
+        size.width = max(size.width, atLeast.width); size.height = max(size.height, atLeast.height)
+        if moving > 0 { size.width = max(size.width, panel.frame.width); size.height = max(size.height, panel.frame.height) }
+        let f = NSRect(x: mid - size.width / 2, y: screen.frame.maxY - size.height, width: size.width, height: size.height)
+        if panel.frame != f { panel.setFrame(f, display: true) }
+    }
+
+    private var boardSize: CGSize { Board(store, model).size(notch: model.notch.height) }
+    private var moving = 0
+    private var animation: Animation? {
+        NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.86)
+    }
+
+    /// Changes what is shown with an animation. The window grows before it and shrinks after it.
+    private func morph(to size: CGSize = .zero, _ change: () -> Void) {
+        moving += 1
+        place(atLeast: size)
+        withAnimation(animation, change)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+            guard let self else { return }
+            self.moving -= 1
+            if !self.model.expanded { self.model.tab = .sessions; self.model.filter = nil; self.model.kind = nil; self.model.span = .today; self.model.showFolders = false; self.model.showCleanup = false; self.model.askStop = nil; self.model.openedProjects = []; self.model.showIdle = false; self.model.selected = nil }   // start fresh next time
+            self.place()
+        }
+    }
+
+    func hoverStarted() {
+        guard !model.expanded, model.notice == nil, !mustLeave else { return }
+        // A short pause, so passing over the notch doesn't open it.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self] in
+            guard let self, self.model.notice == nil, !self.mustLeave, self.pointerInside() else { return }
+            self.expand()
+        }
+    }
+
+    /// After the board closed under the pointer, for example with a click on a row. The shrinking window would count as pointing at the notch.
+    private var mustLeave = false
+    private func waitForPointerToLeave() {
+        mustLeave = true
+        Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] t in
+            guard let self, !self.model.expanded else { self?.mustLeave = false; t.invalidate(); return }
+            if self.moving == 0, !self.pointerInside() { self.mustLeave = false; t.invalidate() }
+        }
+    }
+
+    /// The pointer stops at the very top pixel, just outside the frame.
+    private func pointerInside() -> Bool { panel.frame.insetBy(dx: 0, dy: -2).contains(NSEvent.mouseLocation) }
+
+    func expand(byKeyboard: Bool = false) {
+        guard !model.expanded else { return }
+        if model.form != nil, Date() < formUntil { model.tab = .subscriptions }        // go on where it was left
+        morph(to: boardSize) { model.expanded = true; model.notice = nil; model.selected = nil }
+        store.onScreen = true
+        if sample == nil { store.refresh() }
+        openedAt = Date()
+        if byKeyboard { takeKeyboard() } else {
+            // Typing still goes to the app in front. The first arrow key takes the keyboard.
+            Shortcut.openKeys { [weak self] code in
+                guard let self, self.model.expanded else { return }
+                if code != kVK_Escape { self.takeKeyboard(first: false) }
+                _ = self.key(code)
+            }
+        }
+        outsideSince = nil
+        watch?.invalidate()
+        guard !pinned else { return }
+        var visited = !byKeyboard          // opened by keyboard, it stays until the pointer has come and gone
+        var last = NSPoint.zero, shrunk: Date?       // the board got smaller under the pointer, for example after Save
+        watch = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            let at = NSEvent.mouseLocation
+            if self.pointerInside() { visited = true; self.outsideSince = nil; last = at; shrunk = nil; return }
+            if self.panel.isKeyWindow { self.outsideSince = nil; return }          // someone is typing
+            if !visited || NSEvent.pressedMouseButtons != 0 { self.outsideSince = nil; return }
+            if at == last, Date().timeIntervalSince(shrunk ?? Date()) < 10 { shrunk = shrunk ?? Date(); self.outsideSince = nil; return }
+            let since = self.outsideSince ?? Date(); self.outsideSince = since
+            if Date().timeIntervalSince(since) > (shrunk == nil ? 0.3 : 1.5) { self.collapse() }         // time to come back to it
+        }
+    }
+
+    /// From now on every key goes to the board, until it closes.
+    private func takeKeyboard(first: Bool = true) {
+        Shortcut.openKeys(nil)
+        keys.take(near: panel.frame)
+        if first { model.selected = Board(store, model).picks(store, model).first?.id }
+    }
+    private var openedAt = Date.distantPast
+
+    /// True on the second click within a few seconds.
+    private func confirmed(_ id: String) -> Bool {
+        if model.askStop == id { model.askStop = nil; return true }
+        model.askStop = id
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in if self?.model.askStop == id { self?.model.askStop = nil } }
+        return false
+    }
+
+    func collapse() {
+        guard model.expanded else { return }
+        Shortcut.openKeys(nil)
+        watch?.invalidate(); watch = nil; store.onScreen = false
+        stopTyping(closing: true); dropEmptyForm(); formUntil = Date().addingTimeInterval(600)
+        keys.release()
+        if pointerInside() { waitForPointerToLeave() }
+        morph { model.expanded = false }
+    }
+
+    // MARK: Typing in the form
+
+    /// Hands the keyboard to a field. A click outside closes the board and keeps what was typed.
+    private func startTyping(_ f: SubscriptionForm.Field) {
+        guard model.expanded, model.tab == .subscriptions else { return }
+        if !panel.isKeyWindow {
+            Shortcut.openKeys(nil)
+            let leave = keys.onLeave; keys.onLeave = {}; keys.release(); keys.onLeave = leave
+            panel.typing = true; panel.makeKey()
+        }
+        model.typing = f
+    }
+    private func stopTyping(closing: Bool = false) {
+        guard panel.typing else { return }
+        panel.typing = false; panel.makeFirstResponder(nil); model.typing = nil
+        // Through the invisible window, because closing that one hands the keyboard back to the app in front.
+        if panel.isKeyWindow || !closing { keys.take(near: panel.frame) }
+    }
+    private func dropEmptyForm() { if model.form == nil || model.form == model.formStart { endForm() } }
+    private func endForm() { model.form = nil; model.formStart = SubscriptionForm(); model.formTried = false; model.formProblem = nil }
+    private func setUpForm() {
+        panel.onLeave = { [weak self] in self?.collapse() }
+        model.type = { [weak self] f in self?.startTyping(f) }
+        model.openForm = { [weak self] t in
+            guard let self else { return }
+            self.endForm()
+            let f = t.map { SubscriptionForm($0) } ?? SubscriptionForm(after: self.store.subscriptions?.last { $0.price != nil })
+            self.model.formStart = f; self.model.form = f; self.model.selected = nil
+            if t == nil { self.startTyping(.name) }
+        }
+        model.closeForm = { [weak self] in
+            guard let self else { return }
+            let first = SubscriptionsPlan(self.store, self.model).isEmpty
+            self.endForm()
+            if first { self.collapse() } else { self.stopTyping() }
+        }
+        model.saveForm = { [weak self] in
+            guard let self else { return }
+            let f = self.model.form ?? self.model.formStart
+            if let p = f.problem() { self.model.formTried = true; self.startTyping(p.field); return }
+            guard let id = sample == nil ? self.store.save(f) : self.madeUpSave(f) else { self.model.formProblem = "The list couldn't be saved"; return }
+            if f.kind != self.model.kind { self.model.kind = nil }     // or it would be hidden
+            self.endForm(); self.stopTyping()
+            self.model.selected = id
+        }
+        model.remove = { [weak self] id in
+            guard let self, self.confirmed(id) else { return }
+            if sample == nil { self.store.removeSubscription(id) } else { self.store.subscriptions?.removeAll { $0.id == id } }
+            self.endForm(); self.stopTyping()
+        }
+    }
+    private var formUntil = Date.distantPast
+    private func madeUpSave(_ f: SubscriptionForm) -> String? {
+        var new = f; new.id = nil
+        guard let d = SubscriptionList.write(["subscriptions": []]), let (saved, id) = SubscriptionList.put(new, in: d), let t = SubscriptionList.read(saved)?.first else { return nil }
+        store.subscriptions = (store.subscriptions ?? []).filter { $0.id != f.id } + [t]
+        return id
+    }
+
+    /// Up and down choose a row, Return opens it, left and right change pages, Tab changes the option on the right, Escape closes.
+    /// On a prompt, A allows, D denies and the numbers choose an answer.
+    func key(_ code: Int) -> Bool {
+        let picks = Board(store, model).picks(store, model), at = picks.firstIndex { $0.id == model.selected }
+        func first() { model.selected = Board(store, model).picks(store, model).first?.id }
+        switch code {
+        case kVK_Escape: collapse()
+        case kVK_DownArrow: model.selected = picks.isEmpty ? nil : picks[min((at ?? -1) + 1, picks.count - 1)].id
+        case kVK_UpArrow: model.selected = picks.isEmpty ? nil : picks[max((at ?? 1) - 1, 0)].id
+        case kVK_Return, kVK_ANSI_KeypadEnter:
+            guard let at else { return false }
+            picks[at].go()
+        case kVK_LeftArrow, kVK_RightArrow:
+            let tabs = Tab.allCases
+            guard let i = tabs.firstIndex(of: model.tab) else { return false }
+            model.tab = tabs[max(0, min(tabs.count - 1, i + (code == kVK_RightArrow ? 1 : -1)))]
+            first()
+        case kVK_Tab:       // the options on the right
+            let spans = BoardModel.Span.allCases
+            if model.tab == .today { model.span = spans[(spans.firstIndex(of: model.span)! + 1) % spans.count] }
+            else if model.tab == .sessions, Set(store.sessions.map(\.provider)).count > 1 { model.filter = model.filter == nil ? .claude : model.filter == .claude ? .codex : nil }
+            else if model.tab == .subscriptions, case let p = SubscriptionsPlan(store, model), !p.showsForm, !p.kinds.isEmpty {
+                let all = [nil] + p.kinds.map(Optional.some)
+                model.kind = all[(all.firstIndex(of: p.kind)! + 1) % all.count]
+            } else { return false }
+            first()
+        case kVK_ANSI_N where model.tab == .subscriptions && !store.listBroken:
+            if model.form == nil { model.openForm(nil) } else { model.type(.name) }
+        case kVK_ANSI_T where model.tab == .mac:
+            model.testSpeed()
+        default:
+            guard model.tab == .sessions || model.tab == .today, let ask = store.sessions.first(where: { $0.id == model.selected })?.ask else { return false }
+            if ask.questions.isEmpty {
+                if code == kVK_ANSI_A, !ask.tooLong { model.allow(ask) } else if code == kVK_ANSI_D { model.deny(ask) } else { return false }
+            } else if let n = [kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5, kVK_ANSI_6, kVK_ANSI_7, kVK_ANSI_8, kVK_ANSI_9].firstIndex(of: code), n < AskPlan.question(ask).options.count {
+                model.choose(ask, n)
+            } else { return false }
+        }
+        return true
+    }
+
+    // MARK: Prompts
+
+    private var toldAsks = Set<Int>()
+
+    private func setUpAnswers() {
+        model.allow = { [weak self] a in self?.answer(a, a.allowed) }
+        model.deny = { [weak self] a in self?.answer(a, a.denied) }
+        model.choose = { [weak self] a, i in
+            guard let self, self.steady() else { return }
+            let q = AskPlan.question(a)
+            if q.several { self.model.marked[a.id, default: []].formSymmetricDifference([i]) } else { self.next(a, q.options[i].label) }
+        }
+        model.send = { [weak self] a in
+            guard let self, let m = self.model.marked[a.id], !m.isEmpty else { return }
+            self.model.marked[a.id] = nil
+            self.next(a, m.sorted().map { AskPlan.question(a).options[$0].label }.joined(separator: ", "))
+        }
+        guard sample == nil else { return }
+        model.answersOn = AnswerSetup.isOn()
+        let helper = Bundle.main.path(forResource: "answer", ofType: nil)
+        if model.answersOn, let helper { try? AnswerSetup.installHelper(helper) }       // keep it up to date
+        model.setAnswers = { [weak self] on in
+            guard let self else { return }
+            do { try AnswerSetup.set(on, helperFrom: helper); self.model.problem = nil }
+            catch { self.model.problem = (error as? AnswerSetup.Failed)?.why ?? "Claude Code's settings couldn't be changed" }
+            self.model.answersOn = AnswerSetup.isOn()
+        }
+        store.takeAsks { [weak self] in
+            guard let self else { return }
+            let open = Set(self.store.desk.asks.map(\.id))
+            self.model.answers = self.model.answers.filter { open.contains($0.key) }; self.model.marked = self.model.marked.filter { open.contains($0.key) }
+            if let a = self.model.notice?.ask, !open.contains(a.id) { self.morph { self.model.notice = nil } }
+            if !open.isSubset(of: self.toldAsks) { DispatchQueue.main.asyncAfter(deadline: .now() + 3.1) { self.startNotices() } }
+        }
+    }
+
+    /// False right after the board opened or a prompt came in, so a click or key meant for something else can't answer it.
+    private func steady() -> Bool {
+        let newest = store.sessions.compactMap { $0.ask?.at }.max() ?? .distantPast
+        return Date().timeIntervalSince(max(openedAt, newest)) > 0.7
+    }
+    private func answer(_ a: Ask, _ d: Data) {
+        guard steady() else { return }
+        if sample == nil { store.desk.finish(a.id, d) } else { answered = d; store.dropAsk(a.id) }
+    }
+    private func next(_ a: Ask, _ choice: String) {
+        let all = (model.answers[a.id] ?? []) + [choice]
+        if all.count == a.questions.count { answer(a, a.answered(all)) } else { model.answers[a.id] = all }
+    }
+
+    // Alerts wait until someone is at the Mac, then show for 12 seconds, one at a time.
+    private var waiting: [Notice.Kind: [Session]] = [:], notices: Timer?, lowDisk: Disk?, answered: Data?
+
+    func tell(_ kind: Notice.Kind, _ list: [Session]) {
+        guard kind == .done ? model.doneAlerts : model.alerts else { return }
+        waiting[kind, default: []].removeAll { old in list.contains { $0.id == old.id } }
+        waiting[kind, default: []] += list
+        startNotices()
+    }
+
+    private func startNotices() {
+        if notices == nil { notices = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.showNotice() } }
+        showNotice()
+    }
+
+    private func showNotice() {
+        guard model.notice == nil, moving == 0,
+              CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!) < 30 || CommandLine.arguments.contains("--notice") else { return }
+        // A prompt gets a few seconds first, in case it is being answered in Claude Code already.
+        if model.expanded { toldAsks.formUnion(store.desk.asks.map(\.id)) }
+        if let s = store.sessions.first(where: { $0.ask.map { !toldAsks.contains($0.id) && $0.at.timeIntervalSinceNow < -3 } ?? false }), let a = s.ask {
+            toldAsks.insert(a.id)
+            if model.askAlerts { openedAt = Date(); show(Notice(kind: .ask, sessions: [s], ask: a)); return }
+        }
+        if let d = lowDisk {
+            lowDisk = nil
+            if model.diskAlerts, !model.expanded { show(Notice(kind: .disk, sessions: [], disk: d)); return }
+        }
+        let due = store.dueCharges()
+        if !due.isEmpty, model.chargeAlerts, !model.expanded {
+            store.told(due); show(Notice(kind: .charge, sessions: [], charges: due)); return
+        }
+        for kind in [Notice.Kind.usage, .done] {
+            // Leave out sessions that went back to work in the meantime. The open board already shows the rest.
+            let list = (waiting.removeValue(forKey: kind) ?? []).filter { s in store.sessions.first { $0.id == s.id }.map { $0.state != .working } ?? false }
+            guard !list.isEmpty, !model.expanded else { continue }
+            show(Notice(kind: kind, sessions: list))
+            return
+        }
+        notices?.invalidate(); notices = nil
+    }
+
+    private func show(_ n: Notice) {
+        morph(to: Board.noticeSize(n, notch: model.notch)) { model.notice = n }
+        shown += 1
+        hideNotice(shown, after: n.ask == nil && n.kind != .charge ? 12 : 30)
+    }
+
+    private var shown = 0
+    private func hideNotice(_ n: Int, after s: Double) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + s) { [weak self] in
+            guard let self, self.shown == n, self.model.notice != nil else { return }
+            if self.pointerInside() { self.hideNotice(n, after: 2) } else { self.morph { self.model.notice = nil } }
+        }
+    }
+}
+
+extension AppDelegate {
+    /// Runs the shortcut and keys against made-up sessions and prints what happened.
+    /// It waits for a pause in typing, because it takes the keyboard for a moment.
+    func selfTest() {
+        let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        var opened: String?
+        model.openSession = { [weak self] s in opened = s.id; self?.collapse() }
+        func press(_ code: Int) {
+            NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: keys.windowNumber, context: nil,
+                             characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: UInt16(code)).map(keys.sendEvent)
+        }
+        func hot(_ id: UInt32) {
+            var e: EventRef?, key = EventHotKeyID(signature: 0x5342_4F44, id: id)
+            CreateEvent(nil, OSType(kEventClassKeyboard), UInt32(kEventHotKeyPressed), 0, 0, &e)
+            guard let e else { return }
+            SetEventParameter(e, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), MemoryLayout<EventHotKeyID>.size, &key)
+            SendEventToEventTarget(e, GetApplicationEventTarget())
+        }
+        func shortcut() { hot(Shortcut.main) }
+        /// Into the form, which has the keyboard then.
+        func type(_ s: String, _ code: Int = 0, _ f: NSEvent.ModifierFlags = []) {
+            for c in s {
+                guard let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: f, timestamp: 0, windowNumber: panel.windowNumber, context: nil, characters: String(c), charactersIgnoringModifiers: String(c), isARepeat: false, keyCode: UInt16(code)) else { continue }
+                if f.contains(.command) { _ = panel.performKeyEquivalent(with: e) } else { panel.sendEvent(e) }
+            }
+        }
+        func field() -> String? { (panel.firstResponder as? NSTextView)?.string }
+        var count = 0
+        func say(_ ok: Bool, _ what: String) { print(ok ? "ok    \(what)" : "FAIL  \(what)"); fflush(stdout) }
+        func text(_ d: Data?) -> String { d.map { String(decoding: $0, as: UTF8.self) } ?? "" }
+        let steps: [() -> Void] = [
+            { say(self.hasShortcut, "shortcut is registered"); shortcut() },
+            { say(self.model.expanded && self.keys.isKeyWindow, "shortcut opens the board and takes the keyboard")
+              say(self.model.selected == "0", "the first session is picked"); press(kVK_DownArrow); press(kVK_DownArrow); press(kVK_UpArrow)
+              say(self.model.selected == "1", "arrows move the pick"); print(String(format: "      first opening took %.2fs", Date().timeIntervalSince(self.openedAt) - 0.25)); self.openedAt = Date(); press(kVK_ANSI_A)
+              say(self.answered == nil, "a prompt can't be answered in the first moment") },
+            {}, {}, {},
+            { press(kVK_ANSI_A); say(text(self.answered).contains("\"allow\""), "A allows"); self.answered = nil
+              self.model.selected = "2"; press(kVK_ANSI_9); press(kVK_ANSI_2); say(self.answered == nil && self.model.answers[2] == ["In the cloud"], "a number answers the first question")
+              press(kVK_ANSI_1); press(kVK_ANSI_2); say(self.answered == nil && self.model.marked[2] == [0, 1], "where several are allowed, numbers mark them")
+              self.model.send(self.store.sessions[2].ask!); say(text(self.answered).contains("Android, iOS") && text(self.answered).contains("In the cloud"), "all answers are sent together") },
+            { press(kVK_Tab); press(kVK_Tab)
+              say(self.model.filter == .codex, "Tab filters by tool"); press(kVK_Tab)
+              press(kVK_RightArrow); say(self.model.tab == .today, "right arrow changes pages"); press(kVK_Tab); press(kVK_Tab)
+              say(self.model.span == .week && self.model.selected == "p:w:Claude:storefront", "Tab goes to the week"); press(kVK_Return)
+              say(self.model.openedProjects.contains("w:Claude:storefront"), "Return opens a project"); press(kVK_RightArrow)
+              say(self.model.tab == .mac && self.model.selected == "disk", "the arrows work on the Mac page too"); press(kVK_ANSI_T); say(self.store.testingSpeed, "T starts a speed test"); press(kVK_DownArrow); press(kVK_Return); press(kVK_DownArrow); press(kVK_Return)
+              say(self.model.showCleanup && self.model.askStop != nil && self.store.leftovers!.count == 4, "Return on an old copy only asks"); press(kVK_Return)
+              say(self.store.leftovers!.count == 3, "the second one moves it")
+              let s = self.store.servers![1]
+              self.model.stop(s, false); say(self.model.askStop == s.id && self.model.stopping.isEmpty, "one click on Stop only asks")
+              self.model.stop(s, false); say(self.model.askStop == nil && self.model.stopping[s.id] != nil, "the second one stops")
+              (0..<2).forEach { _ in press(kVK_RightArrow) }; let t = self.store.subscriptions![0]
+              func now() -> Subscription { self.store.subscriptions![0] }
+              say(self.model.tab == .subscriptions && self.model.selected == t.id, "the last page is Subscriptions"); press(kVK_Return); say(self.model.openedProjects.contains(t.id), "Return shows the details")
+              func shown() -> [SubscriptionForm.Kind?] { SubscriptionsPlan(self.store, self.model).groups.flatMap(\.list).map(\.kind) }
+              press(kVK_Tab); say(Set(shown()) == [.trial], "Tab filters the subscriptions"); press(kVK_Tab); press(kVK_Tab); say(shown() == [.free] && self.model.selected == "t:Network", "one kind at a time")
+              press(kVK_Tab); say(Set(shown()).count == 3, "and goes back to all"); press(kVK_Return); press(kVK_Return)
+              self.model.mark(t, .active); say(now().group() == .active && now().nextRenewal() == t.trialEnds && ChargeAlert.stage(now()) == nil, "a kept trial becomes active and renews on the day it ends")
+              self.model.mark(t, .cancelled); say(now().group() == .cancelled && ChargeAlert.stage(now()) == nil, "a cancelled one stops asking")
+              self.model.mark(t, nil); say(now().group() == .decide, "and can be undone")
+              count = self.store.subscriptions!.count; press(kVK_ANSI_N) },
+            { say(self.panel.isKeyWindow && !self.keys.isVisible && self.model.typing == .name && field() == "", "N opens the form and types in the first field"); type("Figmaa"); type("\u{7f}", kVK_Delete); type("\r", kVK_Return) },
+            { say(self.model.form?[.name] == "Figma" && self.model.typing == .date, "Return goes to the date"); type("soon"); type("\r", kVK_Return) },
+            { say(self.model.typing == .price, "and then to the price"); type("$15"); type("\r", kVK_Return) },
+            { say(self.model.formTried && self.model.typing == .date && self.store.subscriptions!.count == count, "a date that can't be read isn't saved"); type("a", kVK_ANSI_A, .command); type("14 days"); type("\t", kVK_Tab) },
+            { say(self.model.form?[.date] == "14 days" && self.model.typing == .price, "Command A and Tab work"); type("\t", kVK_Tab) },
+            { type("4111 1111 1111 4821"); self.panel.onLeave() },
+            { say(!self.model.expanded && !self.panel.isKeyWindow && !self.keys.isVisible && NSWorkspace.shared.frontmostApplication?.processIdentifier == front, "a click outside closes the board and gives the keyboard back") }, {},
+            { self.expand(byKeyboard: true) },
+            { say(self.model.tab == .subscriptions && self.model.form?[.card] == "4111 1111 1111 4821", "what was typed is still there"); press(kVK_Return) },
+            { say(self.model.typing == .name, "Return types on"); self.model.type(.note) }, { type("\r", kVK_Return) },
+            { let new = self.store.subscriptions!.last!
+              say(self.store.subscriptions!.count == count + 1 && new.name == "Figma" && new.price == 15 && new.daysLeft() == 13 && new.card == "ending 4821", "Return on the last field saves it, without the card number")
+              say(self.model.form == nil && self.keys.isKeyWindow && !self.panel.isKeyWindow && self.model.selected == new.id, "and the arrows work again"); self.model.openForm(new); self.model.type(.plan) },
+            { type("Pro"); type("\u{1b}", kVK_Escape) },
+            { let new = self.store.subscriptions!.last!; say(self.model.form == nil && self.model.expanded && new.plan == "" && self.keys.isKeyWindow, "Escape leaves an entry as it was")
+              self.model.remove(new.id); say(self.store.subscriptions!.count == count + 1, "one click on Remove only asks"); self.model.remove(new.id); say(self.store.subscriptions!.count == count, "the second one removes it")
+              self.openedAt = .distantPast
+              (0..<4).forEach { _ in press(kVK_LeftArrow) }; press(kVK_Return) },
+            { say(opened == "0" && !self.model.expanded, "Return opens the picked session and closes the board")
+              say(!self.keys.isKeyWindow && !self.keys.isVisible, "the keyboard is given back"); shortcut() },
+            { say(self.model.expanded, "it opens again"); press(kVK_Escape) },
+            { say(!self.model.expanded && !self.keys.isVisible, "Escape closes it"); shortcut() },
+            { say(self.model.expanded, "and again"); shortcut() },
+            { say(!self.model.expanded && !Shortcut.hasOpenKeys, "the shortcut also closes it"); self.expand() },
+            { say(self.model.expanded && !self.keys.isVisible && Shortcut.hasOpenKeys, "opened with the pointer, typing stays with the app in front"); hot(100 + UInt32(kVK_DownArrow)) },
+            { say(self.keys.isKeyWindow && self.model.selected == "0" && !Shortcut.hasOpenKeys, "an arrow key takes the keyboard"); let now = self.model.selected; press(kVK_DownArrow); say(self.model.selected != now, "and the next one moves on"); press(kVK_Escape) },
+            { say(!self.model.expanded && !self.keys.isVisible, "Escape closes it"); self.expand() },
+            { shortcut() },
+            { say(self.model.expanded && self.keys.isKeyWindow && self.model.selected == "0", "the shortcut takes the keyboard of a board opened with the pointer"); press(kVK_Escape) },
+            { self.expand() }, { hot(100 + UInt32(kVK_Escape)) },
+            { say(!self.model.expanded && !Shortcut.hasOpenKeys, "Escape closes that one too")
+              say(NSWorkspace.shared.frontmostApplication?.processIdentifier == front && !NSApp.isActive, "the app in front never changed"); exit(0) }]
+        func run(_ i: Int) { steps[i](); if i + 1 < steps.count { DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { run(i + 1) } } }
+        func whenQuiet(_ tries: Int) {
+            if CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown) > 4 { run(0) }
+            else if tries == 0 { print("skipped: someone is typing"); exit(2) }
+            else { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { whenQuiet(tries - 1) } }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { whenQuiet(30) }
+    }
+}
+
+// --dump prints what the board would show. --render <file> draws it with made-up sessions.
+let args = CommandLine.arguments
+if args.contains("--dump") {
+    let store = SessionStore(), t0 = Date()
+    let list = store.load(), t1 = Date()
+    _ = store.load()
+    for s in list {
+        let eta: String
+        switch s.eta { case .left(let a, let b): eta = rangeText(a, b); case .overdue: eta = "longer than usual"; case nil: eta = s.inBackground ? "in background" : "" }
+        defer { for h in s.helpers { print("      \(h.kind.rawValue): \(h.name) | \(h.activity) | \(shortTime(Date().timeIntervalSince(h.started)))") } }
+        print("[\(s.state.label)] \(s.provider.rawValue) \(s.project) | \(s.title) | \(s.detail.prefix(90)) | \(shortTime(Date().timeIntervalSince(s.since))) \(eta) | window: \(Opener.window(for: s.cwd)?.path ?? "none")")
+    }
+    var codex: Limits?
+    if args.contains("--ask") {
+        let t = Date(); var claude = false
+        DispatchQueue.concurrentPerform(iterations: 2) { i in if i == 0 { claude = UsageRequest.claude() } else { codex = UsageRequest.codex() } }
+        print("asked Claude:", claude, "Codex:", codex != nil, String(format: "%.1fs", Date().timeIntervalSince(t)))
+    }
+    for (name, l) in [("Claude", store.loadLimits()), ("Codex", codex)] {
+        guard let l else { continue }
+        for (n, x) in [("\(name) 5-hour", l.fiveHour), ("\(name) weekly", l.weekly)] {
+            print("\(n): \(x?.left(Date()) ?? -1)% left, resets in \(longTime(x?.resets?.timeIntervalSinceNow ?? 0)), \(x?.runsOut(Date()).map { "may run out in " + longTime($0.timeIntervalSinceNow) } ?? "lasts until the reset")")
+        }
+        print("limits are \(shortTime(-l.asOf.timeIntervalSinceNow)) old")
+    }
+    if args.contains("--week") {
+        let t = Date(), use = UsageReader().load()
+        for p in Provider.allCases {
+            let l = p == .claude ? store.loadLimits() ?? json(home + "/.claude.json").flatMap(parseLimits) : codex, w = l?.weekly
+            let since = w?.resets.map { $0.addingTimeInterval(-w!.window) } ?? t.addingTimeInterval(-7 * 86400)
+            print("\(p.rawValue), since \(since.formatted()), used \(w?.used ?? 100)")
+            for u in splitUse(use, provider: p, since: since, used: w?.used ?? 100) { print("  \(percent(u.share))  \(u.name): " + u.sessions.prefix(4).map { "\($0.title) \(percent($0.share))" }.joined(separator: ", ")) }
+        }
+        print(String(format: "added up in %.2fs", Date().timeIntervalSince(t)))
+    }
+    if args.contains("--cleanup") {
+        let t = Date(), tops = SessionStore.projectFolders(list) + [CodexSessions.dir + "/worktrees"]
+        let places = MacReader.places()
+        print(String(format: "  read what runs where in %.1fs", Date().timeIntervalSince(t)))
+        Cleaner.timed = { what, s in if s > 0.5 { print(String(format: "  %.1fs  ", s) + what); fflush(stdout) } }
+        let r = Cleaner.look(in: tops, busy: list.map(\.cwd) + places)
+        for l in r.found { print("  \(gigabytes(l.bytes))  \(l.project): \(l.detail), \(shortTime(-l.lastUsed.timeIntervalSinceNow)) old  \(l.paths[0].replacingOccurrences(of: home, with: "~"))") }
+        for k in r.kept { print("  kept \(k.project), \((k.path as NSString).lastPathComponent): \(k.why)") }
+        print(tops, String(format: "looked in %.1fs", Date().timeIntervalSince(t)))
+    }
+    print(String(format: "first read %.2fs, next read %.3fs", t1.timeIntervalSince(t0), Date().timeIntervalSince(t1)))
+    exit(0)
+}
+if let i = args.firstIndex(of: "--render"), i + 1 < args.count {
+    MainActor.assumeIsolated {
+        func s(_ p: String, _ t: String, _ d: String, _ st: SessionState, _ ago: Double, _ e: Eta? = nil, by: Provider = .claude) -> Session {
+            Session(id: p, provider: by, pid: 0, project: p, title: t, detail: d, state: st, since: Date().addingTimeInterval(-ago), eta: e, cwd: "")
+        }
+        let store = SessionStore(sessions: [
+            s("storefront", "Checkout redesign", "The new checkout is ready and tested on phone and desktop. Want me to push it to main, or wait until the sale ends?", .needsYou, 260),
+            s("api", "Rate limits", "Ran out of Codex usage before finishing", .needsYou, 45, by: .codex),
+            s("game", "Level editor", "Run the full test suite", .working, 420, .left(130, 1500)),
+            { var x = s("mobile", "Offline mode", "Waiting for 2 agents and 1 command", .working, 840)
+              x.inBackground = true
+              x.helpers = [BackgroundTask(kind: .agent, started: Date().addingTimeInterval(-840), name: "Android: offline cache", activity: "Editing CacheStore.kt"),
+                           BackgroundTask(kind: .agent, started: Date().addingTimeInterval(-830), name: "iOS: offline cache", activity: "Run the unit tests"),
+                           BackgroundTask(kind: .command, started: Date().addingTimeInterval(-300), name: "Build the release app")]
+              return x }(),
+            s("docs", "Setup guide", "Editing install.md", .working, 1500, .overdue, by: .codex),
+            s("website", "Dark mode", "Dark mode is on every page and all tests pass.", .finished, 700),
+            s("notes", "Search", "Search now covers titles and tags.", .idle, 190000),
+            s("scripts", "Backup job", "The backup runs nightly.", .idle, 280000)],
+            limits: [.claude: Limits(fiveHour: Limit(used: 61, resets: Date().addingTimeInterval(9000), window: 18000),
+                                     weekly: Limit(used: 38, resets: Date().addingTimeInterval(273700), window: 604800), asOf: Date()),
+                     .codex: Limits(fiveHour: Limit(used: 100, resets: Date().addingTimeInterval(2900), window: 18000),
+                                    weekly: Limit(used: 71, resets: Date().addingTimeInterval(90000), window: 604800), asOf: Date().addingTimeInterval(-1500))])
+        let model = BoardModel()
+        model.preview = true
+        model.expanded = !args.contains("--small")
+        if args.contains("--idle") { model.showIdle = true }
+        if args.contains("--codex") { model.filter = .codex }
+        if args.contains("--more") { model.openedProjects = ["storefront"]; model.showFolders = !args.contains("--cleanup") }
+        if args.contains("--cleanup") { model.showCleanup = true; model.askStop = "l:builds:website:/website/node_modules" }
+        if args.contains("--today") { model.tab = .today }
+        if args.contains("--week") { model.tab = .today; model.span = .week; if args.contains("--more") { model.openedProjects = ["w:Claude:storefront"] } }
+        if args.contains("--offer") { model.answersOn = false; model.offerHidden = false }
+        if args.contains("--prompts") {
+            var l = store.sessions
+            l[0].ask = args.contains("--long") ? madeUpAsk((1...30).map { "echo step \($0) && ./deploy.sh --step \($0) --region all --wait" }.joined(separator: "\n")) : madeUpAsk(); l[0].asksMore = 1; model.selected = "storefront"
+            l[3].ask = madeUpQuestion(); l[3].state = .needsYou; l[3].helpers = []
+            store.setSample(l)
+            if args.contains("--several") { model.answers = [2: ["Both"]]; model.marked = [2: [0]] }
+        }
+        if args.contains("--mac") { model.tab = .mac }
+        if args.contains("--mac"), !args.contains("--plain") { model.askStop = "e"; model.stopping = ["a": Date(), "b": Date().addingTimeInterval(-9)] }
+        if args.contains("--disk") { store.disk = Disk(free: 6.2e9, total: 494e9) }
+        madeUpPanels(store)
+        if args.contains("--moved") { store.moved = [Moved(project: "storefront", bytes: 3.1e9, at: Date(), items: [])]; store.leftovers?.removeFirst() }
+        if args.contains("--many") { store.leftovers! += (1...14).map { Leftover(kind: .builds, project: "project \($0)", paths: ["/p\($0)/node_modules"], bytes: 7.5e7, lastUsed: Date().addingTimeInterval(-86400 * 40)) } }
+        if args.contains("--subscriptions") {
+            model.tab = .subscriptions; model.opensAtLogin = !args.contains("--login")
+            if args.contains("--more") { model.openedProjects = ["t:Designer", "t:Editor", SubscriptionsPlan.done] }
+            if !args.contains("--form") { model.kind = args.contains("--trials") ? .trial : args.contains("--paid") ? .paid : args.contains("--free") ? .free : nil }
+            if args.contains("--empty") { store.subscriptions = nil }
+            if args.contains("--form") {
+                var f = SubscriptionForm(); f[.name] = "Designer"; f[.date] = "14 days"; f[.price] = "$15"; f.trial = !args.contains("--paid"); model.form = f; model.typing = .price
+                if args.contains("--upi") { f[.price] = ""; f.byUPI = true; f[.price] = "499"; f.every = "3 months"; f[.date] = "1 year"; model.form = f }
+                if args.contains("--edit") { model.form = SubscriptionForm(store.subscriptions![0]); model.typing = nil }
+                if !args.contains("--edit") { model.formStart = SubscriptionForm() } else { model.formStart = model.form! }
+                if args.contains("--free") { model.form!.kind = .free }
+                if args.contains("--wrong") { model.form![.date] = "soon"; model.formTried = true; model.typing = .date }
+            }
+        }
+        if args.contains("--testing") { store.testingSpeed = true }
+        if args.contains("--untested") { store.speedTest = nil; store.speed = nil }
+        if args.contains("--looking") { store.leftovers = nil; store.looking = true }
+        if let i = args.firstIndex(of: "--room"), i + 1 < args.count, let h = Double(args[i + 1]) { Metrics.maxList = h }
+        let full = Board(store, model).size(notch: 33)
+        if args.contains("--disk") { model.expanded = false; model.notice = Notice(kind: .disk, sessions: [], disk: store.disk) }
+        else if args.contains("--notice"), args.contains("--prompts") { model.expanded = false; model.notice = Notice(kind: .ask, sessions: [store.sessions[0]], ask: store.sessions[0].ask) }
+        else if args.contains("--notice"), args.contains("--subscriptions") { model.expanded = false; model.notice = Notice(kind: .charge, sessions: [], charges: [store.subscriptions![args.contains("--yearly") ? 5 : 0]]) }
+        else if args.contains("--notice") { model.expanded = false; model.notice = Notice(kind: args.contains("--done") ? .done : .usage, sessions: [store.sessions[args.contains("--done") ? 5 : 1]]) }
+        let plain = args.contains("--plain")       // only the board, for the README
+        let r = ImageRenderer(content: BoardView(store: store, model: model).frame(width: full.width, height: model.expanded ? full.height : model.notice == nil ? 34 : Board.noticeSize(model.notice!, notch: CGSize(width: 185, height: 33)).height + 1).padding(plain ? 0 : 16).background(plain ? Color.clear : Color(white: 0.45)))
+        r.scale = 2
+        if let img = r.cgImage { try? NSBitmapImageRep(cgImage: img).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: args[i + 1])) }
+    }
+    exit(0)
+}
+if let i = args.firstIndex(of: "--open-at-login"), i + 1 < args.count {
+    let s = SMAppService.mainApp
+    do { if args[i + 1] == "on" { try s.register() } else if args[i + 1] == "off" { try s.unregister() } } catch { print(error.localizedDescription) }
+    print(s.status == .enabled ? "on" : s.status == .requiresApproval ? "waiting for your OK in System Settings" : "off"); exit(0)
+}
+let app = NSApplication.shared
+let delegate = AppDelegate()
+app.delegate = delegate
+app.setActivationPolicy(.accessory)
+app.run()
