@@ -198,4 +198,39 @@ let tested = SpeedTest(#"{"dl_throughput":92872352,"ul_throughput":100441936,"ba
 check(tested == SpeedTest(down: 92872352, up: 100441936, at: net) && SpeedTest("", at: net) == nil && SpeedTest(#"{"dl_throughput":0,"ul_throughput":0}"#, at: net) == nil, "a speed test without a result is no result")
 check(SpeedMeter.counts().keys.contains { $0.hasPrefix("en") } && !SpeedMeter.counts().keys.contains { $0.hasPrefix("lo") || $0.hasPrefix("utun") }, "it reads this Mac's connections")
 
+// Days
+var cal = Calendar(identifier: .gregorian); cal.timeZone = TimeZone(identifier: "Asia/Kolkata")!
+func ist(_ d: Int, _ h: Int) -> Date { cal.date(from: DateComponents(year: 2026, month: 12, day: d, hour: h))! }
+check(dayStart(ist(30, 2), cal) == ist(29, 5) && dayStart(ist(30, 6), cal) == ist(30, 5), "a day ends at 5 in the morning")
+func fin(_ h: Int, _ took: Double, _ text: String, _ q: String? = nil) -> Finish { Finish(at: ist(29, h), took: took, text: text, question: q) }
+func wk(_ id: String, _ p: String, _ d: [Finish], running: Bool = false) -> Work { Work(id: id, provider: .claude, project: p, title: "", cwd: "", inVSCode: true, done: d, running: running) }
+let works = [wk("1", "a", [fin(4, 900, "old"), fin(9, 600, "one"), fin(10, 20, "quick"), fin(11, 300, "two", "Push it?")]), wk("2", "b", [fin(12, 30, "short only")]), wk("3", "a", [fin(13, 5000, "three", "Go on?")], running: true)]
+let days = projectDays(works, from: ist(29, 5), to: ist(30, 5))
+check(days.map(\.name) == ["a", "b"] && days[0].done.map(\.text) == ["three", "two", "one"] && days[0].total == 5920, "a day lists what each project finished")
+check(days[1].done.map(\.text) == ["short only"], "a short run shows when there is nothing else")
+check(waitingOnYou(works, open: []).map(\.id) == ["1"] && waitingOnYou(works, open: [])[0].detail == "Push it?", "a question without an answer waits on you")
+func at(_ s: Int) -> String { "2026-12-29T10:\(String(format: "%02d", s / 60)):\(String(format: "%02d", s % 60)).000Z" }
+func says(_ s: Int, _ text: String) -> Data { line(["type": "assistant", "timestamp": at(s), "message": ["content": [["type": "text", "text": text]]]]) }
+func stop(_ s: Int) -> Data { line(["type": "system", "subtype": "stop_hook_summary", "timestamp": at(s)]) }
+func ask(_ s: Int, _ text: String) -> Data { line(["type": "user", "timestamp": at(s), "message": ["content": text]]) }
+var dl = DayLog()
+[ask(0, "build it"), line(["type": "user", "timestamp": at(5), "message": ["content": [["type": "tool_result", "tool_use_id": "x"]]], "toolUseResult": ["status": "async_launched", "agentId": "a9", "description": "Part"]]),
+ says(10, "Waiting for the agent."), stop(11), line(["type": "queue-operation", "operation": "enqueue", "timestamp": at(200), "content": "<agent-message from=\"a9\">\n[Subagent hand-back] ok"]),
+ line(["type": "user", "isMeta": true, "timestamp": at(201), "origin": ["kind": "peer"], "message": ["content": "report"]]), says(240, "**Built it.**\nWant me to push?"), stop(241),
+ ask(300, "no"), ask(310, "[Request interrupted by user]"), ask(400, "thanks"), says(402, "Sure."), stop(403)].forEach { dl.feed($0, history: false) }
+check(dl.done.map(\.text) == ["Built it.", "Sure."] && dl.done.map(\.took) == [241, 3] && dl.done[0].question == "Want me to push?", "waiting for an agent is part of the same run")
+let big = FileManager.default.temporaryDirectory.appendingPathComponent("sb-\(ProcessInfo.processInfo.processIdentifier).jsonl")
+let start0 = ist(29, 5), filler = String(repeating: "x", count: 3000)
+try! Data((0..<4000).map { i in "{\"timestamp\":\"\(ISO8601DateFormatter().string(from: start0.addingTimeInterval(Double(i))).dropLast()).000Z\",\"n\":\(i),\"t\":\"\(filler)\"}\n" }.joined().utf8).write(to: big)
+let cut = position(of: start0.addingTimeInterval(3000), in: big.path), hb = try! FileHandle(forReadingFrom: big)
+try! hb.seek(toOffset: cut)
+let firstN = (try! JSONSerialization.jsonObject(with: hb.read(upToCount: 4000)!.split(separator: 10)[0]) as! [String: Any])["n"] as! Int
+check(firstN < 3000 && firstN > 2300, "a long file is read from just before the day starts")
+try? FileManager.default.removeItem(at: big)
+
+let sid = "06e4eca8-65e4-4e55-8e2f-e4dc49676325"
+let log = "2026-12-29 22:00:00 INFO  [notification] no alert for \(sid) (attention): muted\n2026-12-29 22:01:00 INFO  [stop-failure] no alert for \(sid) (error): muted\n2026-12-29 22:02:00 INFO  [stop] no alert for \(sid) (done): muted"
+let al = parseAlerts(log)[sid]
+check(al?.attention != nil && al?.error != nil && al!.error! > al!.attention!, "alerts are read from the log")
+
 print(failed == 0 ? "All passed" : "\(failed) failed"); exit(failed == 0 ? 0 : 1)
