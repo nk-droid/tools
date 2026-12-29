@@ -154,4 +154,33 @@ check(watch([(0, on), (90, ses(.finished, interrupted: true)), (100, ses(.finish
 check(watch([(0, on), (90, ses(.needsYou, ended: false)), (100, ses(.needsYou, ended: false))]) == 0, "a permission prompt is not the end")
 check(watch([(0, ses(.finished)), (10, ses(.finished))]) == 0, "sessions that were already done are not reported")
 
+// Servers
+func l(_ pid: Int32, _ parent: Int32, _ port: Int, _ path: String, _ args: [String], _ cwd: String) -> Listener { Listener(pid: pid, parent: parent, port: port, started: now, path: path, args: args, cwd: cwd) }
+let py = "/opt/homebrew/Python.app/Contents/MacOS/Python"
+let raw = [l(10, 1, 8000, py, [py, "/h/web/.venv/bin/uvicorn", "app:app", "--reload"], "/h/web/backend"), l(11, 10, 8000, py, [py, "-c", "spawn"], "/h/web/backend"),
+           l(20, 1, 8000, py, [py, "-m", "hub.main"], "/h/hub"), l(30, 5, 3000, "/usr/local/bin/node", ["next-server (v16)"], "/h/web/site"),
+           l(40, 1, 8123, py, [py, "-I", "serve.py", "/h/mocks/live"], "/private/tmp/x"), l(50, 1, 4040, "/opt/homebrew/bin/ngrok", ["ngrok", "http", "127.0.0.1:8123", "--log=stdout"], "/h/mocks"),
+           l(60, 1, 5432, "/opt/homebrew/bin/postgres", ["postgres", "-D", "/x"], "/opt/homebrew/var"), l(70, 1, 5000, "/System/Library/AirPlay", ["AirPlay"], "/"),
+           l(80, 1, 9000, "/h/.vscode/extensions/x/claude", ["claude"], "/h/web"), l(90, 1, 3000, "/usr/bin/ssh", ["ssh: /h/.colima/_lima/colima/ssh.sock [mux]"], "/h/web")]
+let dockerText = "web-api-1\t127.0.0.1:3000->3000/tcp, 8000/tcp\tUp 2 hours (healthy)\tweb-stack\nweb-db-1\t0.0.0.0:5433->5432/tcp, [::]:5433->5432/tcp\tUp 9 days\tweb-stack\nlone\t\tUp About a minute\t\n"
+let boxes = containers(dockerText, now: now), found = markClashes(group(raw, home: "/h") { $0.hasPrefix("/h/web") ? "/h/web" : $0.hasPrefix("/h/mocks") ? "/h/mocks" : $0 } + boxes)
+func server(_ id: String) -> Server? { found.first { $0.id == id } }
+check(Set(found.map(\.id)) == ["p10", "p20", "p30", "p40", "p50", "p60", "cweb-stack", "clone"], "apps, coding tools and container plumbing are left out")
+check(server("p10")?.pids == [10, 11] && server("p10")?.name == "web" && server("p10")?.detail == "backend, uvicorn", "a helper is joined with its parent")
+check(server("p20")?.detail == "hub.main" && server("p30")?.detail == "site, next-server" && server("p40")?.name == "mocks", "names come from the folder and the program")
+check(server("p50")?.isPublic == true && server("p50")?.detail == "Port 8123 is open to the internet" && found.first?.id == "p50", "a tunnel says what it opens, and comes first")
+check(server("p60")?.canStop == false && server("p60")?.web.isEmpty == true, "databases can't be stopped or opened")
+check(server("p10")?.clashes == [8000: "hub"] && server("p30")?.clashes == [3000: "web-stack containers"] && server("p40")?.clashes.isEmpty == true, "shared ports are noticed")
+let stack = server("cweb-stack")
+check(stack?.ports == [3000, 5433] && stack?.web == [3000] && stack?.containers.count == 2 && now.timeIntervalSince(stack?.since ?? now) == 9 * 86400, "containers are grouped by project")
+
+// Disk
+let gb = 1e9
+check([30, 19, 7].map { Disk(free: $0 * gb, total: 494 * gb).level } == [0, 1, 2], "disk levels")
+var told = 0, rang: [Double] = []
+for free in [30.0, 19, 18, 21, 19, 7, 9, 7, 30, 19] { let r = diskAlert(Disk(free: free * gb, total: 494 * gb), told: told); told = r.told; if r.alert { rang.append(free) } }
+check(rang == [19, 7, 19], "each level alerts once until there is clearly more room")
+let du = "4000000\t/h/P/big/one\n9000000\t/h/P/big\n5000000\t/h/P/solo\n100\t/h/P/small\n20000000\t/h/P\n"
+check(biggest(du, root: "/h/P").sorted { $0.bytes > $1.bytes }.map(\.name) == ["solo", "big/one"], "a folder gives way to its big subfolders")
+
 print(failed == 0 ? "All passed" : "\(failed) failed"); exit(failed == 0 ? 0 : 1)
