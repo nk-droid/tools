@@ -27,7 +27,7 @@ func madeUpQuestion() -> Ask {
         ["question": "Which platforms first?", "multiSelect": true, "options": [o("Android", "Most of the users"), o("iOS", "Needs a review")]]]]], id: 2, at: Date().addingTimeInterval(-100))!
 }
 
-/// Made-up data for the Summary and Mac pages.
+/// Made-up data for the Summary and System pages.
 func madeUpPanels(_ store: SessionStore) {
     func f(_ ago: Double, _ took: Double, _ t: String, _ q: String? = nil) -> Finish { Finish(at: Date().addingTimeInterval(-ago * 60), took: took * 60, text: t, question: q) }
     func w(_ p: String, _ by: Provider, _ d: [Finish]) -> Work { Work(id: "w\(p)\(by)", provider: by, project: p, title: "", cwd: "", inVSCode: true, done: d, running: false) }
@@ -564,7 +564,7 @@ extension AppDelegate {
               press(kVK_RightArrow); say(self.model.tab == .today, "right arrow changes pages"); press(kVK_Tab); press(kVK_Tab)
               say(self.model.span == .week && self.model.selected == "p:w:Claude:storefront", "Tab goes to the week"); press(kVK_Return)
               say(self.model.openedProjects.contains("w:Claude:storefront"), "Return opens a project"); press(kVK_RightArrow)
-              say(self.model.tab == .mac && self.model.selected == "disk", "the arrows work on the Mac page too"); press(kVK_ANSI_T); say(self.store.testingSpeed, "T starts a speed test"); press(kVK_DownArrow); press(kVK_Return); press(kVK_DownArrow); press(kVK_Return)
+              say(self.model.tab == .mac && self.model.selected == "disk", "the arrows work on the System page too"); press(kVK_ANSI_T); say(self.store.testingSpeed, "T starts a speed test"); press(kVK_DownArrow); press(kVK_Return); press(kVK_DownArrow); press(kVK_Return)
               say(self.model.showCleanup && self.model.askStop != nil && self.store.leftovers!.count == 4, "Return on an old copy only asks"); press(kVK_Return)
               say(self.store.leftovers!.count == 3, "the second one moves it")
               let s = self.store.servers![1]

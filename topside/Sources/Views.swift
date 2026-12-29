@@ -85,7 +85,7 @@ struct Pick { let id: String; let go: () -> Void }
 /// height before the views are drawn.
 struct Board {
     let tab: Tab
-    let panel: CGFloat?, room: CGFloat     // the height of the Summary or Mac page, and the most there is
+    let panel: CGFloat?, room: CGFloat     // the height of the Summary or System page, and the most there is
     private let waiting: [Session]
     private(set) var density = Density.full
     let sessions: [Session]
@@ -823,8 +823,8 @@ struct BoardView: View {
             ForEach(Tab.allCases, id: \.self) { t in
                 let on = model.tab == t
                 Button { model.tab = t } label: {
-                    Text(t.rawValue).font(.system(size: 11.5, weight: on ? .semibold : .medium)).foregroundStyle(on ? Ink.strong : Ink.quiet)
-                        .fixedSize().padding(.horizontal, 5).frame(height: 22).background(Capsule().fill(Color.white.opacity(on ? 0.15 : 0))).contentShape(Capsule())
+                    Text(t.rawValue).font(.system(size: 11, weight: on ? .semibold : .medium)).foregroundStyle(on ? Ink.strong : Ink.quiet)
+                        .fixedSize().padding(.horizontal, 3.5).frame(height: 22).background(Capsule().fill(Color.white.opacity(on ? 0.15 : 0))).contentShape(Capsule())
                 }
                 .buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
             }

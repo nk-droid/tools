@@ -66,7 +66,7 @@ final class SessionStore: ObservableObject {
     private let queue = DispatchQueue(label: "topside.read", qos: .utility)
     private var timer: Timer?
     private var busy = false
-    // The Summary and Mac pages. They are read only while they are on screen, except the free space.
+    // The Summary and System pages. They are read only while they are on screen, except the free space.
     @Published var work: [Work]?
     @Published var servers: [Server]?
     @Published var disk: Disk?

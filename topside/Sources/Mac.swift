@@ -6,7 +6,7 @@ struct Listener {
     var path = "", args: [String] = [], cwd = ""
 }
 
-/// One row on the Mac tab: a program and its helpers, or the containers of one project.
+/// One row on the System page: a program and its helpers, or the containers of one project.
 struct Server: Identifiable {
     var id: String
     var name: String, detail: String

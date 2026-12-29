@@ -356,5 +356,5 @@ func classify(status: String, since: Date, now: Date, transcript t: Transcript?,
 
 /// The pages of the board.
 enum Tab: String, CaseIterable {
-    case sessions = "Sessions", today = "Summary", mac = "Mac", subscriptions = "Subscriptions"
+    case sessions = "Sessions", today = "Summary", mac = "System", subscriptions = "Subscriptions"
 }
