@@ -1,0 +1,559 @@
+import AppKit
+import Combine
+
+let home = FileManager.default.homeDirectoryForCurrentUser.path
+
+func json(_ path: String) -> [String: Any]? {
+    guard let d = FileManager.default.contents(atPath: path) else { return nil }
+    return (try? JSONSerialization.jsonObject(with: d)) as? [String: Any]
+}
+
+/// Reads a file once, then only the part added since the last look.
+final class Reader<State: LineFed> {
+    let path: String
+    private(set) var state = State()
+    private(set) var lastWrite: Date?
+    private var offset: UInt64 = 0
+    private var rest = Data()
+    private var detailFrom: UInt64?
+
+    /// `from` skips the part before it. Everything after that is read in detail.
+    init(path: String, from: UInt64 = 0) { self.path = path; offset = from; if from > 0 { detailFrom = 0 } }
+
+    func update() {
+        guard let a = try? FileManager.default.attributesOfItem(atPath: path) else { return }
+        let size = (a[.size] as? NSNumber)?.uint64Value ?? 0
+        lastWrite = a[.modificationDate] as? Date
+        if size < offset { offset = 0; rest = Data(); state = State(); detailFrom = nil }
+        let detail = detailFrom ?? (size > 4_000_000 ? size - 4_000_000 : 0)
+        detailFrom = detail
+        guard size > offset, let h = FileHandle(forReadingAtPath: path) else { return }
+        defer { try? h.close() }
+        try? h.seek(toOffset: offset)
+        while offset < size {
+            let more: Bool = autoreleasepool {
+                guard let chunk = try? h.read(upToCount: 8 << 20), !chunk.isEmpty else { return false }
+                offset += UInt64(chunk.count)
+                let history = offset < detail
+                var buf = rest; buf.append(chunk)
+                var from = buf.startIndex
+                while let nl = buf[from...].firstIndex(of: 10) {
+                    state.feed(buf.subdata(in: from..<nl), history: history)
+                    from = nl + 1
+                }
+                rest = buf.subdata(in: from..<buf.endIndex)
+                return true
+            }
+            if !more { break }
+        }
+    }
+}
+
+final class SessionStore: ObservableObject {
+    @Published private(set) var sessions: [Session] = []
+    @Published private(set) var limits: [Provider: Limits] = [:]
+    private var configDate: Date?
+    private var nextAsk: [Provider: Date] = [:]
+    private let codex = CodexSessions()
+    var usageBack: ([Session]) -> Void = { _ in }      // called once for each stop
+    var finished: ([Session]) -> Void = { _ in }
+    private var doneWatch = DoneWatch()
+    private var agentLogs: [String: Reader<AgentLog>] = [:]
+    private var sawEmpty = Set<String>()
+    private var told: [String: Double] = UserDefaults.standard.dictionary(forKey: "told") as? [String: Double] ?? [:]
+    private var alerts: [String: Alerts] = [:], alertsDate: Date?
+    private var readers: [String: Reader<Transcript>] = [:]
+    private let queue = DispatchQueue(label: "topside.read", qos: .utility)
+    private var timer: Timer?
+    private var busy = false
+    // The Summary and Mac pages. They are read only while they are on screen, except the free space.
+    @Published var work: [Work]?
+    @Published var servers: [Server]?
+    @Published var disk: Disk?
+    @Published var speed: Speed?
+    @Published var speedTest = UserDefaults.standard.data(forKey: "speedTest").flatMap { try? JSONDecoder().decode(SpeedTest.self, from: $0) }
+    @Published var testingSpeed = false
+    @Published var testFailed = false
+    private var meter = SpeedMeter()
+    @Published var folders: [Folder] = []
+    @Published var foldersAt: Date?
+    @Published var measuring = false
+    @Published var use: [SessionUse]?
+    @Published var leftovers: [Leftover]?
+    @Published var kept: [Kept] = []
+    @Published var moved: [Moved] = []
+    @Published var moving = Set<String>()             // groups on their way to the Trash
+    var week = false                                  // the Summary page shows the week
+    let desk = AnswerDesk()
+    private let usage = UsageReader()
+    private var useAt = Date.distantPast, readingUse = false, cleanAt: Date?
+    @Published var looking = false
+    @Published var subscriptions: [Subscription]?     // nil until there is a list
+    @Published var listBroken = false
+    private var listRead: Date?
+    var chargeSoon: () -> Void = {}
+    var tab = Tab.sessions
+    var diskLow: (Disk) -> Void = { _ in }
+    private let mac = MacReader(), day = DayReader()
+    private var reading = Set<Tab>(), read: [Tab: Date] = [:], diskAt = Date.distantPast
+    var onScreen = false   // while the board is closed, redraw only when a state changes
+
+    init(sessions: [Session] = [], limits: [Provider: Limits] = [:]) { self.sessions = sessions; self.limits = limits }
+
+    func start() {
+        refresh()
+        timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.refresh() }
+        timer?.tolerance = 0.5
+    }
+
+    func refresh() {
+        refreshPanels()
+        guard !busy else { return }
+        busy = true
+        let agents = onScreen
+        queue.async {
+            let list = self.load(agents: agents), claude = self.loadLimits(), codex = self.codex.limits
+            DispatchQueue.main.async { 
+                self.busy = false
+                self.take(claude, .claude); self.take(codex, .codex)
+                var (list, back) = self.checkUsage(list)
+                self.desk.update(list)
+                list = self.withAsks(list)
+                func look(_ l: [Session]) -> [String] { l.map { "\($0.id)\($0.state)\($0.usageIsBack)\($0.ask?.id ?? 0)" } }
+                if self.onScreen || look(list) != look(self.sessions) { self.sessions = list }
+                if !back.isEmpty { self.usageBack(back) }
+                let done = self.doneWatch.update(list, now: Date())
+                if !done.isEmpty { self.finished(done) }
+                Provider.allCases.forEach(self.askIfOld)
+            }
+        }
+    }
+
+    /// The session's file says it is waiting for a moment longer.
+    private func justAnswered(_ s: Session, now: Date = Date()) -> Bool {
+        guard s.waiting, let t = desk.answered[s.id] else { return false }
+        return s.changed <= t && now.timeIntervalSince(t) < 5
+    }
+    /// Puts the prompts that wait for an answer on their sessions.
+    private func withAsks(_ list: [Session]) -> [Session] {
+        Self.sorted(list.map { s in
+            var s = s
+            let asks = desk.asks.filter { $0.session == s.id }
+            if let a = asks.first { s.state = .needsYou; s.detail = a.title } else if s.ask != nil || justAnswered(s) { s.state = .working; s.detail = "" }
+            s.ask = asks.first; s.asksMore = max(0, asks.count - 1)
+            return s
+        })
+    }
+
+    /// For samples.
+    func setSample(_ l: [Session]) { sessions = l }
+    func dropAsk(_ id: Int) { sessions = sessions.map { s in var s = s; if s.ask?.id == id { s.ask = nil; s.state = .working; s.detail = "" }; return s } }
+
+    /// Starts taking prompts from Claude Code. `changed` is called when one comes or goes.
+    func takeAsks(_ changed: @escaping () -> Void) {
+        desk.known = Self.isOpen
+        desk.changed = { [weak self] in
+            guard let self else { return }
+            self.sessions = self.withAsks(self.sessions)
+            changed()
+            self.refresh()
+        }
+        if !desk.listen() { NSLog("Topside can't take prompts") }
+    }
+
+    /// Reads the list again when the file changed.
+    func readSubscriptions() {
+        let at = (try? FileManager.default.attributesOfItem(atPath: SubscriptionList.path))?[.modificationDate] as? Date
+        guard at != listRead else { return }
+        listRead = at
+        guard at != nil, let d = FileManager.default.contents(atPath: SubscriptionList.path) else { subscriptions = nil; listBroken = false; return }
+        let l = SubscriptionList.read(d)
+        listBroken = l == nil
+        if let l, l != subscriptions { subscriptions = l }
+    }
+    func mark(_ t: Subscription, _ s: Subscription.Status?) {
+        if let d = FileManager.default.contents(atPath: SubscriptionList.path), let new = SubscriptionList.set(t.id, s, in: d) { SubscriptionList.save(new) }
+        readSubscriptions()
+    }
+    /// Saves what was typed and returns the id of the entry.
+    func save(_ f: SubscriptionForm) -> String? {
+        SubscriptionList.create()
+        guard let d = FileManager.default.contents(atPath: SubscriptionList.path), let (new, id) = SubscriptionList.put(f, in: d), SubscriptionList.save(new) else { return nil }
+        readSubscriptions()
+        if let t = subscriptions?.first(where: { $0.id == id }), ChargeAlert.stage(t) != nil { told([t]) }       // no alert about what was typed a moment ago
+        return id
+    }
+    func removeSubscription(_ id: String) {
+        if let d = FileManager.default.contents(atPath: SubscriptionList.path), let new = SubscriptionList.remove(id, in: d) { SubscriptionList.save(new) }
+        readSubscriptions()
+    }
+    private static let toldKey = "toldCharges"
+    private var toldCharges: [String: Int] { UserDefaults.standard.dictionary(forKey: Self.toldKey) as? [String: Int] ?? [:] }
+    func dueCharges() -> [Subscription] { ChargeAlert.due(subscriptions ?? [], told: toldCharges) }
+    func told(_ l: [Subscription]) {
+        let keys = Set((subscriptions ?? []).map { ChargeAlert.key($0) })
+        var t = toldCharges.filter { keys.contains($0.key) }
+        for x in l { t[ChargeAlert.key(x)] = ChargeAlert.stage(x) }
+        UserDefaults.standard.set(t, forKey: Self.toldKey)
+    }
+
+    private func refreshPanels(now: Date = Date()) {
+        readSubscriptions()
+        meter.add(SpeedMeter.counts(), at: now)     // always, so the page has a number when it opens
+        if onScreen, tab == .mac, meter.speed != speed { speed = meter.speed }
+        if onScreen, tab == .today, week, !readingUse, now.timeIntervalSince(useAt) > 20 {
+            readingUse = true; useAt = now
+            DispatchQueue.global(qos: .userInitiated).async {
+                let u = self.usage.load()
+                DispatchQueue.main.async { self.use = u; self.readingUse = false }
+            }
+        }
+        if now.timeIntervalSince(diskAt) > (onScreen && tab == .mac ? 8 : 60) {
+            diskAt = now
+            if !dueCharges().isEmpty { chargeSoon() }
+            DispatchQueue.global(qos: .utility).async {      // macOS can take a tenth of a second to answer
+                guard let d = Disk.now() else { return }
+                DispatchQueue.main.async {
+                    if d != self.disk { self.disk = d }
+                    let r = diskAlert(d, told: UserDefaults.standard.integer(forKey: "diskTold"))
+                    UserDefaults.standard.set(r.told, forKey: "diskTold")
+                    if r.alert { self.diskLow(d) }
+                }
+            }
+        }
+        guard onScreen, tab == .today || tab == .mac, !reading.contains(tab), now.timeIntervalSince(read[tab] ?? .distantPast) > (tab == .mac ? 1.5 : 8) else { return }
+        let t = tab
+        reading.insert(t); read[t] = now
+        DispatchQueue.global(qos: .userInitiated).async {
+            let servers = t == .mac ? self.mac.servers() : [], work = t == .today ? self.day.load() : []
+            DispatchQueue.main.async {
+                self.reading.remove(t)
+                if t == .mac { self.servers = servers; self.findLeftovers(); self.measureFolders() } else { self.work = work }
+            }
+        }
+    }
+    func lookAgain() { read = [:]; refreshPanels() }
+
+    func testSpeed() {
+        guard !testingSpeed else { return }
+        testingSpeed = true; testFailed = false
+        DispatchQueue.global(qos: .userInitiated).async {
+            let r = SpeedTest.run()
+            DispatchQueue.main.async {
+                self.testingSpeed = false; self.testFailed = r == nil
+                guard let r else { return }
+                self.speedTest = r; UserDefaults.standard.set(try? JSONEncoder().encode(r), forKey: "speedTest")
+            }
+        }
+    }
+
+    /// Folder sizes change slowly and take minutes to measure, so they are kept for 12 hours.
+    private func measureFolders() {
+        if foldersAt == nil, let d = UserDefaults.standard.data(forKey: "folders"), let f = try? JSONDecoder().decode([Folder].self, from: d) {
+            folders = f; foldersAt = UserDefaults.standard.object(forKey: "foldersAt") as? Date
+        }
+        guard !measuring, !sessions.isEmpty, -(foldersAt?.timeIntervalSinceNow ?? -.infinity) > 12 * 3600 else { return }
+        measuring = true
+        let tops = Self.projectFolders(sessions)
+        DispatchQueue.global(qos: .utility).async {
+            let f = MacReader.folders(projects: tops)
+            DispatchQueue.main.async {
+                self.folders = f; self.foldersAt = Date(); self.measuring = false
+                UserDefaults.standard.set(try? JSONEncoder().encode(f), forKey: "folders"); UserDefaults.standard.set(self.foldersAt, forKey: "foldersAt")
+            }
+        }
+    }
+
+    /// The folders in the home folder that hold projects.
+    static func projectFolders(_ sessions: [Session]) -> [String] {
+        Set(sessions.compactMap { s -> String? in
+            guard s.cwd.hasPrefix(home + "/"), let first = s.cwd.dropFirst(home.count + 1).split(separator: "/").first, !first.hasPrefix("."),
+                  !["Library", "Desktop", "Documents", "Downloads"].contains(String(first)) else { return nil }
+            return "\(home)/\(first)"
+        }).filter { p in var dir: ObjCBool = false; return FileManager.default.fileExists(atPath: p, isDirectory: &dir) && dir.boolValue }.sorted()
+    }
+
+    /// Old copies and builds, looked for every 12 hours.
+    private func findLeftovers() {
+        let d = UserDefaults.standard
+        func saved<T: Decodable>(_ k: String, _ t: T.Type) -> T? { d.data(forKey: k).flatMap { try? JSONDecoder().decode(t, from: $0) } }
+        if cleanAt == nil {
+            leftovers = saved("leftovers", [Leftover].self); kept = saved("kept", [Kept].self) ?? []; cleanAt = d.object(forKey: "cleanAt") as? Date
+            moved = saved("moved", [Moved].self) ?? []
+        }
+        moved = moved.filter { $0.at.timeIntervalSinceNow > -86400 && $0.items.contains { FileManager.default.fileExists(atPath: $0.to) } }
+        guard !looking, moving.isEmpty, !sessions.isEmpty, leftovers == nil || -(cleanAt?.timeIntervalSinceNow ?? -.infinity) > 12 * 3600 else { return }
+        looking = true
+        let tops = Self.projectFolders(sessions) + [CodexSessions.dir + "/worktrees"], open = sessions.map(\.cwd)
+        DispatchQueue.global(qos: .background).async {
+            let r = Cleaner.look(in: tops, busy: open + MacReader.places())
+            DispatchQueue.main.async { self.leftovers = r.found; self.kept = r.kept; self.cleanAt = Date(); self.looking = false; self.saveLeftovers() }
+        }
+    }
+    private func saveLeftovers() {
+        let d = UserDefaults.standard, e = JSONEncoder()
+        d.set(try? e.encode(leftovers), forKey: "leftovers"); d.set(try? e.encode(kept), forKey: "kept"); d.set(try? e.encode(moved), forKey: "moved"); d.set(cleanAt, forKey: "cleanAt")
+    }
+
+    func trash(_ l: Leftover) {
+        guard !moving.contains(l.id) else { return }
+        moving.insert(l.id)
+        let open = sessions.map(\.cwd)
+        DispatchQueue.global(qos: .userInitiated).async {
+            let r = Cleaner.trash(l, busy: open + MacReader.places())
+            DispatchQueue.main.async {
+                self.moving.remove(l.id)
+                self.leftovers?.removeAll { $0.id == l.id }
+                if !r.moved.items.isEmpty { self.moved.insert(r.moved, at: 0) }
+                if r.left > 0 { self.kept.append(Kept(project: l.project, path: l.paths[0], why: "\(r.left) changed since they were found")) }
+                self.saveLeftovers()
+            }
+        }
+    }
+    func putBack(_ m: Moved) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            let left = Cleaner.putBack(m)
+            DispatchQueue.main.async {
+                self.moved = self.moved.compactMap { o in
+                    guard o.at == m.at else { return o }
+                    var o = o; o.items = left
+                    return left.isEmpty ? nil : o
+                }
+                if left.count < m.items.count { self.cleanAt = .distantPast }       // look again
+                self.saveLeftovers()
+            }
+        }
+    }
+
+    func stop(_ s: Server, force: Bool, done: @escaping () -> Void) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            MacReader.stop(s, force: force)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self.mac.forgetContainers(); self.lookAgain(); done() }
+        }
+    }
+
+    /// The saved limits, or nil if the file hasn't changed since the last look.
+    func loadLimits() -> Limits? {
+        let path = home + "/.claude.json"
+        let date = (try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date
+        guard date != configDate else { return nil }
+        configDate = date
+        return json(path).flatMap(parseLimits)
+    }
+
+    /// Marks sessions that ran out of usage and can go on, and picks out the
+    /// ones not reported yet. Remembered on disk, so a restart doesn't repeat them.
+    private func checkUsage(_ list: [Session], now: Date = Date()) -> ([Session], [Session]) {
+        var list = list, new: [Session] = []
+        for i in list.indices where list[i].outOfUsage && now.timeIntervalSince(list[i].since) < 8 * 86400 {
+            let s = list[i], key = "\(s.id) \(Int(s.since.timeIntervalSince1970))", l = limits[s.provider]
+            if let l, l.asOf > s.since, [l.fiveHour, l.weekly].contains(where: { $0?.left(now) == 0 }) { sawEmpty.insert(key) }
+            if told[key] == nil {
+                guard usageIsBack(l, since: s.since, sawEmpty: sawEmpty.contains(key), now: now) else { continue }
+                told[key] = now.timeIntervalSince1970
+                told = told.filter { now.timeIntervalSince1970 - $0.value < 30 * 86400 }
+                UserDefaults.standard.set(told, forKey: "told")
+                new.append(s)
+            }
+            list[i].usageIsBack = true
+            list[i].detail = "\(s.provider.rawValue) usage is back, ready to continue"
+            if now.timeIntervalSince1970 - (told[key] ?? 0) < 86400 { list[i].state = .needsYou }
+        }
+        return (new.isEmpty && !list.contains(where: \.usageIsBack) ? list : Self.sorted(list), new)
+    }
+
+    private func take(_ new: Limits?, _ p: Provider) {
+        if let new, new.asOf > limits[p]?.asOf ?? .distantPast { limits[p] = new }
+    }
+
+    /// Refresh the limits at the start, every 2 minutes while the board is open
+    /// and every 10 while a session is working or out of usage. When one of those
+    /// is waiting, also right after a reset. Otherwise they hardly change.
+    private func askIfOld(_ p: Provider) {
+        let now = Date(), l = limits[p], age = now.timeIntervalSince(l?.asOf ?? .distantPast)
+        let reset = [l?.fiveHour, l?.weekly].contains { ($0?.resets ?? .distantFuture) < now }
+        let working = sessions.contains { $0.provider == p && $0.state == .working }
+        let waiting = sessions.contains { $0.provider == p && $0.outOfUsage && !$0.usageIsBack && ($0.since > l?.asOf ?? .distantPast || reset || age > 600) }
+        guard now > nextAsk[p] ?? .distantPast,
+              waiting || onScreen && (age > 120 || reset) || (working || nextAsk[p] == nil) && age > 600 else { return }
+        nextAsk[p] = now.addingTimeInterval(120)
+        DispatchQueue.global(qos: .utility).async {
+            let new = p == .codex ? UsageRequest.codex() : nil, ok = p == .codex ? new != nil : UsageRequest.claude()
+            DispatchQueue.main.async {
+                self.take(new, p)
+                if ok { self.refresh() } else { self.nextAsk[p] = Date().addingTimeInterval(600) }
+            }
+        }
+    }
+
+    func count(_ s: SessionState) -> Int { sessions.filter { $0.state == s }.count }
+
+    /// Blocking read of everything. Runs on the background queue.
+    func load(now: Date = Date(), agents: Bool = true) -> [Session] {
+        Self.sorted(loadClaude(now: now, agents: agents) + codex.load(now: now))
+    }
+
+    private static func sorted(_ l: [Session]) -> [Session] {
+        l.sorted { ($0.state.rawValue, -$0.since.timeIntervalSince1970) < ($1.state.rawValue, -$1.since.timeIntervalSince1970) }
+    }
+
+    /// What each agent is doing, from its own log. Read only while the board is open.
+    private func addActivity(_ tasks: [BackgroundTask], session path: String) -> [BackgroundTask] {
+        tasks.map { t in
+            guard t.kind == .agent, !t.id.hasPrefix("toolu_") else { return t }
+            let r = agentLogs[t.id] ?? Reader(path: (path as NSString).deletingPathExtension + "/subagents/agent-\(t.id).jsonl")
+            agentLogs[t.id] = r
+            r.update()
+            var t = t
+            t.activity = r.state.activity
+            return t
+        }
+    }
+
+    private func loadClaude(now: Date, agents: Bool) -> [Session] {
+        let dir = home + "/.claude/sessions"
+        let files = ((try? FileManager.default.contentsOfDirectory(atPath: dir)) ?? []).filter { $0.hasSuffix(".json") }
+        let live = files.compactMap { json("\(dir)/\($0)") }.filter(Self.isLive)
+        let ids = Set(live.compactMap { $0["sessionId"] as? String })
+        readers = readers.filter { ids.contains($0.key) }
+        for id in ids {
+            if readers[id] == nil, let p = Self.transcriptPath(id) { readers[id] = Reader(path: p) }
+        }
+        // Transcripts can be hundreds of MB, so the first read uses several cores.
+        let all = Array(readers.values)
+        DispatchQueue.concurrentPerform(iterations: all.count) { all[$0].update() }
+        let pool = readers.values.flatMap { $0.state.runs }
+        let log = home + "/.claude/session-manager/var/session-manager.log"
+        let written = (try? FileManager.default.attributesOfItem(atPath: log))?[.modificationDate] as? Date
+        if written != alertsDate { alerts = Self.readAlerts(log); alertsDate = written }
+        let aliases = Self.aliases()
+
+        var running = Set<String>()
+        defer { agentLogs = agentLogs.filter { running.contains($0.key) } }
+        return live.compactMap { s -> Session? in
+            guard let id = s["sessionId"] as? String, let pid = s["pid"] as? Int else { return nil }
+            let cwd = s["cwd"] as? String ?? "", root = Self.root(cwd)
+            let ms = (s["statusUpdatedAt"] ?? s["updatedAt"] ?? s["startedAt"]) as? Double ?? 0
+            let since = Date(timeIntervalSince1970: ms / 1000)
+            let r = readers[id]
+            let started = Date(timeIntervalSince1970: (s["startedAt"] as? Double ?? 0) / 1000)
+            var tasks = helpers(r?.state, since: started, now: now)
+            if agents, let r { tasks = addActivity(tasks, session: r.path) }
+            running.formUnion(tasks.map(\.id))
+            let idle = s["status"] as? String ?? "idle" == "idle"
+            let (state, detail, eta) = classify(status: s["status"] as? String ?? "idle", since: since, now: now,
+                                                transcript: r?.state, lastWrite: r?.lastWrite,
+                                                alerts: alerts[id] ?? Alerts(), pool: pool, background: tasks,
+                                                stopped: r?.state.outOfUsage == true ? "Ran out of Claude usage before finishing" : nil,
+                                                waitingFor: s["waitingFor"] as? String)
+            let inBackground = idle && state == .working
+            return Session(id: id, provider: .claude, pid: Int32(pid), project: aliases[root] ?? (root as NSString).lastPathComponent,
+                           title: s["name"] as? String ?? "", detail: detail, state: state,
+                           since: inBackground ? tasks[0].started : since, eta: eta, inBackground: inBackground,
+                           cwd: cwd, inVSCode: s["entrypoint"] as? String == "claude-vscode", outOfUsage: idle && r?.state.outOfUsage == true,
+                           helpers: tasks, ended: idle, interrupted: r?.state.interrupted == true,
+                           waiting: s["status"] as? String == "waiting", changed: since)
+        }
+    }
+
+    /// Whether an open session with this id is one the board shows.
+    static func isOpen(_ id: String) -> Bool {
+        let dir = home + "/.claude/sessions"
+        return ((try? FileManager.default.contentsOfDirectory(atPath: dir)) ?? []).contains { f in
+            f.hasSuffix(".json") && json("\(dir)/\(f)").map { $0["sessionId"] as? String == id && isLive($0) } ?? false
+        }
+    }
+
+    /// The process still runs, and it isn't a newer one that reused the number.
+    static func isLive(_ s: [String: Any]) -> Bool {
+        guard let pid = s["pid"] as? Int, s["kind"] as? String ?? "interactive" == "interactive",
+              !((s["entrypoint"] as? String ?? "").hasPrefix("sdk-")) else { return false }
+        var info = proc_bsdinfo()
+        let n = proc_pidinfo(Int32(pid), PROC_PIDTBSDINFO, 0, &info, Int32(MemoryLayout<proc_bsdinfo>.size))
+        guard n > 0 else { return false }
+        guard let started = s["startedAt"] as? Double else { return true }
+        return Double(info.pbi_start_tvsec) <= started / 1000 + 60
+    }
+
+    static func transcriptPath(_ id: String) -> String? {
+        let dir = home + "/.claude/projects"
+        return ((try? FileManager.default.contentsOfDirectory(atPath: dir)) ?? [])
+            .map { "\(dir)/\($0)/\(id).jsonl" }.first { FileManager.default.fileExists(atPath: $0) }
+    }
+
+    /// Project names set in the session manager.
+    static func aliases() -> [String: String] { json(home + "/.claude/session-manager/var/state.json")?["aliases"] as? [String: String] ?? [:] }
+
+    static func root(_ cwd: String) -> String {
+        var d = cwd
+        while d.count > 1, d != home {
+            if FileManager.default.fileExists(atPath: d + "/.git") { return d }
+            d = (d as NSString).deletingLastPathComponent
+        }
+        return cwd
+    }
+
+    /// Permission prompts and errors, from the session manager's log.
+    static func readAlerts(_ path: String) -> [String: Alerts] {
+        guard let h = FileHandle(forReadingAtPath: path) else { return [:] }
+        defer { try? h.close() }
+        let size = (try? h.seekToEnd()) ?? 0
+        try? h.seek(toOffset: size > 65536 ? size - 65536 : 0)
+        let text = String(decoding: (try? h.readToEnd()) ?? Data(), as: UTF8.self)
+        return parseAlerts(text)
+    }
+}
+
+func parseAlerts(_ log: String) -> [String: Alerts] {
+    let f = DateFormatter()
+    f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd HH:mm:ss"
+    var out: [String: Alerts] = [:]
+    for line in log.split(separator: "\n") {
+        let bad = line.contains("[stop-failure]"), ask = line.contains("(attention") || line.contains(" attention")
+        guard bad || ask, let t = f.date(from: String(line.prefix(19))),
+              let r = line.range(of: #"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}"#, options: .regularExpression) else { continue }
+        let id = String(line[r])
+        if bad { out[id, default: Alerts()].error = t } else { out[id, default: Alerts()].attention = t }
+    }
+    return out
+}
+
+/// Brings the window that holds a session to the front.
+enum Opener {
+    static func open(_ s: Session) {
+        if s.inVSCode, let target = window(for: s.cwd),
+           let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.microsoft.VSCode") {
+            NSWorkspace.shared.open([target], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
+            return
+        }
+        var pid = s.pid
+        while pid > 1 {
+            if let a = NSRunningApplication(processIdentifier: pid), a.activationPolicy == .regular { a.activate(); return }
+            var info = proc_bsdinfo()
+            guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, Int32(MemoryLayout<proc_bsdinfo>.size)) > 0 else { return }
+            pid = Int32(info.pbi_ppid)
+        }
+    }
+
+    /// The open VS Code folder or workspace file that contains `cwd`.
+    static func window(for cwd: String) -> URL? {
+        let state = json(home + "/Library/Application Support/Code/User/globalStorage/storage.json")?["windowsState"] as? [String: Any]
+        var windows = state?["openedWindows"] as? [[String: Any]] ?? []
+        if let last = state?["lastActiveWindow"] as? [String: Any] { windows.append(last) }
+        var best: (URL, Int)?
+        func consider(_ folder: String, _ target: URL) {
+            guard cwd == folder || cwd.hasPrefix(folder + "/"), folder.count > (best?.1 ?? 0) else { return }
+            best = (target, folder.count)
+        }
+        for w in windows {
+            if let f = (w["folder"] as? String).flatMap(URL.init(string:)), f.isFileURL { consider(f.path, f) }
+            if let c = ((w["workspaceIdentifier"] as? [String: Any])?["configURIPath"] as? String).flatMap(URL.init(string:)), c.isFileURL {
+                for f in json(c.path)?["folders"] as? [[String: Any]] ?? [] {
+                    guard let p = f["path"] as? String else { continue }
+                    consider(URL(fileURLWithPath: p, relativeTo: c.deletingLastPathComponent()).standardizedFileURL.path, c)
+                }
+            }
+        }
+        return best?.0
+    }
+}
