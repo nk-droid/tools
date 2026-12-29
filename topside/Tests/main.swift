@@ -183,4 +183,19 @@ check(rang == [19, 7, 19], "each level alerts once until there is clearly more r
 let du = "4000000\t/h/P/big/one\n9000000\t/h/P/big\n5000000\t/h/P/solo\n100\t/h/P/small\n20000000\t/h/P\n"
 check(biggest(du, root: "/h/P").sorted { $0.bytes > $1.bytes }.map(\.name) == ["solo", "big/one"], "a folder gives way to its big subfolders")
 
+// Network
+typealias Count = SpeedMeter.Count
+var meter = SpeedMeter(); let net = Date(timeIntervalSince1970: 1_000_000)
+func after(_ s: Double, _ c: [String: Count]) -> Speed? { meter.add(c, at: net.addingTimeInterval(s)); return meter.speed }
+check(after(0, ["en0": Count(down: 1000, up: 500)]) == nil && after(2, ["en0": Count(down: 2_001_000, up: 250_500)]) == Speed(down: 8e6, up: 1e6), "speed is bytes since the last look")
+check(after(2.4, ["en0": Count(down: 9_001_000, up: 250_500)]) == Speed(down: 8e6, up: 1e6) && after(4, ["en0": Count(down: 2_001_000, up: 250_500)]) == Speed(down: 0, up: 0), "a look right after the last one is skipped")
+check(after(6, ["en0": Count(down: 2_251_000, up: 250_500), "en7": Count(down: 5_000_000_000, up: 9)]) == Speed(down: 1e6, up: 0) && after(8, ["en7": Count(down: 5_000_250_000, up: 9)]) == Speed(down: 1e6, up: 0), "plugging in or pulling a cable makes no spike")
+check(after(10, ["en7": Count(down: 100, up: 9)]) == Speed(down: 0, up: 0) && after(500, ["en7": Count(down: 900_000_000, up: 0)]) == nil, "nor does a counter that starts over, or sleep")
+check([0, 340e3, 999.6e3, 9.4e6, 93.4e6, 999.4e6, 2.5e9].map { "\(speedText($0).0) \(speedText($0).1)" } == ["0 Kbps", "340 Kbps", "1.0 Mbps", "9.4 Mbps", "93 Mbps", "999 Mbps", "2.5 Gbps"], "speeds are short")
+_ = after(600, ["en0": Count(down: 4_294_867_296, up: 0)])
+check(after(602, ["en0": Count(down: 150_000, up: 0)]) == Speed(down: 1e6, up: 0), "the counters going back to 0 every 4 GB doesn't show")
+let tested = SpeedTest(#"{"dl_throughput":92872352,"ul_throughput":100441936,"base_rtt":36.2}"#, at: net)
+check(tested == SpeedTest(down: 92872352, up: 100441936, at: net) && SpeedTest("", at: net) == nil && SpeedTest(#"{"dl_throughput":0,"ul_throughput":0}"#, at: net) == nil, "a speed test without a result is no result")
+check(SpeedMeter.counts().keys.contains { $0.hasPrefix("en") } && !SpeedMeter.counts().keys.contains { $0.hasPrefix("lo") || $0.hasPrefix("utun") }, "it reads this Mac's connections")
+
 print(failed == 0 ? "All passed" : "\(failed) failed"); exit(failed == 0 ? 0 : 1)
