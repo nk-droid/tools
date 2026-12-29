@@ -111,4 +111,47 @@ let live = parseCodexLimits(["limitId": "codex", "primary": ["usedPercent": 99, 
 check(cx != nil && cx == live && cx?.fiveHour?.used == 99 && cx?.weekly?.window == 604800, "Codex: both spellings of the limits are read")
 check(parseCodexLimits(["limit_id": "premium", "primary": NSNull()], asOf: now) == nil, "Codex: other limit records are ignored")
 
+t.feed(user("go", "30:00"))
+t.feed(line(["type": "assistant", "isApiErrorMessage": true, "error": "rate_limit", "message": ["content": [["type": "text", "text": "You've hit your limit"]]]]), history: true)
+check(t.outOfUsage && t.runStart == nil, "Claude: running out of usage ends the run")
+let before = t.runs.count
+t.feed(user("continue", "40:00")); t.feed(stop("41:00"))
+check(!t.outOfUsage && t.runs.count == before + 1 && t.runs.last == 60, "Claude: continuing clears it and starts a new run")
+
+let stopAt = now.addingTimeInterval(-3600)
+func lims(_ used: Double, _ resetsIn: Double, asOf: Double = -10, week: Double = 40) -> Limits {
+    Limits(fiveHour: lim(used, resetsIn), weekly: lim(week, 200000, 604800), asOf: now.addingTimeInterval(asOf))
+}
+check(!usageIsBack(lims(100, 5000), since: stopAt, sawEmpty: true, now: now), "not back while a limit is used up")
+check(usageIsBack(lims(0, 17900), since: stopAt, sawEmpty: false, now: now), "back when a new window has started since the stop")
+check(!usageIsBack(lims(60, 5000), since: stopAt, sawEmpty: false, now: now), "not back only because some usage is left in the same window")
+check(usageIsBack(lims(60, 5000), since: stopAt, sawEmpty: true, now: now), "back when it was seen empty and now isn't")
+check(!usageIsBack(lims(0, 17900, asOf: -4000), since: stopAt, sawEmpty: true, now: now), "old numbers don't count")
+check(!usageIsBack(lims(100, -5), since: stopAt, sawEmpty: true, now: now), "a passed reset time must be confirmed first")
+check(!usageIsBack(lims(0, 17900, week: 100), since: stopAt, sawEmpty: true, now: now), "not back while the weekly limit is used up")
+
+var m = Transcript()
+m.feed(says(["type": "tool_use", "id": "m1", "name": "Monitor", "input": ["description": "Watch the build"]]))
+m.feed(result("m1", ["taskId": "w1", "persistent": false, "timeoutMs": 1800000]))
+let at = m.background["w1"]?.started ?? now
+check(m.background["w1"]?.kind == .monitor && helpers(m, since: .distantPast, now: at.addingTimeInterval(1700)).count == 1
+      && helpers(m, since: .distantPast, now: at.addingTimeInterval(1900)).isEmpty, "a monitor counts until it gives up")
+m.feed(result("m2", ["taskId": "w2", "persistent": true, "timeoutMs": 300000])); check(m.background["w2"] == nil, "a monitor that never ends is left out")
+let call = try! JSONSerialization.data(withJSONObject: ["type": "assistant", "timestamp": "2026-12-29T10:20:00.000Z", "message": ["content": [["type": "tool_use", "id": "f1", "name": "Agent", "input": ["description": "Fetch docs"]]]]], options: [.withoutEscapingSlashes])
+m.feed(call); check(m.agentCalls["f1"]?.name == "Fetch docs", "an agent Claude waits on directly is noticed")
+m.feed(result("f1", ["status": "completed", "agentId": "z"])); check(m.agentCalls.isEmpty && m.background["z"] == nil, "and cleared when it answers")
+check(waitingText([BackgroundTask(kind: .agent, started: now, name: ""), BackgroundTask(kind: .agent, started: now, name: ""), task]) == "Waiting for 2 agents and 1 command", "waiting text")
+
+func ses(_ st: SessionState, ended: Bool = true, interrupted: Bool = false) -> Session {
+    Session(id: "s", pid: 0, project: "p", title: "", detail: "", state: st, since: now, cwd: "", ended: ended, interrupted: interrupted)
+}
+func watch(_ steps: [(Double, Session)]) -> Int { var w = DoneWatch(); return steps.map { w.update([$0.1], now: now.addingTimeInterval($0.0)).count }.reduce(0, +) }
+let on = ses(.working, ended: false)
+check(watch([(0, on), (90, ses(.finished)), (92, ses(.finished)), (97, ses(.finished)), (110, ses(.finished))]) == 1, "a finished session is reported once")
+check(watch([(0, on), (30, ses(.finished)), (40, ses(.finished))]) == 0, "a short run is not reported")
+check(watch([(0, on), (90, ses(.finished)), (92, on), (200, ses(.needsYou)), (207, ses(.needsYou))]) == 1, "a short gap between steps is not reported")
+check(watch([(0, on), (90, ses(.finished, interrupted: true)), (100, ses(.finished, interrupted: true))]) == 0, "stopping it by hand is not reported")
+check(watch([(0, on), (90, ses(.needsYou, ended: false)), (100, ses(.needsYou, ended: false))]) == 0, "a permission prompt is not the end")
+check(watch([(0, ses(.finished)), (10, ses(.finished))]) == 0, "sessions that were already done are not reported")
+
 print(failed == 0 ? "All passed" : "\(failed) failed"); exit(failed == 0 ? 0 : 1)
