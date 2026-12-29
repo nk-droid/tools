@@ -402,4 +402,76 @@ SubscriptionList.create(made); let first = try? Data(contentsOf: URL(fileURLWith
 check(first.flatMap(SubscriptionList.read) == [] && SubscriptionList.read(try! Data(contentsOf: URL(fileURLWithPath: made)))!.count == 13 && (try! FileManager.default.attributesOfItem(atPath: made)[.posixPermissions] as! Int) == 0o600, "an empty list is made once, for this user only")
 try? FileManager.default.removeItem(atPath: (made as NSString).deletingLastPathComponent)
 
+// The form
+let today = jan(5)
+func typed(_ s: String, _ dayFirst: Bool = true) -> String? { typedDay(s, now: today, dayFirst: dayFirst).map(dayText) }
+check(["12 Jan", "12jan", "Jan 12", "january 12th, 2027", "Tue 12 Jan 27", "12th of January", "2027-01-12", "2027/1/12", "12/1", "12.1.2027", "in 7 days", "1 week"].allSatisfy { typed($0) == "2027-01-12" }, "a date can be written in the usual ways")
+check(typed("1/12", false) == "2027-01-12" && typed("1/13") == "2027-01-13" && typed("today") == "2027-01-05" && typed("tomorrow") == "2027-01-06" && typed("1 month") == "2027-02-05" && typed("5 Sept") == "2027-09-05", "also month first, and words")
+check(typed("28 Dec") == "2026-12-28" && typed("1 Oct") == "2027-10-01" && typed("29 Feb") == "2028-02-29", "without a year it is the next one, unless it just passed")
+check(["", "12", "soon", "31 Feb", "12 Jan Feb", "99/99", "12 Jan 1890", "12 bananas", "1 2 3 4"].allSatisfy { typed($0) == nil }, "anything else isn't a date")
+func cost(_ s: String) -> String? { typedPrice(s).map { "\($0.0) \($0.1 ?? "-")" } }
+check(cost("15") == "15.0 -" && cost("$9.99") == "9.99 USD" && cost("₹1,299") == "1299.0 INR" && cost("499 inr") == "499.0 INR" && cost("9,99 €") == "9.99 EUR" && cost("1,299.50") == "1299.5 -", "a price with or without its currency")
+check(cost("") == nil && cost("pay as you go") == nil && cost("15 a month") == nil && cost("12 ABC") == nil && cost("1.2.3") == nil, "and what isn't a price")
+check(shortCard("4111 1111 1111 1234") == "ending 1234" && shortCard("Visa 4111-1111-1111-1234") == "Visa ending 1234" && shortCard("Visa 4821") == "Visa 4821", "a full card number is never kept")
+func filled(_ start: SubscriptionForm, _ l: [SubscriptionForm.Field: String]) -> SubscriptionForm { var f = start; for (k, v) in l { f[k] = v }; return f }
+func filled(_ l: [SubscriptionForm.Field: String]) -> SubscriptionForm { filled(SubscriptionForm(region: "USD"), l) }
+let newTrial = filled([.name: " Designer ", .plan: "Pro", .date: "14 days", .price: "$15", .card: "4111111111114821", .account: "me@example.com", .page: "design.example.com/billing"])
+check(newTrial.problem(today) == nil && newTrial.hint(today) == "Cancel by Mon 18 Jan, in 13 days", "the form says what the date means")
+let blankList = SubscriptionList.write(["how": "x", "subscriptions": []])!
+let (f1, id1) = SubscriptionList.put(newTrial, in: blankList, now: today)!, made1 = SubscriptionList.read(f1)![0]
+check(made1.id == id1 && made1.name == "Designer" && made1.status == .trial && dayText(made1.trialEnds!) == "2027-01-19" && made1.outcome(today) == "Then $15 a month from 19 Jan" && made1.card == "ending 4821" && made1.page?.absoluteString == "https://design.example.com/billing", "a new trial goes in the list")
+check(!String(decoding: f1, as: UTF8.self).contains("4111"), "without the card number")
+var paid = filled([.name: "Domain", .date: "15 Jan 2024", .price: "499 INR"]); paid.trial = false; paid.every = "year"
+let made2 = SubscriptionList.read(SubscriptionList.put(paid, in: f1, now: today)!.0)![1]
+check(paid.hint(today) == "Next on Fri 15 Jan, in 10 days" && made2.status == .active && made2.outcome(today) == "₹499 a year, renews 15 Jan", "a paid plan can start from any earlier renewal")
+var ends = filled([.name: "Credits", .date: "12 Jan", .price: "junk 5"]); ends.stops = true
+let made3 = SubscriptionList.read(SubscriptionList.put(ends, in: blankList, now: today)!.0)![0]
+check(ends.hint(today) == "Stops Tue 12 Jan, in 7 days" && made3.outcome(today) == "Stops by itself on 12 Jan, no charge" && ends.asked == [.name, .date] && !ends.fields.contains(.price), "a trial that just stops isn't asked for a price")
+check(SubscriptionList.read(SubscriptionList.put(filled([.name: "Voice", .price: "Pay as you go"]), in: blankList, now: today)!.0)![0].after == "Pay as you go", "the price can be words")
+check(filled([.date: "12 Jan"]).problem(today)?.field == .name && filled([.name: "A", .date: "soon"]).problem(today)?.field == .date && filled([.name: "A", .price: "15 a month"]).problem(today)?.field == .price && ["not a page", "file:///etc", "billing"].allSatisfy { filled([.name: "A", .page: $0]).problem(today)?.field == .page }, "it says what is wrong")
+check(SubscriptionList.put(filled([.date: "12 Jan"]), in: blankList) == nil && SubscriptionList.put(newTrial, in: Data("{".utf8)) == nil, "and saves nothing then, or when the list is broken")
+var byUPI = filled([.name: "Music", .date: "1 year", .card: "Visa 1234"]); byUPI.every = "3 months"; byUPI.byUPI = true; byUPI[.upi] = "name@bank"; byUPI[.price] = "499"
+let (u1, uid) = SubscriptionList.put(byUPI, in: blankList, now: today)!, music = SubscriptionList.read(u1)![0]
+check(byUPI.currency == "INR" && music.upi == "name@bank" && music.card == "" && music.outcome(today) == "Then ₹499 every 3 months from 5 Jan 2028" && byUPI.fields.contains(.upi) && !byUPI.fields.contains(.card), "UPI pays in rupees and takes the place of the card")
+check(byUPI.willAlert(today) && !ends.willAlert(today) && paid.willAlert(today) && !filled([.name: "A"]).willAlert(today), "the form knows if there will be alerts")
+var back2 = SubscriptionForm(music, now: today); back2.byUPI = false; back2[.card] = "Visa 1234"
+check(SubscriptionList.read(SubscriptionList.put(back2, in: u1, now: today)!.0)!.first { $0.id == uid }.map { $0.upi == "" && $0.card == "Visa 1234" && $0.currency == "INR" } ?? false, "and can be changed to a card")
+check(SubscriptionForm(after: music).currency == "INR" && SubscriptionForm(after: music).byUPI && SubscriptionForm(region: "INR").currency == "INR" && SubscriptionForm(region: "EUR").currency == "USD" && !SubscriptionForm(after: sub("Soon")).byUPI, "a new one starts like the last one, or with the Mac's currency")
+var dollars = filled([.price: "$15"]); dollars.byUPI = true; check(dollars.currency == "USD" && dollars.shownCurrency == "USD" && filled([.price: "9 EUR"]).shownCurrency == "EUR", "a price that is already there keeps its currency")
+// Free plans. The first is what a trial without a charge turns into with "Keep it".
+let freeText = Data("""
+{"subscriptions":[{"name":"Network","plan":"Free","status":"active","was":"trial","changed":"2026-12-30","charges":false,"account":"me@example.com"},{"name":"Zero","price":0,"every":"month","renews":"2027-01-12"},
+{"name":"Open","status":"trial","charges":false},{"name":"Editor","price":20,"every":"month","currency":"USD","renews":"2027-01-11","card":"Visa 1234"}]}
+""".utf8), frees = SubscriptionList.read(freeText)!
+check(frees.map { $0.group(today) } == [.free, .free, .trial, .active] && frees[0].outcome(today) == "Free, nothing is charged" && frees[0].countdown(today) == "" && frees[1].nextCharge(today) == nil, "a free plan is not a paid one without a price")
+check(frees.map(\.kind) == [.free, .free, .trial, .paid] && Subscription(status: .cancelled).kind == nil, "what the filters go by")
+check(monthlyTotal(frees) == "$20" && frees.allSatisfy { ChargeAlert.stage($0, today) == nil } && frees[2].outcome(today) == "Ends without a charge", "it costs nothing and never warns")
+func turned(_ i: Int, _ k: SubscriptionForm.Kind, _ l: [SubscriptionForm.Field: String] = [:]) -> (Subscription, [String: Any]) {
+    var f = SubscriptionForm(frees[i], now: today); f.kind = k; f = filled(f, l)
+    let (d, id) = SubscriptionList.put(f, in: freeText, now: today)!; return (SubscriptionList.read(d)!.first { $0.id == id }!, raw(d, i))
+}
+let (freed, freedRaw) = turned(3, .free)
+check(freed.isFree && freed.group(today) == .free && freedRaw["price"] == nil && freedRaw["renews"] == nil && freedRaw["every"] == nil && freed.card == "Visa 1234", "a paid plan can be changed to free")
+let (paidAgain, _) = turned(0, .paid, [.price: "$6", .date: "12 Jan"]), (triedAgain, _) = turned(0, .trial, [.date: "12 Jan", .price: "$6"])
+check(paidAgain.group(today) == .active && paidAgain.outcome(today) == "$6 a month, renews 12 Jan" && triedAgain.outcome(today) == "Then $6 a month from 12 Jan", "and a free one to paid or to a trial")
+check(SubscriptionForm(frees[0]).kind == .free && SubscriptionForm(frees[1]).kind == .free && SubscriptionForm(frees[0]).fields == [.name, .plan, .account, .page, .note] && SubscriptionForm(frees[0]).asked == [.name], "a free one isn't asked for a date, price or card")
+check((0..<4).allSatisfy { i in same(raw(SubscriptionList.put(SubscriptionForm(frees[i], now: today), in: freeText, now: today)!.0, i), raw(freeText, i)) }, "saving it unchanged keeps it as it was")
+func every(_ e: String) -> Subscription { Subscription(renews: parseDay("2026-11-30"), price: 1200, currency: "INR", every: e) }
+check(["3 months", "6 months", "year"].map { every($0).nextRenewal(today).map(dayText) } == ["2027-02-28", "2027-05-30", "2027-11-30"] && [every("3 months"), every("6 months"), every("year"), every("month")].map { $0.monthly?.rounded() } == [400, 200, 100, 1200], "plans can also renew every 3 or 6 months")
+check(ChargeAlert.stage(every("3 months"), parseDay("2027-02-22")!) == 1 && ChargeAlert.stage(every("6 months"), parseDay("2027-05-29")!) == 2 && ChargeAlert.stage(every("month"), parseDay("2027-01-29")!) == nil, "and those warn too")
+check(money(150000, "INR") == "₹1,50,000" && money(1500, "USD") == "$1,500" && byUPI.hint(today) == "Cancel by Tue 4 Jan 2028, in 364 days" && filled([:]).hint(today) == "Only the name is needed" && filled([.name: "A"]).hint(today) == "Add a date to get alerts", "rupees are grouped the Indian way")
+func raw(_ d: Data, _ i: Int) -> [String: Any] { (((try! JSONSerialization.jsonObject(with: d)) as! [String: Any])["subscriptions"] as! [[String: Any]])[i] }
+let source = Data(listText.utf8)
+func same(_ a: Any, _ b: Any) -> Bool { (a as! NSObject).isEqual(b) }
+let untouched = subs.allSatisfy { t in SubscriptionList.put(SubscriptionForm(t, now: today), in: source, now: today).map { d, id in id == t.id && (0..<14).allSatisfy { same(raw(d, $0), raw(source, $0)) } } ?? false }
+check(untouched, "opening an entry and saving it changes nothing")
+let (f2, id2) = SubscriptionList.put(filled(SubscriptionForm(sub("Later"), now: today), [.price: "130"]), in: source, now: today)!
+check(id2 == sub("Later").id && raw(f2, 0)["mine"] as? String == "kept as is" && raw(f2, 0)["price"] as? Double == 130 && (1..<14).allSatisfy { same(raw(f2, $0), raw(source, $0)) }, "changing the price changes only that")
+let (f3, id3) = SubscriptionList.put(filled(SubscriptionForm(sub("Rupees"), now: today), [.date: "25 Jan"]), in: source, now: today)!, moved3 = SubscriptionList.read(f3)!.first { $0.id == id3 }!
+check(id3 != sub("Rupees").id && dayText(moved3.cancelBy!) == "2027-01-24", "a new end date also moves the last day to cancel")
+var toPaid = SubscriptionForm(keptOne, now: today); check(!toPaid.trial && toPaid[.date] == "12 Jan 2027", "a kept trial opens as a paid plan"); toPaid = SubscriptionForm(sub("Soon"), now: today); toPaid.trial = false
+check(SubscriptionList.read(SubscriptionList.put(toPaid, in: source, now: today)!.0)!.contains { $0.name == "Soon" && $0.status == .active && $0.trialEnds == nil && dayText($0.renews!) == "2027-01-12" }, "a trial can be turned into a paid plan")
+let gone = SubscriptionList.remove(sub("Monthly").id, in: source)!
+check(SubscriptionList.read(gone)!.count == 12 && !SubscriptionList.read(gone)!.contains { $0.name == "Monthly" } && SubscriptionList.remove("t:x:", in: source) == nil, "removing takes out just that one")
+
 print(failed == 0 ? "All passed" : "\(failed) failed"); exit(failed == 0 ? 0 : 1)
