@@ -78,4 +78,13 @@ check(state("busy", nil, ping, write: now.addingTimeInterval(-31)) == .needsYou,
 check(state("busy", nil, ping, write: now) == .working, "it clears once the session moves on")
 check(state("idle", done, Alerts(error: start)) == .needsYou, "an error needs you")
 
+func lim(_ used: Double, _ left: Double, _ w: Double = 18000) -> Limit { Limit(used: used, resets: now.addingTimeInterval(left), window: w) }
+check(lim(16.2, 7000).left(now) == 83 && lim(75, 7000).left(now) == 25 && lim(90, -5).left(now) == 100, "percent left, full after a reset")
+check(lim(20, 9000).runsOut(now) == nil, "20% used halfway lasts until the reset")
+check(abs((lim(80, 9000).runsOut(now) ?? now).timeIntervalSince(now) - 2250) < 1, "80% used halfway runs out early")
+check(lim(5, 17500).runsOut(now) == nil, "no forecast at the start of a window")
+let saved = parseLimits(["cachedUsageUtilization": ["fetchedAtMs": 1000.0, "utilization": ["five_hour": ["utilization": 9, "utilization_precise": 8.7, "resets_at": "2026-12-29T19:20:00+00:00"], "seven_day": ["utilization": 75, "utilization_precise": NSNull(), "resets_at": NSNull()]]]])
+check(saved?.fiveHour?.used == 8.7 && saved?.fiveHour?.resets != nil && saved?.weekly?.used == 75 && saved?.weekly?.resets == nil, "saved limits are read")
+check(parseLimits([:]) == nil && longTime(7080) == "1h 58m" && longTime(273600) == "3d 4h" && longTime(3600) == "1h", "no saved limits, long times")
+
 print(failed == 0 ? "All passed" : "\(failed) failed"); exit(failed == 0 ? 0 : 1)
