@@ -87,4 +87,28 @@ let saved = parseLimits(["cachedUsageUtilization": ["fetchedAtMs": 1000.0, "util
 check(saved?.fiveHour?.used == 8.7 && saved?.fiveHour?.resets != nil && saved?.weekly?.used == 75 && saved?.weekly?.resets == nil, "saved limits are read")
 check(parseLimits([:]) == nil && longTime(7080) == "1h 58m" && longTime(273600) == "3d 4h" && longTime(3600) == "1h", "no saved limits, long times")
 
+func ev(_ p: [String: Any], _ type: String = "event_msg") -> Data {
+    let body = String(decoding: try! JSONSerialization.data(withJSONObject: p), as: UTF8.self)
+    return Data("{\"timestamp\":\"2026-12-29T15:00:00.000Z\",\"type\":\"\(type)\",\"payload\":{\"type\":\"\(p["type"]!)\",\(body.dropFirst())}".utf8)
+}
+var c = CodexLog()
+c.feed(ev(["type": "task_started", "started_at": 1000]), history: true)
+check(c.busySince == Date(timeIntervalSince1970: 1000), "Codex: a started task is running, even in old lines")
+c.feed(ev(["type": "agent_message", "message": "Checking the **layout**.\nMore."]), history: false)
+check(c.facts.activity == "Checking the layout.", "Codex: activity comes from its progress note")
+c.feed(ev(["type": "function_call", "name": "request_user_input", "call_id": "k", "arguments": "{\"questions\":[{\"question\":\"Which color?\"}]}"], "response_item"), history: false)
+check(c.facts.openQuestion?.text == "Which color?", "Codex: a question is noticed")
+c.feed(ev(["type": "function_call_output", "call_id": "k"], "response_item"), history: false)
+check(c.facts.openQuestion == nil, "Codex: an answer clears it")
+c.feed(ev(["type": "task_complete", "completed_at": 1300, "duration_ms": 300000, "last_agent_message": "Done. Push it?"]), history: false)
+check(c.busySince == nil && c.ended == Date(timeIntervalSince1970: 1300) && c.facts.runs == [300] && c.facts.reply == "Done. Push it?", "Codex: a finished task is recorded")
+c.feed(ev(["type": "task_started", "started_at": 1400]), history: false)
+c.feed(ev(["type": "task_complete", "completed_at": 1500, "duration_ms": 100000, "error": ["codex_error_info": "usage_limit_exceeded"]]), history: false)
+check(c.stopped == "Ran out of Codex usage before finishing" && c.facts.runs == [300], "Codex: running out of usage is noticed and not counted as a run")
+check(classify(status: "idle", since: start, now: now, transcript: c.facts, lastWrite: nil, alerts: Alerts(), pool: [], stopped: c.stopped).0 == .needsYou, "Codex: a stopped task needs you")
+let cx = parseCodexLimits(["limit_id": "codex", "primary": ["used_percent": 99.0, "window_minutes": 300, "resets_at": 5], "secondary": ["used_percent": 22.0, "window_minutes": 10080, "resets_at": 9]], asOf: now)
+let live = parseCodexLimits(["limitId": "codex", "primary": ["usedPercent": 99, "windowDurationMins": 300, "resetsAt": 5], "secondary": ["usedPercent": 22, "windowDurationMins": 10080, "resetsAt": 9]], asOf: now)
+check(cx != nil && cx == live && cx?.fiveHour?.used == 99 && cx?.weekly?.window == 604800, "Codex: both spellings of the limits are read")
+check(parseCodexLimits(["limit_id": "premium", "primary": NSNull()], asOf: now) == nil, "Codex: other limit records are ignored")
+
 print(failed == 0 ? "All passed" : "\(failed) failed"); exit(failed == 0 ? 0 : 1)
