@@ -3,10 +3,12 @@ import SwiftUI
 // The Subscriptions page: trials that need a decision, other trials, what is paid for, and what was cancelled.
 
 struct SubscriptionsPlan {
-    static let done = "t:finished", tile = NumberTile.height, line: CGFloat = 20, buttons: CGFloat = 40, empty: CGFloat = 104
+    static let done = "t:finished", tile = NumberTile.height, chips: CGFloat = 32, line: CGFloat = 20, buttons: CGFloat = 40, empty: CGFloat = 104
     let broken: Bool, opened: Set<String>, needsLogin: Bool, writing: Bool
     private let all: [Subscription], form: SubscriptionForm
     let kinds: [SubscriptionForm.Kind], kind: SubscriptionForm.Kind?     // the filters, and the one that is on
+    let categories: [Category], category: Category?                       // the ones inside that filter
+    let known: [String]             // projects to suggest: ones in the list first, then ones with a session
     let decide: [Subscription], trials: [Subscription], active: [Subscription], free: [Subscription], cancelled: [Subscription]
 
     init(_ store: SessionStore, _ model: BoardModel, now: Date = Date()) {
@@ -14,8 +16,17 @@ struct SubscriptionsPlan {
         let there = Set(all.compactMap(\.kind)), shown = there.count > 1 ? SubscriptionForm.Kind.allCases.filter(there.contains) : []
         let only = model.kind.flatMap { shown.contains($0) ? $0 : nil }     // the last trial may just have been cancelled
         kinds = shown; kind = only
+        let inside = all.filter { only == nil || $0.kind == only }, some = Set(inside.compactMap(\.category))
+        // Not worth a row when everything is in the same one.
+        categories = some.count > 1 || some.count == 1 && inside.contains { $0.category == nil } ? Category.allCases.filter(some.contains) : []
+        let about = model.category.flatMap { [categories] c in categories.contains(c) ? c : nil }
+        category = about
+        var names: [String] = []
+        let often = Dictionary(grouping: all.flatMap(\.projects), by: { $0 }).sorted { ($0.value.count, $1.key) > ($1.value.count, $0.key) }.map(\.key)
+        for n in often + store.sessions.map(\.project) where !n.isEmpty && !names.contains(where: { $0.caseInsensitiveCompare(n) == .orderedSame }) { names.append(n) }
+        known = names
         func pick(_ g: Subscription.Group) -> [Subscription] {
-            (store.subscriptions ?? []).filter { $0.group(now) == g && (only == nil || $0.kind == only) }.sorted { a, b in
+            inside.filter { $0.group(now) == g && (about == nil || $0.category == about) }.sorted { a, b in
                 let x = a.status == .trial ? a.cancelBy ?? .distantPast : a.nextRenewal(now) ?? .distantFuture, y = b.status == .trial ? b.cancelBy ?? .distantPast : b.nextRenewal(now) ?? .distantFuture
                 return (x, a.name) < (y, b.name)
             }
@@ -40,15 +51,16 @@ struct SubscriptionsPlan {
         let f = DateFormatter(); f.locale = Locale(identifier: "en_GB"); f.dateFormat = "EEEE d MMMM"
         let yearly = t.status == .active && t.every != "year" ? t.monthly.map { money(($0 * 1200).rounded() / 100, t.currency) } : nil
         return [("Cancel by", t.status == .trial && t.charges ? t.cancelBy.map(f.string) ?? "" : ""), ("Renews", t.nextRenewal().map(f.string) ?? ""), ("Per year", yearly ?? ""),
-                ("Account", t.account), ("Card", t.card), ("UPI", t.upi), ("Note", t.note)].filter { !$0.1.isEmpty }
+                ("Category", t.category?.rawValue ?? ""), ("Projects", t.projects.joined(separator: ", ")), ("Account", t.account), ("Card", t.card), ("UPI", t.upi), ("Note", t.note)].filter { !$0.1.isEmpty }
     }
     func height(_ t: Subscription) -> CGFloat { Metrics.row + (opened.contains(t.id) ? CGFloat(Self.details(t).count) * Self.line + Self.buttons : 0) }
     var height: CGFloat {
         if broken { return Self.empty }
         if showsForm { return FormView.height(form) }
+        let picker = categories.isEmpty ? 0 : Self.chips + (hasTiles ? 0 : -Metrics.gap)       // a header brings its own space
         let lists = groups.map { Metrics.header + $0.list.map(height).reduce(0, +) }.reduce(0, +)
-        let old = cancelled.isEmpty ? 0 : (groups.isEmpty ? 0 : Metrics.gap) + Metrics.oneLine * CGFloat(1 + (showsCancelled ? cancelled.count : 0))
-        return (hasTiles ? Self.tile : 0) + lists + old + (needsLogin ? Metrics.offer : 0)
+        let old = cancelled.isEmpty ? 0 : (groups.isEmpty && categories.isEmpty ? 0 : Metrics.gap) + Metrics.oneLine * CGFloat(1 + (showsCancelled ? cancelled.count : 0))
+        return picker + (hasTiles ? Self.tile : 0) + lists + old + (needsLogin ? Metrics.offer : 0)
     }
 }
 
@@ -68,6 +80,7 @@ struct SubscriptionsView: View {
             .frame(maxWidth: .infinity).frame(height: SubscriptionsPlan.empty)
         } else {
             VStack(spacing: 0) {
+                if !plan.categories.isEmpty { chips.frame(height: SubscriptionsPlan.chips - Metrics.gap).padding(.bottom, plan.hasTiles ? Metrics.gap : 0) }
                 if plan.hasTiles {
                     HStack(spacing: Metrics.gap) {
                         if let t = plan.next, let e = t.nextCharge() { tile("Next charge", t.price.map { money($0, t.currency) } ?? t.name, "\(t.price == nil ? "" : t.name + ", ")\(shortDay(e))") }
@@ -80,7 +93,7 @@ struct SubscriptionsView: View {
                     Header(text: g.name, color: soon ? SessionState.needsYou.color : Ink.quiet)
                     card(soon ? Ink.alert : Ink.card) { ForEach(Array(g.list.enumerated()), id: \.element.id) { i, t in row(t, soon: soon).overlay(alignment: .top) { if i > 0 { divider } }.id(t.id) } }
                 }
-                if !plan.cancelled.isEmpty { card { cancelled }.padding(.top, plan.groups.isEmpty ? 0 : Metrics.gap) }
+                if !plan.cancelled.isEmpty { card { cancelled }.padding(.top, plan.groups.isEmpty && plan.categories.isEmpty ? 0 : Metrics.gap) }
                 if plan.needsLogin {
                     HStack(spacing: Metrics.iconGap) {
                         Image(systemName: "bell").font(.system(size: 12)).foregroundStyle(Ink.quiet).frame(width: 16)
@@ -92,6 +105,25 @@ struct SubscriptionsView: View {
                     .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Ink.card)).padding(.top, Metrics.gap)
                 }
             }
+        }
+    }
+
+    /// What it is for, inside the filter that is on.
+    private var chips: some View {
+        HStack(spacing: 6) {
+            ForEach([nil] + plan.categories.map(Optional.some), id: \.self) { c in
+                let on = plan.category == c
+                Button { model.category = c } label: {
+                    HStack(spacing: 5) {
+                        if let c { Image(systemName: c.icon).font(.system(size: 9.5, weight: .semibold)) }
+                        Text(c?.rawValue ?? "Everything").font(.system(size: 11.5, weight: on ? .semibold : .medium))
+                    }
+                    .foregroundStyle(on ? Ink.strong : Ink.quiet).fixedSize().padding(.horizontal, 10).frame(height: 24)
+                    .background(Capsule().fill(on ? Color.white.opacity(0.18) : Ink.card)).contentShape(Capsule())
+                }
+                .buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
+            }
+            Spacer(minLength: 0)
         }
     }
 
@@ -111,7 +143,10 @@ struct SubscriptionsView: View {
                             Spacer(minLength: 8)
                             Text(t.countdown()).font(.system(size: 12, weight: .semibold)).foregroundStyle(urgent ? SessionState.needsYou.color : soon ? Ink.strong : Ink.normal).fixedSize()
                         }
-                        HStack(spacing: 0) { Text(t.outcome()).font(.system(size: 12)).foregroundStyle(safe ? Ink.good : missing ? SessionState.needsYou.color : soon ? Ink.normal : Ink.quiet); Spacer(minLength: 0) }
+                        HStack(spacing: 0) { Text(t.outcome()).font(.system(size: 12)).foregroundStyle(safe ? Ink.good : missing ? SessionState.needsYou.color : soon ? Ink.normal : Ink.quiet).layoutPriority(1)
+                            Spacer(minLength: 16)
+                            if !open { Text(ProjectNames.short(t.projects)).font(.system(size: 11.5)).foregroundStyle(Ink.quiet) }
+                        }
                     }
                 }
                 .lineLimit(1).monospacedDigit().padding(.horizontal, 12).frame(height: Metrics.row)

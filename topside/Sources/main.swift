@@ -57,6 +57,9 @@ func madeUpPanels(_ store: SessionStore) {
     func more(_ x: inout Subscription) { x.card = "Visa ending 4821"; x.account = "me@example.com"; x.page = URL(string: "https://example.com"); x.note = "Cancel under Settings, Billing" }
     store.subscriptions = [t("Designer", "Pro", 2, 15, "month", more), t("Voice API", "", 6, nil) { $0.after = "pay as you go" }, t("Notes", "Plus", 19, 96, "year"), t("Credits", "$25 free", 12, nil) { $0.charges = false },
                            { var x = a("Editor", "Pro", 9, 20); more(&x); return x }(), a("Domain name", "", 5, 12, "year"), Subscription(id: "t:Network", name: "Network", plan: "Personal", charges: false), { var x = a("Music", "Family", 21, 499, "3 months"); x.currency = "INR"; x.upi = "name@bank"; return x }(), t("Recorder", "", -3, 12) { $0.status = .cancelled; $0.changed = day(-5) }]
+    let about: [String: (Category, [String])] = ["Designer": (.tech, ["storefront", "website"]), "Voice API": (.tech, ["mobile"]), "Credits": (.tech, ["storefront", "reports", "game", "website"]), "Editor": (.tech, []), "Domain name": (.tech, ["website"]),
+                                                 "Network": (.tech, ["reports"]), "Notes": (.productivity, []), "Music": (.entertainment, []), "Recorder": (.entertainment, [])]
+    store.subscriptions = store.subscriptions!.map { var x = $0; (x.category, x.projects) = about[x.name].map { ($0, $1) } ?? (nil, []); return x }
     var n = 0
     func u(_ p: String, _ by: Provider, _ t: [(String, Double)]) -> [SessionUse] { t.map { n += 1; return SessionUse(id: "\(n)", provider: by, project: p, title: $0.0, costs: [Cost(id: n, at: Date().addingTimeInterval(-60).timeIntervalSince1970, amount: $0.1)]) } }
     store.use = u("storefront", .claude, [("Checkout redesign", 14), ("Refunds", 7), ("Search by colour", 3)]) + u("game", .claude, [("Level editor", 9)]) + u("website", .claude, [("Dark mode", 4), ("Blog", 1)]) + u("mobile", .claude, [("Offline mode", 0.3)])
@@ -241,7 +244,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
             guard let self else { return }
             self.moving -= 1
-            if !self.model.expanded { self.model.tab = .sessions; self.model.filter = nil; self.model.kind = nil; self.model.span = .today; self.model.showFolders = false; self.model.showCleanup = false; self.model.askStop = nil; self.model.openedProjects = []; self.model.showIdle = false; self.model.selected = nil; self.model.snoozing = nil }   // start fresh next time
+            if !self.model.expanded { self.model.tab = .sessions; self.model.filter = nil; self.model.kind = nil; self.model.category = nil; self.model.span = .today; self.model.showFolders = false; self.model.showCleanup = false; self.model.askStop = nil; self.model.openedProjects = []; self.model.showIdle = false; self.model.selected = nil; self.model.snoozing = nil }   // start fresh next time
             self.place()
         }
     }
@@ -368,6 +371,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if let p = f.problem() { self.model.formTried = true; self.startTyping(p.field); return }
             guard let id = sample == nil ? self.store.save(f) : self.madeUpSave(f) else { self.model.formProblem = "The list couldn't be saved"; return }
             if f.kind != self.model.kind { self.model.kind = nil }     // or it would be hidden
+            if f.category != self.model.category { self.model.category = nil }
             self.endForm(); self.stopTyping()
             self.model.selected = id
         }
@@ -415,6 +419,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             first()
         case kVK_ANSI_N where model.tab == .subscriptions && !store.listBroken:
             if model.form == nil { model.openForm(nil) } else { model.type(.name) }
+        case kVK_ANSI_C where model.tab == .subscriptions && !store.listBroken:
+            let p = SubscriptionsPlan(store, model), all = [nil] + p.categories.map(Optional.some)
+            guard !p.showsForm, all.count > 1 else { return false }
+            model.category = all[(all.firstIndex(of: p.category)! + 1) % all.count]
+            first()
         case kVK_ANSI_T where model.tab == .mac:
             model.testSpeed()
         default:
@@ -617,6 +626,9 @@ extension AppDelegate {
               self.model.mark(t, .active); say(now().group() == .active && now().nextRenewal() == t.trialEnds && ChargeAlert.stage(now()) == nil, "a kept trial becomes active and renews on the day it ends")
               self.model.mark(t, .cancelled); say(now().group() == .cancelled && ChargeAlert.stage(now()) == nil, "a cancelled one stops asking")
               self.model.mark(t, nil); say(now().group() == .decide, "and can be undone")
+              func about() -> Set<Category?> { Set(SubscriptionsPlan(self.store, self.model).groups.flatMap(\.list).map(\.category)) }
+              press(kVK_ANSI_C); say(about() == [.tech] && self.model.selected == t.id, "C shows one category"); press(kVK_Tab); press(kVK_Tab); say(self.model.kind == .paid && about() == [.tech] && shown().count == 2, "inside the filter that is on")
+              press(kVK_ANSI_C); press(kVK_ANSI_C); say(about() == [.tech, .entertainment] && self.model.category == nil, "and goes back to everything"); press(kVK_Tab); press(kVK_Tab); say(self.model.kind == nil, "and so does Tab")
               count = self.store.subscriptions!.count; press(kVK_ANSI_N) },
             { say(self.panel.isKeyWindow && !self.keys.isVisible && self.model.typing == .name && field() == "", "N opens the form and types in the first field"); type("Figmaa"); type("\u{7f}", kVK_Delete); type("\r", kVK_Return) },
             { say(self.model.form?[.name] == "Figma" && self.model.typing == .date, "Return goes to the date"); type("soon"); type("\r", kVK_Return) },
@@ -630,7 +642,9 @@ extension AppDelegate {
             { say(self.model.typing == .name, "Return types on"); self.model.type(.note) }, { type("\r", kVK_Return) },
             { let new = self.store.subscriptions!.last!
               say(self.store.subscriptions!.count == count + 1 && new.name == "Figma" && new.price == 15 && new.daysLeft() == 13 && new.card == "ending 4821", "Return on the last field saves it, without the card number")
-              say(self.model.form == nil && self.keys.isKeyWindow && !self.panel.isKeyWindow && self.model.selected == new.id, "and the arrows work again"); self.model.openForm(new); self.model.type(.plan) },
+              say(self.model.form == nil && self.keys.isKeyWindow && !self.panel.isKeyWindow && self.model.selected == new.id, "and the arrows work again"); say(new.category == .tech && new.projects.isEmpty, "the name gave it a category"); self.model.openForm(new); self.model.type(.projects) },
+            { type("storefront, site"); type("\r", kVK_Return) },
+            { let new = self.store.subscriptions!.last!; say(new.projects == ["storefront", "site"] && new.name == "Figma", "projects can be typed"); self.model.openForm(new); self.model.type(.plan) },
             { type("Pro"); type("\u{1b}", kVK_Escape) },
             { let new = self.store.subscriptions!.last!; say(self.model.form == nil && self.model.expanded && new.plan == "" && self.keys.isKeyWindow, "Escape leaves an entry as it was")
               self.model.remove(new.id); say(self.store.subscriptions!.count == count + 1, "one click on Remove only asks"); self.model.remove(new.id); say(self.store.subscriptions!.count == count, "the second one removes it")
@@ -770,6 +784,7 @@ if let i = args.firstIndex(of: "--render"), i + 1 < args.count {
         if args.contains("--subscriptions") {
             model.tab = .subscriptions; model.opensAtLogin = !args.contains("--login")
             if args.contains("--more") { model.openedProjects = ["t:Designer", "t:Editor", SubscriptionsPlan.done] }
+            model.category = args.contains("--tech") ? .tech : args.contains("--entertainment") ? .entertainment : nil
             if !args.contains("--form") { model.kind = args.contains("--trials") ? .trial : args.contains("--paid") ? .paid : args.contains("--free") ? .free : nil }
             if args.contains("--empty") { store.subscriptions = nil }
             if args.contains("--form") {
@@ -778,6 +793,7 @@ if let i = args.firstIndex(of: "--render"), i + 1 < args.count {
                 if args.contains("--edit") { model.form = SubscriptionForm(store.subscriptions![0]); model.typing = nil }
                 if !args.contains("--edit") { model.formStart = SubscriptionForm() } else { model.formStart = model.form! }
                 if args.contains("--free") { model.form!.kind = .free }
+                if args.contains("--projects") { model.form!.chosen = .tech; model.form![.projects] = "website, st"; model.typing = .projects }
                 if args.contains("--wrong") { model.form![.date] = "soon"; model.formTried = true; model.typing = .date }
             }
         }

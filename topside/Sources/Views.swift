@@ -689,6 +689,7 @@ final class BoardModel: ObservableObject {
     @Published var opensAtLogin = false
     @Published var filter: Provider?                  // nil shows both tools
     @Published var kind: SubscriptionForm.Kind?       // nil shows every subscription
+    @Published var category: Category?                // and nil every category
     @Published var showFolders = false
     @Published var tab = Tab.sessions { didSet { if tab != oldValue { askStop = nil; tabChanged() } } }
     enum Span: String, CaseIterable { case today = "Today", yesterday = "Yesterday", week = "Week" }
@@ -929,7 +930,7 @@ struct BoardView: View {
                     Text("Left, right: change page. Tab: change the option")
                     Text("A: allow. D: deny. 1 to 9: answer")
                     Text("S: snooze. R: remove. P: put back")
-                    Text("N: add a subscription, on that page")
+                    Text("N: add a subscription, C: category, on that page")
                     Divider()
                     Button("Quit Topside") { NSApp.terminate(nil) }
                 } label: { gear }

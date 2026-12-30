@@ -6,7 +6,7 @@ import SwiftUI
 struct FormView: View {
     static let top: CGFloat = 34, tile: CGFloat = 108, footer: CGFloat = 40
     /// Something free has no date, price or card to ask for.
-    static func height(_ f: SubscriptionForm) -> CGFloat { top + (f.kind == .free ? 0 : tile + Metrics.gap) + Metrics.oneLine * 3 + footer + Metrics.gap }
+    static func height(_ f: SubscriptionForm) -> CGFloat { top + (f.kind == .free ? 0 : tile + Metrics.gap) + Metrics.oneLine * (f.category == .tech ? 5 : 4) + footer + Metrics.gap }
     typealias Field = SubscriptionForm.Field
     let plan: SubscriptionsPlan
     @ObservedObject var model: BoardModel
@@ -23,7 +23,9 @@ struct FormView: View {
             }
             if form.kind != .free { HStack(spacing: Metrics.gap) { when.frame(width: 242); cost.frame(width: 242); pays } }
             card {
-                row(.account, "person.crop.circle", "Account", "Email you signed up with", used: \.account)
+                category
+                if form.category == .tech { projects.overlay(alignment: .top) { divider } }
+                row(.account, "person.crop.circle", "Account", "Email you signed up with", used: \.account).overlay(alignment: .top) { divider }
                 row(.page, "link", "Cancel page", "Web address where you cancel it").overlay(alignment: .top) { divider }
                 row(.note, "square.and.pencil", "Note", "Anything to remember").overlay(alignment: .top) { divider }
             }
@@ -94,15 +96,39 @@ struct FormView: View {
         .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Ink.card))
     }
 
+    // MARK: What it is for
+
+    /// Goes by the name until one is clicked.
+    private var category: some View {
+        HStack(spacing: Metrics.iconGap) {
+            Image(systemName: form.category?.icon ?? "tag").font(.system(size: 12)).foregroundStyle(Ink.quiet).frame(width: 16)
+            Text("Category").font(.system(size: 12)).foregroundStyle(Ink.quiet).frame(width: 76, alignment: .leading)
+            Choices(items: Category.allCases.map { c in (c.rawValue, form.category == c, { set { $0.chosen = c } }) }, height: 25)
+        }
+        .padding(.horizontal, 12).frame(height: Metrics.oneLine)
+    }
+
+    /// What is typed can be finished with a click, and so can the whole list.
+    private var projects: some View {
+        var room = 30
+        let offered = ProjectNames.suggestions(form[.projects], from: plan.known).prefix(3).prefix { room -= $0.count + 2; return room >= 0 }
+        return row(.projects, "folder", "Projects", "Which ones use it, with commas between") {
+            HStack(spacing: 12) { ForEach(offered, id: \.self) { p in words("+ " + p, link) { set { $0[.projects] = ProjectNames.adding(p, to: $0[.projects]) } }.accessibilityLabel("Add \(p)") } }.fixedSize()
+        }
+    }
+
     // MARK: Fields
 
     private func row(_ f: Field, _ icon: String, _ name: String, _ hint: String, used: KeyPath<Subscription, String>? = nil) -> some View {
         let before = form[f].isEmpty ? used.flatMap(plan.used) : nil
-        return HStack(spacing: Metrics.iconGap) {
+        return row(f, icon, name, hint) { if let before { words(before, link) { set { $0[f] = before } }.help("Used before").fixedSize() } }
+    }
+    private func row<E: View>(_ f: Field, _ icon: String, _ name: String, _ hint: String, @ViewBuilder _ end: () -> E) -> some View {
+        HStack(spacing: Metrics.iconGap) {
             Image(systemName: icon).font(.system(size: 12)).foregroundStyle(Ink.quiet).frame(width: 16)
             Text(name).font(.system(size: 12)).foregroundStyle(Ink.quiet).frame(width: 76, alignment: .leading)
             input(f, hint, size: 12.5, weight: .regular)
-            if let before { words(before, link) { set { $0[f] = before } }.help("Used before").fixedSize() }
+            end()
         }
         .padding(.horizontal, 12).frame(height: Metrics.oneLine).background(wrong(f) ? SessionState.needsYou.color.opacity(0.16) : Color.white.opacity(model.typing == f ? 0.07 : 0))
     }
