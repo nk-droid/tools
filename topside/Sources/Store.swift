@@ -62,6 +62,11 @@ final class SessionStore: ObservableObject {
     private var sawEmpty = Set<String>()
     private var told: [String: Double] = UserDefaults.standard.dictionary(forKey: "told") as? [String: Double] ?? [:]
     private var alerts: [String: Alerts] = [:], alertsDate: Date?
+    private(set) var away: [String: Away] = [:]        // sessions taken off Needs you
+    var awayIn: UserDefaults? {                        // where that is kept, nil for made-up sessions
+        didSet { away = awayIn?.data(forKey: "away").flatMap { try? JSONDecoder().decode([String: Away].self, from: $0) } ?? [:] }
+    }
+    var snoozeOver: ([Session]) -> Void = { _ in }
     private var readers: [String: Reader<Transcript>] = [:]
     private let queue = DispatchQueue(label: "topside.read", qos: .utility)
     private var timer: Timer?
@@ -101,6 +106,7 @@ final class SessionStore: ObservableObject {
     init(sessions: [Session] = [], limits: [Provider: Limits] = [:]) { self.sessions = sessions; self.limits = limits }
 
     func start() {
+        awayIn = .standard
         refresh()
         timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.refresh() }
         timer?.tolerance = 0.5
@@ -118,10 +124,13 @@ final class SessionStore: ObservableObject {
                 self.take(claude, .claude); self.take(codex, .codex)
                 var (list, back) = self.checkUsage(list)
                 self.desk.update(list)
-                list = self.withAsks(list)
+                list = self.tidy(list)
+                back.removeAll { b in list.contains { $0.id == b.id && $0.away != nil } }
                 func look(_ l: [Session]) -> [String] { l.map { "\($0.id)\($0.state)\($0.usageIsBack)\($0.ask?.id ?? 0)" } }
                 if self.onScreen || look(list) != look(self.sessions) { self.sessions = list }
                 if !back.isEmpty { self.usageBack(back) }
+                let over = self.takeOver()
+                if !over.isEmpty { self.snoozeOver(over) }
                 let done = self.doneWatch.update(list, now: Date())
                 if !done.isEmpty { self.finished(done) }
                 Provider.allCases.forEach(self.askIfOld)
@@ -145,6 +154,48 @@ final class SessionStore: ObservableObject {
         })
     }
 
+    // MARK: Snooze and remove
+
+    /// Prompts first, then what was put away.
+    private func tidy(_ list: [Session]) -> [Session] { withoutAway(withAsks(list)) }
+    private func withoutAway(_ list: [Session], now: Date = Date()) -> [Session] {
+        let before = away
+        let list = list.map { s -> Session in
+            guard let a = away[s.id] else { return s }
+            if let shown = a.applied(to: s, newest: desk.asks.filter { $0.session == s.id }.map(\.at).max(), now: now) { return shown }
+            away[s.id] = nil            // it did something new
+            var s = s; s.away = nil
+            return s
+        }
+        if away != before { saveAway() }
+        return Self.sorted(list)
+    }
+    /// Without `until`, it stays away until the session does something new.
+    func putAway(_ s: Session, until: Date? = nil, now: Date = Date()) {
+        away[s.id] = Away(at: now, until: until); saveAway()
+        sessions = withoutAway(sessions, now: now)
+    }
+    func bringBack(_ s: Session) {
+        away[s.id] = nil; saveAway()
+        sessions = Self.sorted(sessions.map { x in
+            guard x.id == s.id, x.away != nil else { return x }
+            var x = x; x.away = nil; x.state = .needsYou
+            return withAsks([x])[0]
+        })
+    }
+    /// Snoozes that ended and weren't reported yet.
+    func takeOver(now: Date = Date()) -> [Session] {
+        let over = sessions.filter { s in s.state == .needsYou && away[s.id].map { $0.isOver(now) && !$0.told } ?? false }
+        for s in over { away[s.id]?.told = true }
+        if !over.isEmpty { saveAway() }
+        return over
+    }
+    private func saveAway() {
+        guard let awayIn else { return }
+        away = away.filter { max($0.value.at, $0.value.until ?? .distantPast).timeIntervalSinceNow > -30 * 86400 }
+        awayIn.set(try? JSONEncoder().encode(away), forKey: "away")
+    }
+
     /// For samples.
     func setSample(_ l: [Session]) { sessions = l }
     func dropAsk(_ id: Int) { sessions = sessions.map { s in var s = s; if s.ask?.id == id { s.ask = nil; s.state = .working; s.detail = "" }; return s } }
@@ -154,7 +205,7 @@ final class SessionStore: ObservableObject {
         desk.known = Self.isOpen
         desk.changed = { [weak self] in
             guard let self else { return }
-            self.sessions = self.withAsks(self.sessions)
+            self.sessions = self.tidy(self.sessions)
             changed()
             self.refresh()
         }
@@ -440,8 +491,10 @@ final class SessionStore: ObservableObject {
             var tasks = helpers(r?.state, since: started, now: now)
             if agents, let r { tasks = addActivity(tasks, session: r.path) }
             running.formUnion(tasks.map(\.id))
-            let idle = s["status"] as? String ?? "idle" == "idle"
-            let (state, detail, eta) = classify(status: s["status"] as? String ?? "idle", since: since, now: now,
+            let status = s["status"] as? String ?? "idle", idle = status == "idle"
+            // Opening an old session again sets a new time, but nothing new came up.
+            let asked = idle ? min(since, r?.state.moved ?? since) : status == "waiting" ? since : max(since, alerts[id]?.attention ?? since)
+            let (state, detail, eta) = classify(status: status, since: since, now: now,
                                                 transcript: r?.state, lastWrite: r?.lastWrite,
                                                 alerts: alerts[id] ?? Alerts(), pool: pool, background: tasks,
                                                 stopped: r?.state.outOfUsage == true ? "Ran out of Claude usage before finishing" : nil,
@@ -452,7 +505,7 @@ final class SessionStore: ObservableObject {
                            since: inBackground ? tasks[0].started : since, eta: eta, inBackground: inBackground,
                            cwd: cwd, inVSCode: s["entrypoint"] as? String == "claude-vscode", outOfUsage: idle && r?.state.outOfUsage == true,
                            helpers: tasks, ended: idle, interrupted: r?.state.interrupted == true,
-                           waiting: s["status"] as? String == "waiting", changed: since)
+                           waiting: status == "waiting", changed: since, asked: asked)
         }
     }
 

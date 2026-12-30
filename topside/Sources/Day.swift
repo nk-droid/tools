@@ -32,10 +32,11 @@ func projectDays(_ work: [Work], from: Date, to: Date) -> [ProjectDay] {
 }
 
 /// Everything that waits for an answer: sessions that need you, and others that ended with a question.
-func waitingOnYou(_ work: [Work], open: [Session]) -> [Session] {
+/// Ones that were snoozed or removed are left out.
+func waitingOnYou(_ work: [Work], open: [Session], away: [String: Away] = [:], now: Date = Date()) -> [Session] {
     let need = open.filter { $0.state == .needsYou }, ids = Set(need.map(\.id))
     return need + work.compactMap { w -> Session? in
-        guard !ids.contains(w.id), !w.running, let last = w.done.last, let q = last.question else { return nil }
+        guard !ids.contains(w.id), !w.running, let last = w.done.last, let q = last.question, !(away[w.id]?.hides(last.at, now) ?? false) else { return nil }
         if var s = open.first(where: { $0.id == w.id }) {
             guard s.state != .working else { return nil }
             s.state = .needsYou; s.detail = q

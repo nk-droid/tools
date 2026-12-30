@@ -42,6 +42,8 @@ struct Session: Identifiable {
     var changed = Date.distantPast   // when Claude Code last changed the state
     var ask: Ask?              // the prompt, when it can be answered from the board
     var asksMore = 0           // prompts after that one
+    var asked: Date?           // when what it needs you for came up, if that isn't `since`
+    var away: Away?            // taken off Needs you
 }
 
 /// "45s", "12m", "3h", "2d"
@@ -166,6 +168,7 @@ struct Transcript: LineFed {
     var runs: [Double] = []        // seconds per finished run
     var runStart: Date?
     var stoppedAt: Date?           // when a run last came to its end
+    var moved: Date?               // when a run last started or ended
     var activity = ""              // what the last tool call was for
     var reply = ""                 // text written since the last tool call
     var openQuestion: (id: String, text: String)?
@@ -202,7 +205,7 @@ struct Transcript: LineFed {
 
         if isStop {
             if let s = runStart, let t = time, t > s { runs.append(t.timeIntervalSince(s)) }
-            runStart = nil; agentCalls = [:]; stoppedAt = time
+            runStart = nil; agentCalls = [:]; stoppedAt = time; moved = time ?? moved
             return
         }
         let content = (d["message"] as? [String: Any])?["content"]
@@ -210,7 +213,7 @@ struct Transcript: LineFed {
 
         if isError, d["isApiErrorMessage"] as? Bool == true {
             // The run ends here without a stop record, and doesn't count as a finished one.
-            runStart = nil; reply = ""; agentCalls = [:]
+            runStart = nil; reply = ""; agentCalls = [:]; moved = time ?? moved
             outOfUsage = d["error"] as? String == "rate_limit"
             return
         }
@@ -266,7 +269,7 @@ struct Transcript: LineFed {
         let report = (d["origin"] as? [String: Any])?["kind"] as? String == "peer"   // an agent reports back, which starts a run
         guard d["isMeta"] as? Bool != true || report, d["isCompactSummary"] as? Bool != true else { return }
         let text = content as? String ?? blocks.compactMap { $0["text"] as? String }.joined()
-        openQuestion = nil; outOfUsage = false
+        openQuestion = nil; outOfUsage = false; moved = time ?? moved
         if text.hasPrefix("[Request interrupted") { runStart = nil; interrupted = true; agentCalls = [:]; return }
         interrupted = false
         if runStart == nil { runStart = time; activity = ""; reply = "" }

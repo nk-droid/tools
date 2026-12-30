@@ -209,6 +209,43 @@ let days = projectDays(works, from: ist(29, 5), to: ist(30, 5))
 check(days.map(\.name) == ["a", "b"] && days[0].done.map(\.text) == ["three", "two", "one"] && days[0].total == 5920, "a day lists what each project finished")
 check(days[1].done.map(\.text) == ["short only"], "a short run shows when there is nothing else")
 check(waitingOnYou(works, open: []).map(\.id) == ["1"] && waitingOnYou(works, open: [])[0].detail == "Push it?", "a question without an answer waits on you")
+
+// Snooze and remove
+do {
+    let quiz = Date(timeIntervalSince1970: 1_798_600_000), hour = 3600.0
+    func needs(_ since: Double, _ change: (inout Session) -> Void = { _ in }) -> Session {
+        var s = Session(id: "n", pid: 0, project: "p", title: "", detail: "Push it?", state: .needsYou, since: quiz.addingTimeInterval(since), cwd: ""); change(&s); return s
+    }
+    let removed = Away(at: quiz), nap = Away(at: quiz, until: quiz.addingTimeInterval(3 * hour))
+    func shown(_ a: Away, _ s: Session, _ after: Double, newest: Double? = nil) -> Session? { a.applied(to: s, newest: newest.map { quiz.addingTimeInterval($0) }, now: quiz.addingTimeInterval(after)) }
+    check(shown(removed, needs(-60), 60)?.state == .idle && shown(removed, needs(-60), 60)?.away == removed, "a removed session is with the idle ones")
+    check(shown(removed, needs(500), 600) == nil && shown(removed, needs(-60) { $0.state = .working }, 60) == nil, "it is back when it does something new")
+    check(shown(removed, needs(500) { $0.asked = quiz.addingTimeInterval(-60) }, 600)?.state == .idle, "opening it again is nothing new")
+    check(shown(removed, needs(-60) { $0.asked = quiz.addingTimeInterval(30) }, 60) == nil && shown(removed, needs(-60), 60, newest: 30) == nil, "a new prompt in the same run is")
+    check(shown(removed, needs(-60) { $0.state = .idle }, 90000).map { $0.away == nil } == true, "after a day there is nothing left to put back")
+    check(shown(nap, needs(-60), 2 * hour)?.away?.until == nap.until && shown(nap, needs(-60), 4 * hour).map { $0.state == .needsYou && $0.away == nil } == true, "a snoozed one is back when the time is over")
+    let long = Away(at: quiz, until: quiz.addingTimeInterval(30 * hour)), stale = needs(-60) { $0.state = .idle }
+    check(shown(long, stale, 29 * hour)?.away != nil && shown(long, stale, 31 * hour)?.state == .needsYou && shown(long, stale, 55 * hour) == nil, "also when the question is over a day old by then, for a day")
+    check([ist(29, 1), ist(29, 4), ist(28, 14)].allSatisfy { Snooze.tomorrow.end($0, cal) == ist(29, 9) } && Snooze.tomorrow.end(ist(29, 6), cal) == ist(30, 9) && Snooze.hours.end(quiz) == nap.until, "tomorrow is the next morning, also late at night")
+    let shelf = SessionStore(sessions: [needs(-60), needs(-90) { $0.id = "m"; $0.ask = Ask(["session_id": "m", "tool_name": "Bash", "tool_input": ["command": "ls"]], id: 1, at: quiz.addingTimeInterval(-90)) }])
+    let clock = Date()
+    shelf.putAway(shelf.sessions[0], now: clock); check(shelf.count(.needsYou) == 1 && shelf.sessions.last?.id == "n", "removing one leaves the other")
+    shelf.bringBack(shelf.sessions.last!); check(shelf.count(.needsYou) == 2 && shelf.away.isEmpty, "and it can be put back")
+    shelf.putAway(shelf.sessions[0], until: clock.addingTimeInterval(hour), now: clock)
+    check(shelf.takeOver(now: clock.addingTimeInterval(60)).isEmpty, "no note while it is snoozed")
+    shelf.putAway(shelf.sessions.first { $0.id == "m" }!, until: clock.addingTimeInterval(-1), now: clock)
+    check(shelf.takeOver(now: clock).map(\.id) == ["m"] && shelf.takeOver(now: clock).isEmpty, "one note when it is over")
+    let name = "topside-tests-\(ProcessInfo.processInfo.processIdentifier)", kept = UserDefaults(suiteName: name)!
+    func again() -> SessionStore { let s = SessionStore(sessions: [needs(-60)]); s.awayIn = kept; return s }
+    again().putAway(needs(-60), until: clock.addingTimeInterval(hour), now: clock); let later = again()
+    check(later.away["n"]?.until == clock.addingTimeInterval(hour), "a snooze is still there after a restart")
+    later.bringBack(needs(-60)); check(again().away.isEmpty, "and gone once it was put back"); kept.removePersistentDomain(forName: name)
+    check(waitingOnYou(works, open: [], away: ["1": Away(at: ist(30, 12))], now: ist(30, 13)).isEmpty && waitingOnYou(works, open: [], away: ["1": Away(at: ist(28, 0))]).count == 1
+          && waitingOnYou(works, open: [], away: ["1": Away(at: ist(30, 12), until: ist(30, 13))], now: ist(30, 14)).count == 1, "the Summary leaves them out too")
+    var mv = Transcript(); mv.feed(user("go", "00:00"), history: true); let went = mv.moved; mv.feed(stop("05:00"), history: true)
+    check(went != nil && mv.moved == mv.stoppedAt && mv.moved != went, "a session remembers when it last did something")
+}
+
 func at(_ s: Int) -> String { "2026-12-29T10:\(String(format: "%02d", s / 60)):\(String(format: "%02d", s % 60)).000Z" }
 func says(_ s: Int, _ text: String) -> Data { line(["type": "assistant", "timestamp": at(s), "message": ["content": [["type": "text", "text": text]]]]) }
 func stop(_ s: Int) -> Data { line(["type": "system", "subtype": "stop_hook_summary", "timestamp": at(s)]) }
