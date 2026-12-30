@@ -46,15 +46,18 @@ export function fields() {
     }
     return out
   }
+  /** The colours behind the text, from the back to the front. Most often one, more where they let each other through. */
   const behind = el => {
+    const all = []
     for (let up = el; up; up = up.parentElement ?? up.getRootNode().host) {
       const c = getComputedStyle(up).backgroundColor
-      if (c !== 'transparent' && !/[,/] ?0\)$/.test(c)) return c
+      if (c !== 'transparent' && !/[,/] ?0\)$/.test(c)) all.unshift(c)
+      if (all.length && !/^rgba|\//.test(all[0])) break
     }
-    return 'rgb(255, 255, 255)'
+    return all
   }
   return through(() => ({
-    fields: found.flatMap(el => { const c = cells(el), color = c.length && behind(el); return c.map(r => ({ ...r, color })) }),
+    fields: found.flatMap(el => { const c = cells(el), colors = c.length ? behind(el) : []; return c.map(r => ({ ...r, colors })) }),
     frames: frames.map(el => {
       const r = el.getBoundingClientRect(), s = getComputedStyle(el), k = el.offsetWidth ? r.width / el.offsetWidth : 1
       let id = -1

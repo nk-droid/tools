@@ -35,8 +35,11 @@ export async function cut(image, spot, view, cover) {
   g.drawImage(image, c.x * px, c.y * px, c.w * px, c.h * px, 0, 0, canvas.width, canvas.height)
   for (const f of cover.map(moved)) {
     const x = (f.x - c.x) * c.scale, y = (f.y - c.y) * c.scale, w = f.w * c.scale, h = f.h * c.scale
-    g.fillStyle = f.frame ? '#8a8a8a' : f.color
-    g.fillRect(Math.floor(x), Math.floor(y), Math.ceil(x + w) - Math.floor(x), Math.ceil(y + h) - Math.floor(y))
+    // White comes first, so nothing shows through, whatever the page's own colours are.
+    for (const color of f.frame ? ['#8a8a8a'] : ['#fff', ...f.colors]) {
+      g.fillStyle = color
+      g.fillRect(Math.floor(x), Math.floor(y), Math.ceil(x + w) - Math.floor(x), Math.ceil(y + h) - Math.floor(y))
+    }
     if (f.frame) continue
     g.fillStyle = '#80808066'
     const bar = Math.min(8 * c.scale, h * .4)
