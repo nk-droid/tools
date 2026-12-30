@@ -5,6 +5,8 @@ Small tools I build for myself. Each one has its own folder and README, and work
 | Tool | What it does | Start it |
 |---|---|---|
 | [Topside](topside/README.md) | A Mac app in the notch: Claude Code and Codex sessions and limits, what got done, what this Mac is running, and subscriptions | `open topside/dist/Topside.app` |
+| [Lineup](lineup/README.md) | A task list for Claude Code and Codex in the menu bar. It runs the tasks one by one, waits for usage limits, and stops when something needs me | `open lineup/dist/Lineup.app` |
+| [Pinpoint](pinpoint/README.md) | Notes on web pages, in Chrome. Click a spot, type what should change, and hand all notes to Claude or Lineup with pictures | Control + Shift + N in Chrome, after `pinpoint/setup.sh` |
 
 If a tool isn't built yet, or its code has changed, run the build command in its README first.
 
@@ -12,6 +14,6 @@ If a tool isn't built yet, or its code has changed, run the build command in its
 
 1. Make a folder here, named after the tool in lowercase.
 2. Give it a README that says what it does, how to start it, where it keeps its data, and what it can't do yet.
-3. Make one command build and test it, like `./build.sh` in Topside.
+3. Make one command build and test it, like `./build.sh` in Topside and Lineup.
 4. Keep personal data and passwords out of the folder. On a Mac, `~/Library/Application Support/<Tool>` is the place for data.
 5. Add a row to the table above.
