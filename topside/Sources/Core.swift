@@ -44,6 +44,8 @@ struct Session: Identifiable {
     var asksMore = 0           // prompts after that one
     var asked: Date?           // when what it needs you for came up, if that isn't `since`
     var away: Away?            // taken off Needs you
+    /// It stopped, so what it did can be looked at.
+    var canReview: Bool { state != .working && ask == nil && !waiting }
 }
 
 /// "45s", "12m", "3h", "2d"

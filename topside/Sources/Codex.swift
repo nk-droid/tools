@@ -172,6 +172,7 @@ final class CodexSessions {
         return out
     }
 
+    static func log(_ id: String) -> String? { find(id) }
     private static func find(_ id: String) -> String? {
         let e = FileManager.default.enumerator(atPath: dir + "/sessions")
         while let f = e?.nextObject() as? String { if f.hasSuffix(".jsonl"), f.contains(id) { return "\(dir)/sessions/\(f)" } }
