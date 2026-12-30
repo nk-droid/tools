@@ -121,6 +121,10 @@ One list for everything that charges a card or UPI, or will. An entry is one of 
 - **Free:** an app you use on its free plan. Nothing is charged, so there is no date, price or alert.
 - **Cancelled:** folded at the bottom, with Undo.
 
+Each row has the logo, what happens next, the price and how long that takes. Click it for the rest: a bar that shows how much of the paid period has passed, what it adds up to in a year (or in a month, for a yearly plan), the account, the card or UPI, and the projects.
+
+The logos of about 100 well-known services come with the app, in `logos.json`, so no website is asked about what is in your list. Others show their first letter. To add one, copy its shape and colour from [Simple Icons](https://simpleicons.org), where these are from. The logos belong to their owners.
+
 ### Adding one
 
 Click Add and type it right on the board. An empty list shows the form by itself. Only the name is needed.
@@ -138,7 +142,7 @@ To change or remove an entry, open its row and click Edit.
 
 An entry can be Tech, Entertainment, Productivity, Learning, Health or Other. Well-known apps get theirs from the name, so Netflix is Entertainment and GitHub is Tech. Click another one in the form to change it. An app Topside doesn't know has none until you choose.
 
-Tech entries also have **Projects**, for what uses the app or tool. Type the names with commas between them, or click a suggestion: projects already in the list come first, then ones with an open session. A name you started typing can be finished with a click. The projects show on the right of the row. Changing the category to something else removes them when you save.
+Tech entries also have **Projects**, for what uses the app or tool. Type the names with commas between them, or click a suggestion: projects already in the list come first, then ones with an open session. A name you started typing can be finished with a click. The projects show in the row. Changing the category to something else removes them when you save.
 
 ### Filters
 
@@ -257,7 +261,7 @@ The app makes no network requests, except for the speed test you start yourself,
 | Sessions | `--prompts`, `--several`, `--long`, `--offer`, `--codex`, `--idle`, `--away` with `--times` or `--back`, `--review` with `--picked`, `--small` for the closed notch |
 | `--today`, `--week` | `--more` opens a project |
 | `--mac`, the System page | `--testing`, `--untested`, `--cleanup`, `--many` for a long list, `--moved`, `--more` |
-| `--subscriptions` | `--trials`, `--paid`, `--free`, `--tech`, `--entertainment`, `--more`, `--login`, `--empty`, `--cloud` with `--most`, `--over`, `--ask` or `--off` |
+| `--subscriptions` | `--trials`, `--paid`, `--free`, `--tech`, `--entertainment`, `--more`, `--login`, `--empty`, `--cloud` with `--most`, `--over`, `--ask` or `--off`, `--list file.json` for another list, `--opened` with the start of a name |
 | `--subscriptions --form` | `--paid`, `--upi`, `--free`, `--projects`, `--edit`, `--wrong` |
 
 `--notice` draws a note instead. `--room 1400` helps if the picture is cut off, and `--plain` leaves out the gray around it.
