@@ -4,6 +4,10 @@
 
 It works on local sites, files, React apps and deployed sites, in Google Chrome on a Mac.
 
+![Three spots on a page get a note, and Claude gets them with pictures](docs/pinpoint.gif)
+
+<sub>A made-up shop page.</sub>
+
 ## Set it up
 
 ```bash
