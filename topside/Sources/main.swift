@@ -844,6 +844,8 @@ if let i = args.firstIndex(of: "--render"), i + 1 < args.count {
         if args.contains("--many") { store.leftovers! += (1...14).map { Leftover(kind: .builds, project: "project \($0)", paths: ["/p\($0)/node_modules"], bytes: 7.5e7, lastUsed: Date().addingTimeInterval(-86400 * 40)) } }
         if args.contains("--subscriptions") {
             model.tab = .subscriptions; model.opensAtLogin = !args.contains("--login")
+            if let i = args.firstIndex(of: "--list"), i + 1 < args.count, let d = FileManager.default.contents(atPath: args[i + 1]) { store.subscriptions = SubscriptionList.read(d) }       // another list, only to look at
+            if let i = args.firstIndex(of: "--opened"), i + 1 < args.count { model.openedProjects = Set(store.subscriptions!.filter { $0.name.hasPrefix(args[i + 1]) }.map(\.id)) }
             if args.contains("--more") { model.openedProjects = ["t:Designer", "t:Editor", SubscriptionsPlan.done] }
             model.category = args.contains("--tech") ? .tech : args.contains("--entertainment") ? .entertainment : nil
             if !args.contains("--form") { model.kind = args.contains("--trials") ? .trial : args.contains("--paid") ? .paid : args.contains("--free") ? .free : nil }

@@ -37,6 +37,13 @@ struct Subscription: Identifiable, Equatable {
         guard let p = period else { return nil }
         return (1...6000).lazy.compactMap { Calendar.current.date(byAdding: p.unit, value: p.step * $0, to: first) }.first { days(from: now, to: $0) >= 0 }
     }
+    /// The period it is in: from the last renewal to the next one, and how much of it has passed. Nothing if it was paid further ahead.
+    func period(_ now: Date = Date()) -> (from: Date, to: Date, passed: Double)? {
+        guard let to = nextRenewal(now), let p = period, let first = renews ?? trialEnds else { return nil }
+        let steps = to == first ? 0 : (1...6000).first { Calendar.current.date(byAdding: p.unit, value: p.step * $0, to: first) == to } ?? 0
+        guard let from = Calendar.current.date(byAdding: p.unit, value: p.step * (steps - 1), to: first), days(from: from, to: now) >= 0 else { return nil }
+        return (from, to, Double(days(from: from, to: now)) / Double(max(1, days(from: from, to: to))))
+    }
     func nextCharge(_ now: Date = Date()) -> Date? { status == .trial ? (charges && !overdue(now) ? trialEnds : nil) : nextRenewal(now) }
 
     enum Group { case decide, trial, active, free, cancelled }
@@ -73,6 +80,21 @@ struct Subscription: Identifiable, Equatable {
             default: return "Then \(c) from \(shortDay(trialEnds, now: now))"
             }
         }
+    }
+    /// What a row says it costs: "then", "$20", "a month".
+    func amount() -> (before: String, price: String, after: String) {
+        if isFree { return ("", "Free", "") }
+        if !charges { return ("", "No charge", "") }
+        let then = status == .trial ? "then" : ""
+        guard let price else { return after.isEmpty ? ("", "Price missing", "") : (then, after, "") }
+        return (then, money(price, currency), every.isEmpty ? "" : every.first!.isNumber ? "every \(every)" : "a \(every)")
+    }
+    /// What happens next, without the price.
+    func next(_ now: Date = Date()) -> String {
+        if status == .active { return isFree ? "Nothing is charged" : nextRenewal(now).map { "Renews \(shortDay($0, now: now))" } ?? (every.isEmpty ? "Paid once" : "Renewal date missing") }
+        guard let trialEnds else { return charges ? "End date missing" : "Ends without a charge" }
+        let n = days(from: now, to: trialEnds), day = shortDay(trialEnds, now: now)
+        return !charges ? n < 0 ? "Ended \(day)" : "Stops by itself on \(day)" : n < 0 ? "Ended \(day), may have charged you" : n == 0 ? "Charges today" : "Charges from \(day)"
     }
     /// On the right of a row.
     func countdown(_ now: Date = Date()) -> String {

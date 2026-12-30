@@ -3,7 +3,7 @@ import SwiftUI
 // The Subscriptions page: trials that need a decision, other trials, what is paid for, and what was cancelled.
 
 struct SubscriptionsPlan {
-    static let done = "t:finished", tile = NumberTile.height, chips: CGFloat = 32, line: CGFloat = 20, buttons: CGFloat = 40, empty: CGFloat = 104
+    static let done = "t:finished", tile = NumberTile.height, chips: CGFloat = 32, empty: CGFloat = 104
     let broken: Bool, opened: Set<String>, needsLogin: Bool, writing: Bool
     private let all: [Subscription], form: SubscriptionForm
     let kinds: [SubscriptionForm.Kind], kind: SubscriptionForm.Kind?     // the filters, and the one that is on
@@ -55,23 +55,10 @@ struct SubscriptionsPlan {
     func bill(_ t: Subscription) -> CloudBill? { t.id == cloud ? bill : nil }
     func isCloud(_ t: Subscription) -> Bool { t.id == cloud }
     var showsSteps: Bool { billOff && !readingBill }
-    /// What Google charged, above the other details.
-    func spending(_ t: Subscription, now: Date = Date()) -> [(String, String)] {
-        guard isCloud(t) else { return [] }
-        guard let b = bill else { return showsSteps ? [] : [("Spending", readingBill ? "Asking Google" : billProblem ?? "Not shown yet")] }
-        let p = b.projects(now), more = p.count - 3
-        return [("This month", "\(cents(b.used(now), b.currency)) used, \(cents(b.toPay(now), b.currency)) to pay after credits"),
-                ("Used by", p.prefix(3).map { "\($0.name) \(cents($0.used, b.currency))" }.joined(separator: ", ") + (more > 0 ? " and \(more) more" : "")),
-                ("Updated", readingBill ? "Asking Google" : billProblem ?? "Google's numbers go up to \(shortTime(max(0, now.timeIntervalSince(b.upTo)))) ago")].filter { !$0.1.isEmpty }
+    func details(_ t: Subscription) -> SubscriptionDetails {
+        SubscriptionDetails(t, bill: bill(t), problem: billProblem, isCloud: isCloud(t), steps: isCloud(t) && showsSteps ? [billProblem ?? "Google shares spending through an export, which is off. To turn it on:"] + BillReader.steps : [], reading: readingBill)
     }
-    func lines(_ t: Subscription) -> [(String, String)] { spending(t) + Self.details(t) }
-    static func details(_ t: Subscription) -> [(String, String)] {
-        let f = DateFormatter(); f.locale = Locale(identifier: "en_GB"); f.dateFormat = "EEEE d MMMM"
-        let yearly = t.status == .active && t.every != "year" ? t.monthly.map { money(($0 * 1200).rounded() / 100, t.currency) } : nil
-        return [("Cancel by", t.status == .trial && t.charges ? t.cancelBy.map(f.string) ?? "" : ""), ("Renews", t.nextRenewal().map(f.string) ?? ""), ("Per year", yearly ?? ""),
-                ("Category", t.category?.rawValue ?? ""), ("Projects", t.projects.joined(separator: ", ")), ("Account", t.account), ("Card", t.card), ("UPI", t.upi), ("Note", t.note)].filter { !$0.1.isEmpty }
-    }
-    func height(_ t: Subscription) -> CGFloat { Metrics.row + (opened.contains(t.id) ? CGFloat(lines(t).count + (isCloud(t) && showsSteps ? BillReader.steps.count + 1 : 0)) * Self.line + Self.buttons : 0) }
+    func height(_ t: Subscription) -> CGFloat { Metrics.row + (opened.contains(t.id) ? details(t).height : 0) }
     var height: CGFloat {
         if broken { return Self.empty }
         if showsForm { return FormView.height(form) }
@@ -109,7 +96,7 @@ struct SubscriptionsView: View {
                 ForEach(plan.groups, id: \.name) { g in
                     let soon = g.name == "Decide soon"
                     Header(text: g.name, color: soon ? SessionState.needsYou.color : Ink.quiet)
-                    card(soon ? Ink.alert : Ink.card) { ForEach(Array(g.list.enumerated()), id: \.element.id) { i, t in row(t, soon: soon).overlay(alignment: .top) { if i > 0 { divider } }.id(t.id) } }
+                    card(soon ? Ink.alert : Ink.card) { ForEach(Array(g.list.enumerated()), id: \.element.id) { i, t in row(t, soon: soon).overlay(alignment: .top) { if i > 0 { line } }.id(t.id) } }
                 }
                 if !plan.cancelled.isEmpty { card { cancelled }.padding(.top, plan.groups.isEmpty && plan.categories.isEmpty ? 0 : Metrics.gap) }
                 if plan.needsLogin {
@@ -149,69 +136,62 @@ struct SubscriptionsView: View {
 
     private func row(_ t: Subscription, soon: Bool) -> some View {
         let open = plan.opened.contains(t.id), urgent = t.status == .active ? ChargeAlert.stage(t) != nil : soon && (t.daysLeft() ?? 0) <= 1
-        let bill = plan.bill(t), charging = bill?.charges() ?? false || bill.flatMap { t.creditPart($0) } ?? 0 >= 0.8
-        let safe = t.isFree || t.status == .trial && !t.charges, missing = t.status == .active && !t.isFree && t.cost == nil
+        let bill = plan.bill(t), pays = bill?.charges() ?? false, charging = pays || bill.flatMap { t.creditPart($0) } ?? 0 >= 0.8
+        let cost = pays ? (before: "", price: cents(bill!.toPay(), bill!.currency), after: "this month") : t.amount(), safe = t.isFree || !t.charges, missing = t.status == .active && !t.isFree && t.cost == nil
         return VStack(spacing: 0) {
             Hover(picked: model.selected == t.id, action: { model.toggle(t.id) }) {
                 HStack(spacing: Metrics.iconGap) {
-                    chevron(open)
-                    VStack(spacing: 2.5) {
+                    LogoTile(name: t.name)
+                    VStack(alignment: .leading, spacing: 2.5) {
                         HStack(alignment: .firstTextBaseline, spacing: 7) {
                             Text(t.name).font(.system(size: 13, weight: .semibold)).foregroundStyle(Ink.strong).layoutPriority(1)
                             Text(t.plan).font(.system(size: 11.5)).foregroundStyle(Ink.quiet)
-                            Spacer(minLength: 8)
-                            Text(t.countdown()).font(.system(size: 12, weight: .semibold)).foregroundStyle(urgent ? SessionState.needsYou.color : soon ? Ink.strong : Ink.normal).fixedSize()
                         }
-                        HStack(spacing: 0) { Text(bill.map { t.spending($0) } ?? t.outcome()).font(.system(size: 12)).foregroundStyle(charging ? SessionState.needsYou.color : safe ? Ink.good : missing ? SessionState.needsYou.color : soon ? Ink.normal : Ink.quiet).layoutPriority(1)
-                            Spacer(minLength: 16)
-                            if !open { Text(ProjectNames.short(t.projects)).font(.system(size: 11.5)).foregroundStyle(Ink.quiet) }
+                        HStack(alignment: .firstTextBaseline, spacing: 10) {
+                            Text(pays ? "Google is charging you" : bill.map { t.spending($0) } ?? t.next()).foregroundStyle(charging ? SessionState.needsYou.color : soon ? Ink.normal : Ink.quiet).layoutPriority(1)
+                            if !open, !t.projects.isEmpty { HStack(spacing: 4) { Image(systemName: "folder").font(.system(size: 9.5)); Text(ProjectNames.short(t.projects)) }.font(.system(size: 11.5)).foregroundStyle(Ink.quiet) }
                         }
+                        .font(.system(size: 12))
                     }
+                    Spacer(minLength: 8)
+                    VStack(alignment: .trailing, spacing: 2.5) {
+                        HStack(alignment: .firstTextBaseline, spacing: 4) {
+                            if !cost.before.isEmpty { Text(cost.before).foregroundStyle(Ink.quiet) }
+                            Text(cost.price).font(.system(size: 13, weight: .semibold)).foregroundStyle(pays || missing ? SessionState.needsYou.color : safe ? Ink.good : t.price == nil ? Ink.normal : Ink.strong)
+                            if !cost.after.isEmpty { Text(cost.after).foregroundStyle(Ink.quiet) }
+                        }
+                        .font(.system(size: 11.5))
+                        Text(t.countdown()).font(.system(size: 12, weight: soon || urgent ? .semibold : .regular)).foregroundStyle(urgent ? SessionState.needsYou.color : soon ? Ink.strong : Ink.quiet)
+                    }
+                    .fixedSize()
+                    chevron(open).frame(width: 12)
                 }
                 .lineLimit(1).monospacedDigit().padding(.horizontal, 12).frame(height: Metrics.row)
             }
             if open {
-                if plan.isCloud(t), plan.showsSteps { steps }
-                ForEach(plan.lines(t), id: \.0) { name, value in
-                    HStack(alignment: .firstTextBaseline, spacing: 0) {
-                        Text(name).foregroundStyle(Ink.quiet).frame(width: 72, alignment: .leading)
-                        Text(value).foregroundStyle(Ink.normal).textSelection(.enabled).help(value)
-                        Spacer(minLength: 0)
-                    }
-                    .font(.system(size: 12)).lineLimit(1).padding(.leading, Metrics.text).padding(.trailing, 12).frame(height: SubscriptionsPlan.line)
-                }
+                plan.details(t).view
                 HStack(spacing: 8) {
                     if let u = t.page { button(t.status == .active ? "Open billing page" : "Open cancel page", main: true) { model.openPage(u) } }
+                    if plan.isCloud(t), plan.showsSteps { button("Open Google's page", main: t.page == nil) { model.openPage(BillReader.page) } }
+                    if plan.isCloud(t) { button(plan.readingBill ? "Checking" : plan.billOff ? "Check again" : plan.bill == nil ? "Show spending" : "Refresh") { model.readBill() }.disabled(plan.readingBill).opacity(plan.readingBill ? 0.5 : 1) }
                     button("I cancelled it") { model.mark(t, .cancelled) }
                     if t.status == .trial { button("Keep it") { model.mark(t, .active) } }
                     else if let e = t.trialEnds, days(from: Date(), to: e) >= 0 { button("Not decided yet") { model.mark(t, .trial) } }
-                    if plan.isCloud(t), plan.showsSteps { button("Open Google's page", main: t.page == nil) { model.openPage(BillReader.page) } }
-                    if plan.isCloud(t) { button(plan.readingBill ? "Checking" : plan.billOff ? "Check again" : plan.bill == nil ? "Show spending" : "Refresh") { model.readBill() }.disabled(plan.readingBill).opacity(plan.readingBill ? 0.5 : 1) }
-                    button("Edit") { model.openForm(t) }
                     Spacer(minLength: 0)
+                    button("Edit") { model.openForm(t) }
                 }
-                .padding(.leading, Metrics.text).frame(height: SubscriptionsPlan.buttons, alignment: .center)
+                .padding(.leading, SubscriptionDetails.text).padding(.trailing, 12).frame(height: SubscriptionDetails.buttons)
             }
         }
-    }
-
-    /// Google only tells what was spent through an export, which has to be turned on by hand.
-    private var steps: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(plan.billProblem ?? "Google shares spending through an export, which is off. To turn it on:").foregroundStyle(Ink.strong).frame(height: SubscriptionsPlan.line)
-            ForEach(Array(BillReader.steps.enumerated()), id: \.offset) { i, s in
-                HStack(spacing: 8) { Text("\(i + 1)").fontWeight(.semibold).foregroundStyle(Ink.quiet).frame(width: 12); Text(s).foregroundStyle(Ink.normal); Spacer(minLength: 0) }.frame(height: SubscriptionsPlan.line)
-            }
-        }
-        .font(.system(size: 12)).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading).padding(.leading, Metrics.text).padding(.trailing, 12)
     }
 
     @ViewBuilder private var cancelled: some View {
         Hover(picked: model.selected == SubscriptionsPlan.done, action: { model.toggle(SubscriptionsPlan.done) }) {
             HStack(spacing: Metrics.iconGap) {
-                chevron(plan.showsCancelled)
+                Image(systemName: "archivebox").font(.system(size: 12)).foregroundStyle(Ink.quiet).frame(width: 28)
                 Text("\(plan.cancelled.count) cancelled or ended").foregroundStyle(Ink.normal)
                 Spacer(minLength: 8)
+                chevron(plan.showsCancelled).frame(width: 12)
             }
             .font(.system(size: 12.5)).lineLimit(1).padding(.horizontal, 12).frame(height: Metrics.oneLine)
         }
@@ -219,17 +199,19 @@ struct SubscriptionsView: View {
         if plan.showsCancelled {
             ForEach(plan.cancelled) { t in
                 HStack(spacing: 7) {
+                    LogoTile(name: t.name, size: 20).frame(width: 28).padding(.trailing, 3).opacity(0.7)
                     Text(t.name).font(.system(size: 12, weight: .medium)).foregroundStyle(Ink.normal).layoutPriority(1)
                     Text(t.outcome()).font(.system(size: 11.5)).foregroundStyle(Ink.quiet)
                     Spacer(minLength: 8)
                     Button(model.askStop == t.id ? "Remove it for good" : "Remove") { model.remove(t.id) }.buttonStyle(.plain).font(.system(size: 12, weight: .medium)).foregroundStyle(model.askStop == t.id ? SessionState.needsYou.color : link).padding(.trailing, t.status == .cancelled ? 8 : 0).accessibilityLabel("Remove \(t.name)")
                     if t.status == .cancelled { Button("Undo") { model.mark(t, nil) }.buttonStyle(.plain).font(.system(size: 12, weight: .medium)).foregroundStyle(link).accessibilityLabel("Undo for \(t.name)") }
                 }
-                .lineLimit(1).padding(.leading, Metrics.text).padding(.trailing, 12).frame(height: Metrics.oneLine).overlay(alignment: .top) { divider }
+                .lineLimit(1).padding(.horizontal, 12).frame(height: Metrics.oneLine).overlay(alignment: .top) { line }
             }
         }
     }
 
+    private var line: some View { Rectangle().fill(Color.white.opacity(0.07)).frame(height: 0.5).padding(.leading, SubscriptionDetails.text) }
     private func button(_ text: String, main: Bool = false, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(text).font(.system(size: 12, weight: .semibold)).foregroundStyle(main ? Color.black : Ink.strong).fixedSize()
