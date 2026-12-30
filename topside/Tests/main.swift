@@ -508,6 +508,26 @@ let (f3, id3) = SubscriptionList.put(filled(SubscriptionForm(sub("Rupees"), now:
 check(id3 != sub("Rupees").id && dayText(moved3.cancelBy!) == "2027-01-24", "a new end date also moves the last day to cancel")
 var toPaid = SubscriptionForm(keptOne, now: today); check(!toPaid.trial && toPaid[.date] == "12 Jan 2027", "a kept trial opens as a paid plan"); toPaid = SubscriptionForm(sub("Soon"), now: today); toPaid.trial = false
 check(SubscriptionList.read(SubscriptionList.put(toPaid, in: source, now: today)!.0)!.contains { $0.name == "Soon" && $0.status == .active && $0.trialEnds == nil && dayText($0.renews!) == "2027-01-12" }, "a trial can be turned into a paid plan")
+// Categories and projects
+check(["Netflix", "Amazon Prime", "Apple TV (amazon)"].allSatisfy { Category.guess($0) == .entertainment } && ["Ollama", "Google AI", "Google Cloud ($300)", "Cloudflare domain (a.dev)", "Tailscale", "Claude Max"].allSatisfy { Category.guess($0) == .tech }
+      && Category.guess("LinkedIn Learning") == .learning && Category.guess("Rapid") == nil && Category.guess("Primer") == nil, "well-known names have a category, by whole words")
+do {
+    let text = Data(#"{"subscriptions":[{"name":"Netflix"},{"name":"Netflix","category":"Learning","renews":"2027-01-12"},{"name":"Board","projects":["LastCall","VoxBridge","lastcall"]},{"name":"Board 2","projects":"A; B","category":"music"},{"name":"Plain"}]}"#.utf8), l = SubscriptionList.read(text)!
+    check(l.map(\.category) == [.entertainment, .learning, .tech, .tech, nil] && l[2].projects == ["LastCall", "VoxBridge"] && l[3].projects == ["A", "B"], "what is written comes first, then the projects, then the name")
+    check(l.indices.allSatisfy { i in same(raw(SubscriptionList.put(SubscriptionForm(l[i], now: today), in: text, now: today)!.0, i), raw(text, i)) }, "a guess isn't written to the list")
+    func saved(_ i: Int, _ change: (inout SubscriptionForm) -> Void) -> [String: Any] { var f = SubscriptionForm(l[i], now: today); change(&f); return raw(SubscriptionList.put(f, in: text, now: today)!.0, i) }
+    let moved = saved(2) { $0.chosen = .productivity }, dropped = saved(2) { $0[.projects] = "" }, set = saved(4) { $0.chosen = .tech; $0[.projects] = " Orbit , orbit,, Topside" }
+    check(moved["category"] as? String == "productivity" && moved["projects"] == nil && dropped["category"] as? String == "tech" && dropped["projects"] == nil, "only tech has projects, and it stays tech without them")
+    check(set["category"] as? String == "tech" && set["projects"] as? [String] == ["Orbit", "Topside"], "projects are saved as a list")
+    let new = raw(SubscriptionList.put(filled([.name: "Spotify"]), in: blankList, now: today)!.0, 0); check(new["category"] as? String == "entertainment", "a new one gets the category of its name")
+    var f = filled([.name: "Vercel"]); check(f.fields.contains(.projects) && !filled([.name: "Spotify"]).fields.contains(.projects), "projects are asked for tech"); f.kind = .free; check(f.fields == [.name, .plan, .projects, .account, .page, .note], "also on a free plan")
+    f.chosen = .health; f[.name] = "GitHub"; check(f.category == .health, "a category that was clicked stays when the name changes")
+}
+let some = ["LastCall", "VoxBridge", "Orbit"]
+check(ProjectNames.suggestions("", from: some) == some && ProjectNames.suggestions("lastcall", from: some) == ["VoxBridge", "Orbit"] && ProjectNames.suggestions("Orbit, vo", from: some) == ["VoxBridge"] && ProjectNames.suggestions("Orbit, ", from: some) == ["LastCall", "VoxBridge"], "known projects are suggested")
+check(ProjectNames.adding("VoxBridge", to: "Orbit, vo") == "Orbit, VoxBridge" && ProjectNames.adding("Orbit", to: "LastCall") == "LastCall, Orbit" && ProjectNames.adding("Orbit", to: "LastCall, ") == "LastCall, Orbit" && ProjectNames.adding("Orbit", to: "orbit") == "orbit", "and a click adds one or finishes a word")
+check(ProjectNames.short(some) == "LastCall, VoxBridge and 1 more" && ProjectNames.short([]) == "", "short names on a row")
+
 let gone = SubscriptionList.remove(sub("Monthly").id, in: source)!
 check(SubscriptionList.read(gone)!.count == 12 && !SubscriptionList.read(gone)!.contains { $0.name == "Monthly" } && SubscriptionList.remove("t:x:", in: source) == nil, "removing takes out just that one")
 

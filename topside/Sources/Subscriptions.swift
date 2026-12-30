@@ -13,6 +13,8 @@ struct Subscription: Identifiable, Equatable {
     var price: Double?, currency = "USD", every = ""        // week, month, 3 months, 6 months or year. Empty means once.
     var after = ""                  // instead of a price: "pay as you go"
     var card = "", upi = "", account = "", note = "", page: URL?
+    var category: Category?         // as written, or what the name says
+    var projects: [String] = []     // what uses it, for tech
 
     /// How often something can charge, and what part of it falls in a month.
     static let periods: [(name: String, unit: Calendar.Component, step: Int, monthly: Double)] =
@@ -161,7 +163,7 @@ func shortCard(_ s: String) -> String {
 
 /// The form on the page, as typed so far.
 struct SubscriptionForm: Equatable {
-    enum Field: String, CaseIterable { case name, plan, date, price, card, upi, account, page, note }
+    enum Field: String, CaseIterable { case name, plan, date, price, card, upi, projects, account, page, note }
     var id: String?                 // the entry it changes. Nil makes a new one.
     var trial = true, stops = false // stops: nothing is charged, when the trial ends or ever
     enum Kind: String, CaseIterable { case trial = "Trials", paid = "Paid", free = "Free" }
@@ -169,6 +171,8 @@ struct SubscriptionForm: Equatable {
         get { trial ? .trial : stops ? .free : .paid }
         set { if newValue != kind { trial = newValue == .trial; stops = newValue == .free } }
     }
+    var chosen: Category?           // by hand. Until then it goes by the name.
+    var category: Category? { chosen ?? Category.guess(self[.name]) }
     var currency = "USD", every = "month"
     var byUPI = false { didSet { if byUPI, !oldValue, clean(.price).isEmpty { currency = "INR" } } }        // UPI pays in rupees
     private var text: [Field: String] = [:]
@@ -182,6 +186,7 @@ struct SubscriptionForm: Equatable {
     init(_ t: Subscription, now: Date = Date()) {
         id = t.id; trial = t.status == .trial; byUPI = !t.upi.isEmpty; stops = !t.charges || t.isFree; currency = t.currency.uppercased(); every = t.price == nil && t.every.isEmpty ? "month" : t.every
         self[.name] = t.name; self[.plan] = t.plan; self[.card] = t.card; self[.upi] = t.upi; self[.account] = t.account; self[.note] = t.note; self[.page] = t.page?.absoluteString ?? ""
+        chosen = t.category; self[.projects] = t.projects.joined(separator: ", ")
         self[.date] = (trial ? t.trialEnds : t.nextRenewal(now) ?? t.renews ?? t.trialEnds).map(Self.text) ?? ""
         self[.price] = t.price.map { $0 == $0.rounded() ? String(Int($0)) : "\($0)" } ?? t.after
     }
@@ -197,7 +202,12 @@ struct SubscriptionForm: Equatable {
     }
     /// The fields that matter most, in order. Return goes to the next one that is empty.
     var asked: [Field] { kind == .free ? [.name] : stops ? [.name, .date] : [.name, .date, .price] }
-    var fields: [Field] { kind == .free ? [.name, .plan, .account, .page, .note] : Field.allCases.filter { $0 != (byUPI ? .card : .upi) && ($0 != .price || !stops) } }
+    var fields: [Field] {
+        Field.allCases.filter { f in
+            if f == .projects { return category == .tech }
+            return kind == .free ? ![.date, .price, .card, .upi].contains(f) : f != (byUPI ? .card : .upi) && (f != .price || !stops)
+        }
+    }
     var shownCurrency: String { typedPrice(clean(.price))?.1 ?? currency }        // what was typed with the price wins
 
     /// What has to be fixed before it can be saved.
@@ -244,6 +254,8 @@ struct SubscriptionForm: Equatable {
         if changed(.account) { put("account", clean(.account)) }
         if changed(.page) { put("cancel", link) }
         if changed(.note) { put("note", clean(.note)) }
+        if new || category != before.category || changed(.projects) { put("category", category?.rawValue.lowercased()) }
+        if changed(.projects) || category != before.category { let l = category == .tech ? ProjectNames.list(self[.projects]) : []; d["projects"] = l.isEmpty ? nil : l }
         if switched { d["status"] = trial ? "trial" : "active"; d["was"] = nil; d["changed"] = nil }
         if switched || changed(.date) { for k in ["trialEnds", "cancelBy", "renews"] { d[k] = nil }; if !free { put(trial ? "trialEnds" : "renews", day(now).map(dayText)) } }
         if switched || stops != before.stops { d["charges"] = stops ? false : nil }
@@ -259,9 +271,9 @@ struct SubscriptionForm: Equatable {
 /// The list is a file. The page changes only what was chosen or typed there, so a person or Claude can edit it too.
 enum SubscriptionList {
     static let path = AnswerDesk.folder + "/subscriptions.json"
-    static let how = "One entry per free trial or paid plan. Dates are year-month-day. status: trial, active or cancelled. trialEnds: the day a trial charges. cancelBy: the last safe day to cancel a trial, the day before if left out. renews: any renewal date of an active plan. every: week, month, 3 months, 6 months or year. card or upi: what pays for it. charges: false if a trial just stops, or if an active one is free."
+    static let how = "One entry per free trial or paid plan. Dates are year-month-day. status: trial, active or cancelled. trialEnds: the day a trial charges. cancelBy: the last safe day to cancel a trial, the day before if left out. renews: any renewal date of an active plan. every: week, month, 3 months, 6 months or year. card or upi: what pays for it. charges: false if a trial just stops, or if an active one is free. category: tech, entertainment, productivity, learning, health or other, worked out from the name if left out. projects: a list of what uses it, for tech."
     static let example: [String: Any] = ["name": "Example app", "plan": "Pro", "status": "trial", "trialEnds": "2027-01-31", "cancelBy": "2027-01-30", "renews": "", "price": 10, "currency": "USD", "every": "month",
-                                         "card": "Visa ending 1234", "account": "you@example.com", "cancel": "https://example.com/billing", "note": "", "charges": true]
+                                         "card": "Visa ending 1234", "account": "you@example.com", "cancel": "https://example.com/billing", "note": "", "charges": true, "category": "tech", "projects": ["website"]]
 
     /// Nil when the file isn't a list. Entries without a name are left out.
     static func read(_ data: Data) -> [Subscription]? {
@@ -280,6 +292,8 @@ enum SubscriptionList {
         if !s("currency").isEmpty { t.currency = s("currency") }
         t.every = ["monthly": "month", "yearly": "year", "annual": "year", "weekly": "week", "quarterly": "3 months", "quarter": "3 months", "half-yearly": "6 months"][s("every").lowercased()] ?? s("every").lowercased()
         t.after = s("after"); t.card = s("card"); t.upi = s("upi"); t.account = s("account"); t.note = s("note")
+        t.projects = (d["projects"] as? [String]).map { ProjectNames.list($0.joined(separator: ",")) } ?? ProjectNames.list(s("projects"))
+        t.category = Category(typed: s("category")) ?? (t.projects.isEmpty ? Category.guess(t.name) : .tech)
         t.page = URL(string: s("cancel")).flatMap { ["https", "http"].contains($0.scheme?.lowercased()) ? $0 : nil }
         return t
     }
