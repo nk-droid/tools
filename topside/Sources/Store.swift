@@ -95,6 +95,14 @@ final class SessionStore: ObservableObject {
     @Published var looking = false
     @Published var subscriptions: [Subscription]?     // nil until there is a list
     @Published var listBroken = false
+    @Published var bill = UserDefaults.standard.data(forKey: "bill").flatMap { try? JSONDecoder().decode(CloudBill.self, from: $0) }
+    @Published var readingBill = false
+    @Published var billProblem: String?
+    @Published var billOff = false                    // looked, and Google's export isn't turned on
+    private var billAt = Date.distantPast
+    @Published private(set) var reviews: [String: Review] = [:]       // by session
+    private var reviewing: [String: Process] = [:]
+    var reviewed: (Session, Review) -> Void = { _, _ in }
     private var listRead: Date?
     var chargeSoon: () -> Void = {}
     var tab = Tab.sessions
@@ -125,6 +133,7 @@ final class SessionStore: ObservableObject {
                 var (list, back) = self.checkUsage(list)
                 self.desk.update(list)
                 list = self.tidy(list)
+                self.dropOldReviews(list)
                 back.removeAll { b in list.contains { $0.id == b.id && $0.away != nil } }
                 func look(_ l: [Session]) -> [String] { l.map { "\($0.id)\($0.state)\($0.usageIsBack)\($0.ask?.id ?? 0)" } }
                 if self.onScreen || look(list) != look(self.sessions) { self.sessions = list }
@@ -152,6 +161,42 @@ final class SessionStore: ObservableObject {
             s.ask = asks.first; s.asksMore = max(0, asks.count - 1)
             return s
         })
+    }
+
+    // MARK: Second opinion
+
+    /// The other tool reads what this session changed. Asking again starts over.
+    func review(_ s: Session) {
+        guard s.canReview, reviews[s.id]?.isRunning != true else { return }
+        let by: Provider = s.provider == .claude ? .codex : .claude, now = Date()
+        var r = Review(by: by, project: s.project)
+        // Both limits count. The one that is used up says when it is back.
+        if let l = [limits[by]?.fiveHour, limits[by]?.weekly].compactMap({ $0 }).first(where: { $0.left(now) == 0 }) {
+            r.ended = now; r.state = .failed("\(by.rawValue) has no usage left" + (l.resets.map { ", back in \(longTime($0.timeIntervalSince(now)))" } ?? "")); reviews[s.id] = r
+            return
+        }
+        reviews[s.id] = r
+        let started = r.started
+        func change(_ f: (inout Review) -> Void) { if var x = reviews[s.id], x.started == started { f(&x); reviews[s.id] = x } }       // it may have been closed
+        DispatchQueue.global(qos: .userInitiated).async {
+            let end = Reviewer.run(s, by: by, step: { state, c in DispatchQueue.main.async { change { $0.state = state; $0.folder = c.root; $0.files = c.files.count; $0.more = c.more; $0.uncommitted = c.uncommitted } } },
+                                   started: { p in DispatchQueue.main.async { if self.reviews[s.id]?.started == started { self.reviewing[s.id] = p } else { p.terminate() } } })
+            DispatchQueue.main.async {
+                guard self.reviews[s.id]?.started == started else { return }
+                self.reviewing[s.id] = nil
+                change { $0.state = end; $0.ended = Date() }
+                self.reviewed(s, self.reviews[s.id]!)
+            }
+        }
+    }
+    /// Stops it if it still runs, and takes it off the board.
+    func closeReview(_ id: String) { reviewing.removeValue(forKey: id)?.terminate(); reviews[id] = nil }
+    func stopReviews() { reviewing.values.forEach { $0.terminate() }; reviewing = [:] }
+    /// For samples.
+    func setReview(_ id: String, _ r: Review?) { reviews[id] = r }
+    /// A result is old once the session is back at work.
+    private func dropOldReviews(_ list: [Session]) {
+        for (id, r) in reviews { if let e = r.ended, list.first(where: { $0.id == id }).map({ $0.state == .working && !$0.inBackground && $0.since > e }) ?? true { reviews[id] = nil } }
     }
 
     // MARK: Snooze and remove
@@ -248,8 +293,41 @@ final class SessionStore: ObservableObject {
         UserDefaults.standard.set(t, forKey: Self.toldKey)
     }
 
+    // MARK: The Google Cloud bill
+
+    var cloud: Subscription? { subscriptions?.first(where: \.isGoogleCloud) }
+    private var billTable: String? { get { UserDefaults.standard.string(forKey: "billTable") } set { UserDefaults.standard.set(newValue, forKey: "billTable") } }
+
+    /// `look` also searches for the export, which takes a few seconds and is only done on a click.
+    func readBill(look: Bool = false) {
+        guard !readingBill, look || billTable != nil else { return }
+        readingBill = true; billAt = Date()
+        let known = billTable
+        DispatchQueue.global(qos: .utility).async {
+            var table = known, problem: String?, answer = BillReader.Answer.off
+            if table != nil { answer = BillReader.read(table!) }
+            if look, answer == .off { (table, problem) = BillReader.find(); answer = table.map(BillReader.read) ?? problem.map { .failed($0) } ?? .off }
+            DispatchQueue.main.async {
+                self.readingBill = false; self.billProblem = nil; self.billOff = false
+                switch answer {
+                case .bill(let b): self.billTable = table; self.bill = b; UserDefaults.standard.set(try? JSONEncoder().encode(b), forKey: "bill"); if self.dueBill() != nil { self.chargeSoon() }
+                case .off: self.billTable = nil; self.bill = nil; self.billOff = true; UserDefaults.standard.removeObject(forKey: "bill")
+                case .failed(let why): self.billProblem = why
+                }
+            }
+        }
+    }
+    private static let toldBillKey = "toldBill"
+    func dueBill() -> (keys: Set<String>, title: String, text: String)? {
+        guard let t = cloud, let b = bill else { return nil }
+        return BillAlert.due(t, b, told: Set(UserDefaults.standard.stringArray(forKey: Self.toldBillKey) ?? []))
+    }
+    func toldBill(_ keys: Set<String>) { UserDefaults.standard.set(Array(keys.union(UserDefaults.standard.stringArray(forKey: Self.toldBillKey) ?? [])).sorted().suffix(40), forKey: Self.toldBillKey) }
+
     private func refreshPanels(now: Date = Date()) {
         readSubscriptions()
+        // Google adds to the bill a few times a day.
+        if cloud != nil, now.timeIntervalSince(billAt) > 600, now.timeIntervalSince(bill?.readAt ?? .distantPast) > (onScreen && tab == .subscriptions ? 3600 : 6 * 3600) { readBill() }
         meter.add(SpeedMeter.counts(), at: now)     // always, so the page has a number when it opens
         if onScreen, tab == .mac, meter.speed != speed { speed = meter.speed }
         if onScreen, tab == .today, week, !readingUse, now.timeIntervalSince(useAt) > 20 {
@@ -261,7 +339,7 @@ final class SessionStore: ObservableObject {
         }
         if now.timeIntervalSince(diskAt) > (onScreen && tab == .mac ? 8 : 60) {
             diskAt = now
-            if !dueCharges().isEmpty { chargeSoon() }
+            if !dueCharges().isEmpty || dueBill() != nil { chargeSoon() }
             DispatchQueue.global(qos: .utility).async {      // macOS can take a tenth of a second to answer
                 guard let d = Disk.now() else { return }
                 DispatchQueue.main.async {
