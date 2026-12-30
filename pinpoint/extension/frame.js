@@ -336,7 +336,8 @@ function closeBox(id, keepShot) {
 function leaveBox() { if ($('note').querySelector('textarea').value.trim()) save(); else closeBox() }
 
 let saving = Promise.resolve()
-const save = () => saving = saveBox().catch(e => say('bad', 'The note wasn\'t saved', e.message))
+/** Several notes can be on their way at once. */
+const save = () => { saving = Promise.all([saving, saveBox().catch(e => say('bad', 'The note wasn\'t saved', e.message))]) }
 /** Waits until everything that was typed is stored and its project is known. */
 async function allIn() {
   await saving
@@ -553,8 +554,8 @@ async function connect(p) {
   chrome.runtime.onMessage.addListener((m, s, answer) => {
     if (s.id !== chrome.runtime.id || m.tab !== tab) return
     if (m.t === 'zoom') { zoom = m.zoom; setScale() }
-    // Pressing the shortcut in the middle of a note keeps the note.
-    if (m.t === 'ending') { (box && $('note').querySelector('textarea').value.trim() ? save() : Promise.resolve()).then(() => answer(true), () => answer(true)); return true }
+    // Ending in the middle of a note, or right after one, keeps the note.
+    if (m.t === 'ending') { if (box && $('note').querySelector('textarea').value.trim()) save(); saving.then(() => answer(true), () => answer(true)); return true }
   })
   const h = await ask('helper', { message: { op: 'hello' } })
   lineup = !!h.lineup
