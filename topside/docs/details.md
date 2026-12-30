@@ -5,6 +5,7 @@ What each part does exactly, where it gets its data, and what it can't do. For a
 - [The pages](#the-pages)
 - [Alerts](#alerts)
 - [Answering from the notch](#answering-from-the-notch)
+- [Snooze and remove](#snooze-and-remove)
 - [States](#states) and [time left](#time-left)
 - [Weekly use](#weekly-use)
 - [Subscriptions](#subscriptions)
@@ -26,6 +27,7 @@ When the board was opened with the pointer, typing still goes to the app in fron
 
 - **The list:** Limits at the top, then sessions by state. Click a row to go to its window. Idle sessions stay folded into one line. When there are too many sessions to fit, working rows shrink to one line, then agents are only counted, and after that the list scrolls.
 - **Answering:** When Claude asks for permission, the row shows the exact command or change with Allow and Deny. When it asks a question, the row shows the choices. A note drops out of the notch too. See [Answering from the notch](#answering-from-the-notch).
+- **Snooze and Remove:** Point at a session that needs you to take it off the list, for a while or until it does something new. See [Snooze and remove](#snooze-and-remove).
 - **Background work:** Agents, commands and monitors a session started are listed under it, with what each Claude agent is doing right now. A session that is only waiting for them counts as working, and is done when they are.
 
 **Summary**
@@ -47,12 +49,13 @@ Free trials, paid plans and cancelled ones in one list, with the last safe day t
 ## Alerts
 
 - **A session is done:** when a session has worked for a minute or more and is done, a note drops out of the notch with the first line of its answer, or its question. Several at once are combined. Stopping a session by hand gives no alert.
+- **A snooze is over:** once, when the time you chose is up. If the session was closed in the meantime, there is no note.
 - **Usage is back:** when a session stopped because a limit was used up and there is usage again, a note says so, once per stop. The row stays under Needs you for a day.
 - **The disk is getting full:** once when less than 20 GB is free and once below 8 GB. The closed notch shows the free space too.
 - **Claude asks something:** see [Answering from the notch](#answering-from-the-notch).
 - **A trial or long plan is about to charge:** see [Subscriptions](#subscriptions).
 
-Alerts make no sound, show for 12 seconds (30 for prompts and subscriptions), and wait until someone is at the Mac. The gear menu turns each kind off. An alert is skipped if the board is open at that moment.
+Alerts make no sound, show for 12 seconds (30 for prompts and subscriptions), and wait until someone is at the Mac. The gear menu turns each kind off, except for a snooze. An alert is skipped if the board is open at that moment.
 
 ## Answering from the notch
 
@@ -64,6 +67,18 @@ Choose Turn on on the Sessions page, or "Answer Claude's prompts here" in the ge
 - For the first 0.7 seconds after the board opens or a prompt arrives, answers are ignored, so a click or key meant for something else can't allow anything.
 - **Replies and Continue aren't possible.** Claude Code marks text that comes in from outside as not written by the user, and Claude rightly doesn't treat it as a yes. Click the row to go to the window instead.
 - Codex prompts can't be answered here.
+
+## Snooze and remove
+
+Both are on every session under Needs you, and under Waiting on you on the Summary page. They only change what Topside shows. Nothing is sent to Claude or Codex, and a prompt keeps waiting in its own window.
+
+- **Remove** takes the session off the list until it does something new, such as asking another question. Closing it and opening it again isn't something new.
+- **Snooze** hides it for 1 hour, 3 hours or until tomorrow at 9 in the morning. Late at night, before 5, that is the same morning. Then it is back for a day, with a note. If it does something new before that, it is back right away.
+- Until then the session is with the idle ones, where a clock marks the snoozed ones. Point at it and click **Put back** to undo either.
+- The closed notch doesn't count it, and it gives no alert that usage is back.
+- A session that is already closed can be removed on the Summary page too, but it isn't on the Sessions page, so it can't be put back.
+
+With the keyboard: S and then 1, 2 or 3 to snooze, R to remove, P to put back. Snoozes are remembered when Topside or the Mac restarts.
 
 ## States
 
@@ -196,7 +211,7 @@ The app makes no network requests, except for the speed test you start yourself,
 
 | Page | Options |
 |---|---|
-| Sessions | `--prompts`, `--several`, `--long`, `--offer`, `--codex`, `--idle`, `--small` for the closed notch |
+| Sessions | `--prompts`, `--several`, `--long`, `--offer`, `--codex`, `--idle`, `--away` with `--times` or `--back`, `--small` for the closed notch |
 | `--today`, `--week` | `--more` opens a project |
 | `--mac`, the System page | `--testing`, `--untested`, `--cleanup`, `--many` for a long list, `--moved`, `--more` |
 | `--subscriptions` | `--trials`, `--paid`, `--free`, `--more`, `--login`, `--empty` |
