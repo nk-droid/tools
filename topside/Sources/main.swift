@@ -27,6 +27,9 @@ func madeUpQuestion() -> Ask {
         ["question": "Which platforms first?", "multiSelect": true, "options": [o("Android", "Most of the users"), o("iOS", "Needs a review")]]]]], id: 2, at: Date().addingTimeInterval(-100))!
 }
 
+let madeUpFindings = Review.State.done([Finding(file: "src/cart/total.ts", line: 42, title: "Coupon is taken off twice when the cart is edited", detail: "Changing a quantity runs the discount again on a total that already has it."),
+                                         Finding(file: "src/checkout/Refund.tsx", line: 118, title: "A failed refund still shows as done", detail: "The error from the payment service is caught and ignored.")])
+
 /// Made-up data for the Summary and System pages.
 func madeUpPanels(_ store: SessionStore) {
     func f(_ ago: Double, _ took: Double, _ t: String, _ q: String? = nil) -> Finish { Finish(at: Date().addingTimeInterval(-ago * 60), took: took * 60, text: t, question: q) }
@@ -131,6 +134,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.openNotice = { [weak self] in
             guard let self, let notice = self.model.notice else { return }
             if notice.disk != nil { self.expand(); self.model.tab = .mac; return }
+            if notice.kind == .bill { self.expand(); self.model.tab = .subscriptions; if let id = self.store.cloud?.id { self.model.openedProjects.insert(id) }; return }
+            if notice.kind == .review { self.expand(); self.model.selected = notice.sessions.first?.id; return }
             if notice.kind == .charge { self.expand(); self.model.tab = .subscriptions; self.model.openedProjects.formUnion(notice.charges.prefix(1).map(\.id)); return }
             if notice.ask != nil, let s = notice.sessions.first { self.morph { self.model.notice = nil }; Opener.open(s); return }
             let list = notice.sessions
@@ -141,6 +146,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         store.usageBack = { [weak self] in self?.tell(.usage, $0) }
         store.finished = { [weak self] in self?.tell(.done, $0) }
         store.snoozeOver = { [weak self] in self?.tell(.snooze, $0) }
+        store.reviewed = { [weak self] s, r in self?.doneReviews.append((s, r)); self?.startNotices() }
         store.chargeSoon = { [weak self] in self?.startNotices() }
         store.diskLow = { [weak self] in self?.lowDisk = $0; self?.startNotices() }
         model.tabChanged = { [weak self] in
@@ -196,6 +202,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if self.model.selected == s.id { self.model.selected = self.picks.isEmpty ? nil : self.picks[min(at, self.picks.count - 1)].id }      // on to the next one
         }
         model.bringBack = { [weak self] s in self?.store.bringBack(s) }
+        model.review = { [weak self] s in
+            guard let self else { return }
+            if sample == nil { self.store.review(s) } else { self.store.setReview(s.id, Review(by: s.provider == .claude ? .codex : .claude, project: s.project)) }
+        }
+        model.closeReview = { [weak self] s in self?.store.closeReview(s.id) }
+        model.useReview = { [weak self] s in
+            guard let self, let r = self.store.reviews[s.id], !r.findings.isEmpty else { return }
+            if sample == nil { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(r.message, forType: .string) } else { self.copied = r.message }
+            self.model.openSession(s)
+        }
+        model.openFile = { [weak self] r, f in
+            self?.collapse()
+            let path = r.folder + "/" + f.file
+            guard sample == nil, FileManager.default.fileExists(atPath: path) else { return }
+            var u = URLComponents(); u.scheme = "vscode"; u.host = "file"; u.path = path + (f.line.map { ":\($0)" } ?? "")
+            if let url = u.url, NSWorkspace.shared.urlForApplication(toOpen: url) != nil { NSWorkspace.shared.open(url) } else { NSWorkspace.shared.open(URL(fileURLWithPath: path)) }
+        }
+        model.readBill = { [weak self] in if sample == nil { self?.store.readBill(look: true) } }
         for change in [store.objectWillChange, model.objectWillChange] {
             sinks.append(change.sink { [weak self] _ in DispatchQueue.main.async { self?.place() } })
         }
@@ -207,6 +231,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if pinned || CommandLine.arguments.contains("--open") { expand() }
         if let i = CommandLine.arguments.firstIndex(of: "--tab"), let t = Tab(rawValue: CommandLine.arguments[i + 1]) { model.tab = t }
     }
+
+    func applicationWillTerminate(_ n: Notification) { store.stopReviews() }
 
     /// The screen with a notch, or the main one when the lid is closed.
     func place(atLeast: CGSize = .zero) {
@@ -428,6 +454,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             model.testSpeed()
         default:
             guard let s = pickedSession else { return false }
+            if model.tab == .sessions {
+                if code == kVK_ANSI_V, s.canReview, store.reviews[s.id]?.isRunning != true { model.review(s); return true }
+                if let r = store.reviews[s.id] {
+                    if code == kVK_ANSI_X { model.closeReview(s); return true }
+                    if code == kVK_ANSI_C, !r.findings.isEmpty { model.useReview(s); return true }
+                }
+            }
             if s.away != nil { if code == kVK_ANSI_P { model.bringBack(s) }; return code == kVK_ANSI_P }
             if s.state == .needsYou {
                 if snoozing != nil, let n = digit(code) {
@@ -501,7 +534,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     // Alerts wait until someone is at the Mac, then show for 12 seconds, one at a time.
-    private var waiting: [Notice.Kind: [Session]] = [:], notices: Timer?, lowDisk: Disk?, answered: Data?
+    private var waiting: [Notice.Kind: [Session]] = [:], notices: Timer?, lowDisk: Disk?, answered: Data?, doneReviews: [(Session, Review)] = [], copied: String?
 
     func tell(_ kind: Notice.Kind, _ list: [Session]) {
         guard kind == .snooze || (kind == .done ? model.doneAlerts : model.alerts) else { return }
@@ -532,6 +565,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if !due.isEmpty, model.chargeAlerts, !model.expanded {
             store.told(due); show(Notice(kind: .charge, sessions: [], charges: due)); return
         }
+        if let b = store.dueBill(), model.chargeAlerts, !model.expanded {
+            store.toldBill(b.keys); show(Notice(kind: .bill, sessions: [], bill: (b.title, b.text))); return
+        }
+        if model.expanded { doneReviews = [] } else if !doneReviews.isEmpty {
+            let (s, r) = doneReviews.removeFirst()
+            show(Notice(kind: .review, sessions: [s], review: r)); return
+        }
         for kind in [Notice.Kind.usage, .snooze, .done] {
             // Leave out sessions that went back to work or were put away in the meantime. The open board already shows the rest.
             let list = (waiting.removeValue(forKey: kind) ?? []).filter { s in store.sessions.first { $0.id == s.id }.map { $0.state != .working && $0.away == nil } ?? false }
@@ -545,7 +585,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func show(_ n: Notice) {
         morph(to: Board.noticeSize(n, notch: model.notch)) { model.notice = n }
         shown += 1
-        hideNotice(shown, after: n.ask == nil && n.kind != .charge ? 12 : 30)
+        hideNotice(shown, after: n.ask == nil && n.kind != .charge && n.kind != .bill ? 12 : 30)
     }
 
     private var shown = 0
@@ -670,6 +710,11 @@ extension AppDelegate {
             { click(row: "0", fromRight: 58); say(self.model.expanded && self.store.away["0"] != nil && self.store.away["0"]?.until == nil, "a click on Remove removes it, and doesn't open it"); self.store.bringBack(self.store.sessions.first { $0.id == "0" }!); self.model.selected = "0" },
             { click(row: "0", fromRight: 140); say(self.model.snoozing == "0", "a click on Snooze asks how long"); press(kVK_Escape); opened = nil },
             { click(row: "0", fromRight: 500); say(opened == "0" && !self.model.expanded, "a click on the rest of the row opens it") },
+            { shortcut() },
+            { self.model.selected = "0"; press(kVK_ANSI_V); say(self.store.reviews["0"]?.by == .claude && self.store.reviews["0"]?.isRunning == true, "V asks the other tool for a review"); press(kVK_ANSI_C); say(self.copied == nil, "there is nothing to copy yet")
+              var r = self.store.reviews["0"]!; r.state = madeUpFindings; r.ended = Date(); r.folder = "/p"; self.store.setReview("0", r); press(kVK_ANSI_X); say(self.store.reviews["0"] == nil, "X closes it"); self.store.setReview("0", r) },
+            { click(row: "0", fromRight: 205); say(self.store.reviews["0"]?.isRunning == true && self.model.expanded, "a click on Review asks again"); var r = self.store.reviews["0"]!; r.state = madeUpFindings; r.ended = Date(); self.store.setReview("0", r) },
+            { opened = nil; press(kVK_ANSI_C); say(opened == "0" && self.copied?.contains("1. src/cart/total.ts:42") == true, "C copies the problems and opens the session") }, {},
             { self.expand() }, { hot(100 + UInt32(kVK_Escape)) },
             { say(!self.model.expanded && !Shortcut.hasOpenKeys, "Escape closes that one too")
               say(NSWorkspace.shared.frontmostApplication?.processIdentifier == front && !NSApp.isActive, "the app in front never changed"); exit(0) }]
@@ -718,6 +763,17 @@ if args.contains("--dump") {
         }
         print(String(format: "added up in %.2fs", Date().timeIntervalSince(t)))
     }
+    if args.contains("--changes") {
+        for s in list {
+            let t = Date(); guard let (c, mine, since) = Reviewer.changes(s) else { print("  \(s.id.prefix(8)) \(s.project): not in git"); continue }
+            print(String(format: "  \(s.id.prefix(8)) \(s.project): %.1fs, \(c.files.count) \(c.uncommitted ? "uncommitted " : "")files in \((c.root as NSString).lastPathComponent) since \(Date(timeIntervalSince1970: since).formatted()), \(c.files.filter { mine.contains(c.root + "/" + $0) }.count) of them edited by it, \(c.diff.utf8.count / 1000) KB, \(c.left.count) too long, \(c.more) left out", Date().timeIntervalSince(t)))
+        }
+    }
+    if let i = args.firstIndex(of: "--review"), i + 1 < args.count, let s = list.first(where: { $0.id.hasPrefix(args[i + 1]) }) {
+        let t = Date(), by = args.contains("--claude") ? Provider.claude : args.contains("--codex") ? .codex : s.provider == .claude ? .codex : .claude
+        print(Reviewer.run(s, by: by, step: { s, c in print("  \(s), \(c.diff.utf8.count / 1000) KB, \(c.left.count) too long, \(c.more) left out"); fflush(stdout) }, started: { _ in }), String(format: "in %.0fs, ", Date().timeIntervalSince(t)) + Reviewer.spent)
+    }
+    if args.contains("--bill") { let t = Date(), f = BillReader.find(); print("  export: \(f.table ?? f.problem ?? "off")", f.table.map { "\(BillReader.read($0))" } ?? "", String(format: "in %.1fs", Date().timeIntervalSince(t))) }
     if args.contains("--cleanup") {
         let t = Date(), tops = SessionStore.projectFolders(list) + [CodexSessions.dir + "/worktrees"]
         let places = MacReader.places()
@@ -775,6 +831,11 @@ if let i = args.firstIndex(of: "--render"), i + 1 < args.count {
             store.putAway(store.sessions[0], until: Snooze.hours.end()); store.putAway(store.sessions.last { $0.id == "api" }!); store.setSample(store.sessions + [s("blog", "New post", "The draft is ready. Should I publish it?", .needsYou, 900)])
             model.selected = args.contains("--back") ? "storefront" : "blog"; model.snoozing = args.contains("--times") ? "blog" : nil; model.showIdle = args.contains("--back")
         }
+        if args.contains("--review") {
+            func r(_ by: Provider, _ p: String, _ st: Review.State, _ files: Int, done: Bool = true) -> Review { Review(by: by, project: p, folder: "/projects/" + p, files: files, uncommitted: p == "storefront", state: st, started: Date().addingTimeInterval(-95), ended: done ? Date() : nil) }
+            store.setReview("storefront", r(.codex, "storefront", madeUpFindings, 14)); store.setReview("api", r(.claude, "api", .failed("Claude has no usage left, back in 2h 30m"), 0)); store.setReview("website", r(.codex, "website", .reading(6), 6, done: false)); store.setReview("notes", r(.codex, "notes", .done([]), 3))
+            model.selected = args.contains("--picked") ? "storefront" : nil
+        }
         if args.contains("--mac") { model.tab = .mac }
         if args.contains("--mac"), !args.contains("--plain") { model.askStop = "e"; model.stopping = ["a": Date(), "b": Date().addingTimeInterval(-9)] }
         if args.contains("--disk") { store.disk = Disk(free: 6.2e9, total: 494e9) }
@@ -797,6 +858,13 @@ if let i = args.firstIndex(of: "--render"), i + 1 < args.count {
                 if args.contains("--wrong") { model.form![.date] = "soon"; model.formTried = true; model.typing = .date }
             }
         }
+        if args.contains("--cloud") {
+            store.subscriptions!.append(Subscription(id: "t:Google Cloud", name: "Google Cloud ($300)", status: .trial, trialEnds: Date().addingTimeInterval(75 * 86400), charges: false, category: .tech, projects: ["mobile"]))
+            func l(_ p: String, _ used: Double, _ credit: Double) -> CloudBill.Line { .init(month: CloudBill.month(), project: p, currency: "INR", used: used, credits: -credit, promo: -credit, promoUSD: -credit / 88) }
+            let part = args.contains("--most") ? 3.1 : 1.0
+            store.bill = args.contains("--off") || args.contains("--ask") ? nil : CloudBill(lines: [l("WealthOS", 5210 * part, 5210 * part), l("ProcedureOS", 2105 * part, args.contains("--over") ? 900 : 2105 * part)], upTo: Date().addingTimeInterval(-7800), readAt: Date())
+            store.billOff = args.contains("--off"); model.openedProjects.insert("t:Google Cloud"); model.kind = .trial
+        }
         if args.contains("--testing") { store.testingSpeed = true }
         if args.contains("--untested") { store.speedTest = nil; store.speed = nil }
         if args.contains("--looking") { store.leftovers = nil; store.looking = true }
@@ -804,6 +872,8 @@ if let i = args.firstIndex(of: "--render"), i + 1 < args.count {
         let full = Board(store, model).size(notch: 33)
         if args.contains("--disk") { model.expanded = false; model.notice = Notice(kind: .disk, sessions: [], disk: store.disk) }
         else if args.contains("--notice"), args.contains("--prompts") { model.expanded = false; model.notice = Notice(kind: .ask, sessions: [store.sessions[0]], ask: store.sessions[0].ask) }
+        else if args.contains("--notice"), args.contains("--review") { let id = args.contains("--clean") ? "notes" : "storefront"; model.expanded = false; model.notice = Notice(kind: .review, sessions: [store.sessions.first { $0.id == id }!], review: store.reviews[id]) }
+        else if args.contains("--notice"), args.contains("--cloud") { model.expanded = false; model.notice = Notice(kind: .bill, sessions: [], bill: BillAlert.due(store.cloud!, store.bill!, told: []).map { ($0.title, $0.text) }) }
         else if args.contains("--notice"), args.contains("--subscriptions") { model.expanded = false; model.notice = Notice(kind: .charge, sessions: [], charges: [store.subscriptions![args.contains("--yearly") ? 5 : 0]]) }
         else if args.contains("--notice"), args.contains("--away") { model.expanded = false; model.notice = Notice(kind: .snooze, sessions: [store.sessions.first { $0.id == "blog" }!]) }
         else if args.contains("--notice") { model.expanded = false; model.notice = Notice(kind: args.contains("--done") ? .done : .usage, sessions: [store.sessions[args.contains("--done") ? 5 : 1]]) }
