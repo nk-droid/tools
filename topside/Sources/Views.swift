@@ -108,7 +108,9 @@ struct Board {
     }
 
     func group(_ s: SessionState) -> [Session] { sessions.filter { $0.state == s } }
-    var idle: [Session] { group(.idle) }
+    /// What was put away comes first, because it can be put back.
+    var idle: [Session] { let l = group(.idle); return l.filter { $0.away != nil } + l.filter { $0.away == nil } }
+    var snoozed: Int { idle.filter { $0.away?.until != nil }.count }
     /// What the arrow keys go through, in the order it appears, and what Return does there.
     func picks(_ store: SessionStore, _ model: BoardModel) -> [Pick] {
         func open(_ l: [Session]) -> [Pick] { l.map { s in Pick(id: s.id) { model.openSession(s) } } }
@@ -264,9 +266,46 @@ struct StateIcon: View {
             } else if session.state != .idle {
                 Image(systemName: session.state == .needsYou ? "exclamationmark.bubble.fill" : "checkmark").font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(color)
-            }
+            } else if session.away?.until != nil { Image(systemName: "alarm").font(.system(size: 11, weight: .medium)).foregroundStyle(Ink.quiet) } else { Color.clear }
         }
         .frame(width: 16, height: 16)
+    }
+}
+
+/// Snooze and Remove on a session that needs you, and Put back on one that was put away. Shown while the row is
+/// pointed at or picked. With the arrow keys on the row, a letter says which key does it.
+struct AwayButtons: View {
+    let session: Session, picked: Bool
+    @ObservedObject var model: BoardModel
+
+    var body: some View {
+        HStack(spacing: 5) {
+            if session.away != nil {
+                button("Put back", "P", "Show it under Needs you again") { model.bringBack(session) }
+            } else if model.snoozing == session.id {
+                ForEach(Array(Snooze.allCases.enumerated()), id: \.offset) { i, s in
+                    button(s.rawValue, "\(i + 1)", "Comes back at \(s.end().formatted(date: .omitted, time: .shortened))") { model.putAway(session, s.end()) }
+                }
+                Button { model.snoozing = nil } label: { Image(systemName: "xmark").font(.system(size: 9.5, weight: .bold)).foregroundStyle(Ink.quiet).frame(width: 18, height: 21).contentShape(Rectangle()) }
+                    .buttonStyle(.plain).accessibilityLabel("Don't snooze")
+            } else {
+                button("Snooze", "S", "Hide it for a while") { model.snoozing = session.id }
+                button("Remove", "R", "Off this list until the session does something new" + (session.ask == nil ? "" : ".\nClaude keeps waiting in its window")) { model.putAway(session, nil) }
+            }
+        }
+        .fixedSize().frame(height: 15)         // taller than the line it is on, which must not move
+    }
+
+    private func button(_ name: String, _ key: String, _ help: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                Text(name).foregroundStyle(Ink.normal)
+                if picked { Text(key).font(.system(size: 10, weight: .medium)).foregroundStyle(Ink.quiet) }
+            }
+            .font(.system(size: 11.5, weight: .medium)).padding(.horizontal, 9).frame(height: 21)
+            .background(Capsule().fill(Color.white.opacity(0.13))).contentShape(Capsule())
+        }
+        .buttonStyle(.plain).help(help).accessibilityLabel("\(name), \(session.project)")
     }
 }
 
@@ -276,57 +315,69 @@ struct SessionRow: View {
     let density: Density
     let tagged: Bool        // both tools are on the list
     var picked = false      // with the arrow keys
+    @ObservedObject var model: BoardModel
     let open: () -> Void
+    @State private var hover = false
 
     private var single: Bool { density.oneLine(session) }
     private var lines: Int { density.helperLines(session) }
 
     var body: some View {
-        Hover(action: open) {
-            VStack(spacing: 0) {
-                HStack(spacing: Metrics.iconGap) {
-                    StateIcon(session: session)
-                    VStack(spacing: 2.5) {
-                        HStack(alignment: .firstTextBaseline, spacing: 7) {
-                            Text(session.project).font(.system(size: 13, weight: single && session.state != .working ? .medium : .semibold))
-                                .foregroundStyle(single && session.state != .working ? Ink.normal : Ink.strong).layoutPriority(1)
-                            Text(session.title).font(.system(size: 11.5)).foregroundStyle(Ink.quiet)
-                            Spacer(minLength: 8)
-                            if lines == 0 && !session.helpers.isEmpty {
-                                Label("\(session.helpers.count)", systemImage: "arrow.triangle.branch").font(.system(size: 11)).foregroundStyle(Ink.quiet)
-                            }
-                            if single { tool }
-                            Text(time).font(.system(size: 12, weight: single ? .regular : .medium)).foregroundStyle(single ? Ink.quiet : Ink.strong)
-                                .monospacedDigit().frame(minWidth: single ? 58 : 0, alignment: .trailing).fixedSize()
+        VStack(spacing: 0) {
+            HStack(spacing: Metrics.iconGap) {
+                StateIcon(session: session)
+                VStack(spacing: 2.5) {
+                    HStack(alignment: .firstTextBaseline, spacing: 7) {
+                        Text(session.project).font(.system(size: 13, weight: single && session.state != .working ? .medium : .semibold))
+                            .foregroundStyle(single && session.state != .working ? Ink.normal : Ink.strong).layoutPriority(1)
+                        Text(session.title).font(.system(size: 11.5)).foregroundStyle(Ink.quiet)
+                        Spacer(minLength: 8)
+                        if canPutAway, hover || picked { AwayButtons(session: session, picked: picked, model: model) }
+                        if lines == 0 && !session.helpers.isEmpty {
+                            Label("\(session.helpers.count)", systemImage: "arrow.triangle.branch").font(.system(size: 11)).foregroundStyle(Ink.quiet)
                         }
-                        .lineLimit(1)
-                        if !single {
-                            HStack(alignment: .firstTextBaseline, spacing: 12) {
-                                Text(session.detail).font(.system(size: 12)).foregroundStyle(session.state == .needsYou ? Ink.strong : Ink.normal)
-                                    .lineLimit(Metrics.twoLines(session) ? 2 : 1).fixedSize(horizontal: false, vertical: true)
-                                Spacer(minLength: 0)
-                                tool
-                            }
+                        if single { tool }
+                        Text(time).font(.system(size: 12, weight: single ? .regular : .medium)).foregroundStyle(single ? Ink.quiet : Ink.strong)
+                            .monospacedDigit().frame(minWidth: single ? 58 : 0, alignment: .trailing).fixedSize()
+                    }
+                    .lineLimit(1)
+                    if !single {
+                        HStack(alignment: .firstTextBaseline, spacing: 12) {
+                            Text(session.detail).font(.system(size: 12)).foregroundStyle(session.state == .needsYou ? Ink.strong : Ink.normal)
+                                .lineLimit(Metrics.twoLines(session) ? 2 : 1).fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 0)
+                            tool
                         }
                     }
                 }
-                .frame(height: Board.rowHeight(session, density))
-                if lines > 0 {
-                    HelperLines(helpers: session.helpers, lines: lines)
-                        .frame(height: Board.helpersHeight(session, density), alignment: .top).padding(.leading, 16 + Metrics.iconGap)
-                }
             }
-            .padding(.horizontal, 12).background(Color.white.opacity(picked ? 0.14 : 0))
+            .frame(height: Board.rowHeight(session, density))
+            if lines > 0 {
+                HelperLines(helpers: session.helpers, lines: lines)
+                    .frame(height: Board.helpersHeight(session, density), alignment: .top).padding(.leading, 16 + Metrics.iconGap)
+            }
         }
+        .padding(.horizontal, 12).background(Color.white.opacity(picked ? 0.14 : hover ? 0.07 : 0))
+        .contentShape(Rectangle()).onTapGesture(perform: open)
+        .onHover { on in hover = on; if !on, !picked, model.snoozing == session.id { model.snoozing = nil } }
         .help("\(session.title)\n\(session.detail)\(session.state == .working ? "\nRunning \(age)" : "")")
+        .accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton)
         .accessibilityLabel("\(session.project), \(session.provider.rawValue), \(session.state.label), \(session.title), \(session.detail), \(time)")
+        .accessibilityAction(.default, open)
+        .accessibilityActions {
+            if session.away != nil { Button("Put back") { model.bringBack(session) } }
+            else if canPutAway { ForEach(Snooze.allCases, id: \.self) { s in Button("Snooze, \(s.rawValue)") { model.putAway(session, s.end()) } }; Button("Remove") { model.putAway(session, nil) } }
+        }
     }
+
+    private var canPutAway: Bool { session.state == .needsYou || session.away != nil }
 
     @ViewBuilder private var tool: some View {
         if tagged { Text(session.provider.rawValue).font(.system(size: 11)).foregroundStyle(Ink.quiet).fixedSize() }
     }
     private var age: String { shortTime(Date().timeIntervalSince(session.since)) }
     private var time: String {
+        if let until = session.away?.until { return "back in \(longTime(max(60, until.timeIntervalSinceNow)))" }
         switch session.state {
         case .needsYou: return age
         case .finished, .idle: return "\(age) ago"
@@ -347,25 +398,28 @@ struct AskRow: View {
     @ObservedObject var model: BoardModel
     var close: (() -> Void)?
     let open: () -> Void
+    @State private var hover = false
+    @State private var overTop = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 0) {
-                Hover(action: open) {
-                    HStack(spacing: Metrics.iconGap) {
-                        StateIcon(session: session)
-                        HStack(alignment: .firstTextBaseline, spacing: 7) {
-                            Text(session.project).font(.system(size: 13, weight: .semibold)).foregroundStyle(Ink.strong).layoutPriority(1)
-                            Text(session.title).font(.system(size: 11.5)).foregroundStyle(Ink.quiet)
-                            Spacer(minLength: 8)
-                            if tagged { Text(session.provider.rawValue).font(.system(size: 11)).foregroundStyle(Ink.quiet).fixedSize() }
-                            Text(shortTime(-ask.at.timeIntervalSinceNow)).font(.system(size: 12, weight: .medium)).foregroundStyle(Ink.strong).monospacedDigit().fixedSize()
-                        }
-                        .lineLimit(1)
+                HStack(spacing: Metrics.iconGap) {
+                    StateIcon(session: session)
+                    HStack(alignment: .firstTextBaseline, spacing: 7) {
+                        Text(session.project).font(.system(size: 13, weight: .semibold)).foregroundStyle(Ink.strong).layoutPriority(1)
+                        Text(session.title).font(.system(size: 11.5)).foregroundStyle(Ink.quiet)
+                        Spacer(minLength: 8)
+                        if close == nil, hover || picked { AwayButtons(session: session, picked: picked, model: model) }
+                        if tagged { Text(session.provider.rawValue).font(.system(size: 11)).foregroundStyle(Ink.quiet).fixedSize() }
+                        Text(shortTime(-ask.at.timeIntervalSinceNow)).font(.system(size: 12, weight: .medium)).foregroundStyle(Ink.strong).monospacedDigit().fixedSize()
                     }
-                    .padding(.horizontal, 12).frame(height: Metrics.oneLine)
+                    .lineLimit(1)
                 }
-                .help("Open this session")
+                .padding(.horizontal, 12).frame(height: Metrics.oneLine)
+                .background(Color.white.opacity(overTop ? 0.07 : 0)).contentShape(Rectangle())
+                .onTapGesture(perform: open).onHover { overTop = $0 }.help("Open this session")
+                .accessibilityElement(children: .contain).accessibilityAction(named: "Open this session", open)
                 if let close {
                     Button(action: close) { Image(systemName: "xmark").font(.system(size: 10, weight: .bold)).foregroundStyle(Ink.quiet).frame(width: 26, height: 26).contentShape(Rectangle()) }
                         .buttonStyle(.plain).accessibilityLabel("Dismiss")
@@ -374,6 +428,7 @@ struct AskRow: View {
             if ask.questions.isEmpty { permission } else { question(AskPlan.question(ask)) }
         }
         .background(Color.white.opacity(picked ? 0.07 : 0)).accessibilityElement(children: .contain)
+        .onHover { on in hover = on; if !on, !picked, model.snoozing == session.id { model.snoozing = nil } }
     }
 
     @ViewBuilder private var permission: some View {
@@ -478,7 +533,7 @@ struct Rows: View {
         ForEach(Array(sessions.enumerated()), id: \.element.id) { i, s in
             Group {
                 if let a = s.ask { AskRow(session: s, ask: a, tagged: tagged, picked: s.id == selected, model: model) { model.openSession(s) } }
-                else { SessionRow(session: s, density: density, tagged: tagged, picked: s.id == selected) { model.openSession(s) } }
+                else { SessionRow(session: s, density: density, tagged: tagged, picked: s.id == selected, model: model) { model.openSession(s) } }
             }
                 .overlay(alignment: .top) { if i > 0 || follows { divider } }
         }
@@ -507,14 +562,14 @@ struct SessionList: View {
                         Hover(picked: selected == "idle", action: { model.showIdle.toggle() }) {
                             HStack(spacing: Metrics.iconGap) {
                                 chevron(board.showIdle)
-                                Text("\(board.idle.count) idle").font(.system(size: 12)).foregroundStyle(Ink.normal)
+                                Text(idleCount).font(.system(size: 12)).foregroundStyle(Ink.normal)
                                 if !board.showIdle { Text(idleNames).font(.system(size: 11.5)).foregroundStyle(Ink.quiet) }
                                 Spacer(minLength: 8)
                             }
                             .lineLimit(1).padding(.horizontal, 12).frame(height: Metrics.oneLine)
                         }
                         .overlay(alignment: .top) { if !finished.isEmpty { divider } }.id("idle")
-                        .accessibilityLabel("\(board.idle.count) idle sessions, \(board.showIdle ? "hide" : "show")")
+                        .accessibilityLabel("\(idleCount) sessions, \(board.showIdle ? "hide" : "show")")
                         if board.showIdle { rows(board.idle, follows: true) }
                     }
                 }
@@ -533,6 +588,10 @@ struct SessionList: View {
         }
     }
 
+    private var idleCount: String {
+        let snoozed = board.snoozed, idle = board.idle.count - snoozed
+        return [idle == 0 ? nil : "\(idle) idle", snoozed == 0 ? nil : "\(snoozed) snoozed"].compactMap { $0 }.joined(separator: ", ")
+    }
     private var idleNames: String {
         var seen: [String] = []
         for s in board.idle where !seen.contains(s.project) { seen.append(s.project) }
@@ -542,13 +601,13 @@ struct SessionList: View {
 
 /// Something worth telling: sessions are done, or can go on after a limit.
 struct Notice {
-    enum Kind { case ask, done, usage, disk, charge }
+    enum Kind { case ask, done, usage, snooze, disk, charge }
     let kind: Kind
     let sessions: [Session]
     var disk: Disk?, ask: Ask?, charges: [Subscription] = []
 
-    var state: SessionState { kind == .disk || kind == .ask || kind == .charge ? .needsYou : kind == .done && sessions.contains { $0.state == .needsYou } ? .needsYou : .finished }
-    var icon: String { kind == .disk ? "internaldrive.fill" : kind == .charge ? "creditcard.fill" : kind == .usage ? "arrow.clockwise" : state == .needsYou ? "exclamationmark.bubble.fill" : "checkmark" }
+    var state: SessionState { kind == .disk || kind == .ask || kind == .charge || kind == .snooze ? .needsYou : kind == .done && sessions.contains { $0.state == .needsYou } ? .needsYou : .finished }
+    var icon: String { kind == .disk ? "internaldrive.fill" : kind == .charge ? "creditcard.fill" : kind == .usage ? "arrow.clockwise" : kind == .snooze ? "alarm.fill" : state == .needsYou ? "exclamationmark.bubble.fill" : "checkmark" }
     var title: String {
         if let disk { return disk.level == 2 ? "The disk is nearly full" : "Disk space is getting low" }
         if kind == .charge {
@@ -561,6 +620,7 @@ struct Notice {
         if kind == .usage {
             return Provider.allCases.filter { p in sessions.contains { $0.provider == p } }.map(\.rawValue).joined(separator: " and ") + " usage is back"
         }
+        if kind == .snooze { return sessions.count == 1 ? "\(sessions[0].project) is back from snooze" : "\(sessions.count) sessions are back from snooze" }
         guard sessions.count == 1 else { return "\(sessions.count) sessions are done" }
         let s = sessions[0]
         return s.state != .needsYou ? "\(s.project) is done" : s.detail.hasSuffix("?") ? "\(s.project) has a question" : "\(s.project) stopped"
@@ -694,6 +754,9 @@ final class BoardModel: ObservableObject {
     var preview = false
     var toggleLogin: () -> Void = {}
     var openSession: (Session) -> Void = { _ in }
+    @Published var snoozing: String?       // session that shows for how long
+    var putAway: (Session, Date?) -> Void = { _, _ in }       // until then, or for good
+    var bringBack: (Session) -> Void = { _ in }
 }
 
 extension SessionStore {
@@ -865,6 +928,7 @@ struct BoardView: View {
                     Text("Up, down: choose. Return: open")
                     Text("Left, right: change page. Tab: change the option")
                     Text("A: allow. D: deny. 1 to 9: answer")
+                    Text("S: snooze. R: remove. P: put back")
                     Text("N: add a subscription, on that page")
                     Divider()
                     Button("Quit Topside") { NSApp.terminate(nil) }

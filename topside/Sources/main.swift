@@ -137,11 +137,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.closeNotice = { [weak self] in self?.morph { self?.model.notice = nil } }
         store.usageBack = { [weak self] in self?.tell(.usage, $0) }
         store.finished = { [weak self] in self?.tell(.done, $0) }
+        store.snoozeOver = { [weak self] in self?.tell(.snooze, $0) }
         store.chargeSoon = { [weak self] in self?.startNotices() }
         store.diskLow = { [weak self] in self?.lowDisk = $0; self?.startNotices() }
         model.tabChanged = { [weak self] in
             guard let self else { return }
-            self.stopTyping(); self.dropEmptyForm()
+            self.stopTyping(); self.dropEmptyForm(); self.model.snoozing = nil
             self.store.tab = self.model.tab; self.store.week = self.model.span == .week
             if sample == nil { self.store.lookAgain() }
         }
@@ -184,6 +185,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         setUpAnswers()
         model.openSession = { [weak self] s in self?.collapse(); Opener.open(s) }
+        model.putAway = { [weak self] s, until in
+            guard let self else { return }
+            let at = self.picks.firstIndex { $0.id == s.id } ?? 0
+            self.model.snoozing = nil
+            self.store.putAway(s, until: until)
+            if self.model.selected == s.id { self.model.selected = self.picks.isEmpty ? nil : self.picks[min(at, self.picks.count - 1)].id }      // on to the next one
+        }
+        model.bringBack = { [weak self] s in self?.store.bringBack(s) }
         for change in [store.objectWillChange, model.objectWillChange] {
             sinks.append(change.sink { [weak self] _ in DispatchQueue.main.async { self?.place() } })
         }
@@ -212,6 +221,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if panel.frame != f { panel.setFrame(f, display: true) }
     }
 
+    private var picks: [Pick] { Board(store, model).picks(store, model) }
+    /// The session the arrow keys are on.
+    private var pickedSession: Session? {
+        guard model.tab == .sessions || model.tab == .today, let id = model.selected else { return nil }
+        return (model.tab == .today ? TodayPlan(store, model).waiting : store.sessions).first { $0.id == id }
+    }
     private var boardSize: CGSize { Board(store, model).size(notch: model.notch.height) }
     private var moving = 0
     private var animation: Animation? {
@@ -226,7 +241,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
             guard let self else { return }
             self.moving -= 1
-            if !self.model.expanded { self.model.tab = .sessions; self.model.filter = nil; self.model.kind = nil; self.model.span = .today; self.model.showFolders = false; self.model.showCleanup = false; self.model.askStop = nil; self.model.openedProjects = []; self.model.showIdle = false; self.model.selected = nil }   // start fresh next time
+            if !self.model.expanded { self.model.tab = .sessions; self.model.filter = nil; self.model.kind = nil; self.model.span = .today; self.model.showFolders = false; self.model.showCleanup = false; self.model.askStop = nil; self.model.openedProjects = []; self.model.showIdle = false; self.model.selected = nil; self.model.snoozing = nil }   // start fresh next time
             self.place()
         }
     }
@@ -373,10 +388,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Up and down choose a row, Return opens it, left and right change pages, Tab changes the option on the right, Escape closes.
     /// On a prompt, A allows, D denies and the numbers choose an answer.
     func key(_ code: Int) -> Bool {
-        let picks = Board(store, model).picks(store, model), at = picks.firstIndex { $0.id == model.selected }
-        func first() { model.selected = Board(store, model).picks(store, model).first?.id }
+        let picks = self.picks, at = picks.firstIndex { $0.id == model.selected }
+        func first() { model.selected = self.picks.first?.id }
+        let snoozing = model.snoozing == model.selected ? model.snoozing : nil
+        if code != kVK_Escape, digit(code) == nil { model.snoozing = nil }
         switch code {
-        case kVK_Escape: collapse()
+        case kVK_Escape: if model.snoozing != nil { model.snoozing = nil } else { collapse() }
         case kVK_DownArrow: model.selected = picks.isEmpty ? nil : picks[min((at ?? -1) + 1, picks.count - 1)].id
         case kVK_UpArrow: model.selected = picks.isEmpty ? nil : picks[max((at ?? 1) - 1, 0)].id
         case kVK_Return, kVK_ANSI_KeypadEnter:
@@ -401,15 +418,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case kVK_ANSI_T where model.tab == .mac:
             model.testSpeed()
         default:
-            guard model.tab == .sessions || model.tab == .today, let ask = store.sessions.first(where: { $0.id == model.selected })?.ask else { return false }
+            guard let s = pickedSession else { return false }
+            if s.away != nil { if code == kVK_ANSI_P { model.bringBack(s) }; return code == kVK_ANSI_P }
+            if s.state == .needsYou {
+                if snoozing != nil, let n = digit(code) {
+                    if n < Snooze.allCases.count { model.putAway(s, Snooze.allCases[n].end()) }
+                    return n < Snooze.allCases.count
+                }
+                if code == kVK_ANSI_S { model.snoozing = snoozing == nil ? s.id : nil; return true }
+                if code == kVK_ANSI_R { model.putAway(s, nil); return true }
+            }
+            guard let ask = s.ask else { return false }
             if ask.questions.isEmpty {
                 if code == kVK_ANSI_A, !ask.tooLong { model.allow(ask) } else if code == kVK_ANSI_D { model.deny(ask) } else { return false }
-            } else if let n = [kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5, kVK_ANSI_6, kVK_ANSI_7, kVK_ANSI_8, kVK_ANSI_9].firstIndex(of: code), n < AskPlan.question(ask).options.count {
+            } else if let n = digit(code), n < AskPlan.question(ask).options.count {
                 model.choose(ask, n)
             } else { return false }
         }
         return true
     }
+
+    /// 0 for the 1 key.
+    private func digit(_ code: Int) -> Int? { [kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5, kVK_ANSI_6, kVK_ANSI_7, kVK_ANSI_8, kVK_ANSI_9].firstIndex(of: code) }
 
     // MARK: Prompts
 
@@ -465,7 +495,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var waiting: [Notice.Kind: [Session]] = [:], notices: Timer?, lowDisk: Disk?, answered: Data?
 
     func tell(_ kind: Notice.Kind, _ list: [Session]) {
-        guard kind == .done ? model.doneAlerts : model.alerts else { return }
+        guard kind == .snooze || (kind == .done ? model.doneAlerts : model.alerts) else { return }
         waiting[kind, default: []].removeAll { old in list.contains { $0.id == old.id } }
         waiting[kind, default: []] += list
         startNotices()
@@ -493,9 +523,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if !due.isEmpty, model.chargeAlerts, !model.expanded {
             store.told(due); show(Notice(kind: .charge, sessions: [], charges: due)); return
         }
-        for kind in [Notice.Kind.usage, .done] {
-            // Leave out sessions that went back to work in the meantime. The open board already shows the rest.
-            let list = (waiting.removeValue(forKey: kind) ?? []).filter { s in store.sessions.first { $0.id == s.id }.map { $0.state != .working } ?? false }
+        for kind in [Notice.Kind.usage, .snooze, .done] {
+            // Leave out sessions that went back to work or were put away in the meantime. The open board already shows the rest.
+            let list = (waiting.removeValue(forKey: kind) ?? []).filter { s in store.sessions.first { $0.id == s.id }.map { $0.state != .working && $0.away == nil } ?? false }
             guard !list.isEmpty, !model.expanded else { continue }
             show(Notice(kind: kind, sessions: list))
             return
@@ -545,7 +575,15 @@ extension AppDelegate {
             }
         }
         func field() -> String? { (panel.firstResponder as? NSTextView)?.string }
-        var count = 0
+        var count = 0, needing = 0
+        /// On the first line of a row that is the first one on the board.
+        func click(row: String, fromRight x: CGFloat) {
+            guard Board(store, model).picks(store, model).first?.id == row else { return print("FAIL  row \(row) isn't first") }
+            let at = NSPoint(x: panel.frame.width - Metrics.earOpen - Metrics.side - 12 - x, y: panel.frame.height - model.notch.height - 6 - Metrics.limitsHeight(store.limits) - Metrics.header - 16)
+            for t in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                NSEvent.mouseEvent(with: t, location: at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1).map(panel.sendEvent)
+            }
+        }
         func say(_ ok: Bool, _ what: String) { print(ok ? "ok    \(what)" : "FAIL  \(what)"); fflush(stdout) }
         func text(_ d: Data?) -> String { d.map { String(decoding: $0, as: UTF8.self) } ?? "" }
         let steps: [() -> Void] = [
@@ -609,6 +647,15 @@ extension AppDelegate {
             { say(!self.model.expanded && !self.keys.isVisible, "Escape closes it"); self.expand() },
             { shortcut() },
             { say(self.model.expanded && self.keys.isKeyWindow && self.model.selected == "0", "the shortcut takes the keyboard of a board opened with the pointer"); press(kVK_Escape) },
+            { self.store.setSample(madeUp(14)); needing = self.store.count(.needsYou); shortcut() },
+            { press(kVK_ANSI_S); say(self.model.snoozing == "0", "S asks how long to snooze"); press(kVK_Escape); say(self.model.expanded && self.model.snoozing == nil, "Escape only takes that back")
+              press(kVK_ANSI_S); press(kVK_ANSI_2); let until = self.store.away["0"]?.until?.timeIntervalSinceNow ?? 0
+              say(abs(until - 10800) < 5 && self.store.count(.needsYou) == needing - 1 && self.model.selected != "0", "2 snoozes it for 3 hours and goes on to the next one")
+              let next = self.model.selected!; press(kVK_ANSI_R); say(self.store.away[next] != nil && self.store.away[next]?.until == nil && self.store.count(.needsYou) == needing - 2, "R removes one")
+              self.model.showIdle = true; self.model.selected = "0"; press(kVK_ANSI_P); say(self.store.away["0"] == nil && self.store.count(.needsYou) == needing - 1, "P puts one back") },
+            { click(row: "0", fromRight: 58); say(self.model.expanded && self.store.away["0"] != nil && self.store.away["0"]?.until == nil, "a click on Remove removes it, and doesn't open it"); self.store.bringBack(self.store.sessions.first { $0.id == "0" }!); self.model.selected = "0" },
+            { click(row: "0", fromRight: 140); say(self.model.snoozing == "0", "a click on Snooze asks how long"); press(kVK_Escape); opened = nil },
+            { click(row: "0", fromRight: 500); say(opened == "0" && !self.model.expanded, "a click on the rest of the row opens it") },
             { self.expand() }, { hot(100 + UInt32(kVK_Escape)) },
             { say(!self.model.expanded && !Shortcut.hasOpenKeys, "Escape closes that one too")
               say(NSWorkspace.shared.frontmostApplication?.processIdentifier == front && !NSApp.isActive, "the app in front never changed"); exit(0) }]
@@ -710,6 +757,10 @@ if let i = args.firstIndex(of: "--render"), i + 1 < args.count {
             store.setSample(l)
             if args.contains("--several") { model.answers = [2: ["Both"]]; model.marked = [2: [0]] }
         }
+        if args.contains("--away") {        // one row picked, one snoozed and one removed
+            store.putAway(store.sessions[0], until: Snooze.hours.end()); store.putAway(store.sessions.last { $0.id == "api" }!); store.setSample(store.sessions + [s("blog", "New post", "The draft is ready. Should I publish it?", .needsYou, 900)])
+            model.selected = args.contains("--back") ? "storefront" : "blog"; model.snoozing = args.contains("--times") ? "blog" : nil; model.showIdle = args.contains("--back")
+        }
         if args.contains("--mac") { model.tab = .mac }
         if args.contains("--mac"), !args.contains("--plain") { model.askStop = "e"; model.stopping = ["a": Date(), "b": Date().addingTimeInterval(-9)] }
         if args.contains("--disk") { store.disk = Disk(free: 6.2e9, total: 494e9) }
@@ -738,6 +789,7 @@ if let i = args.firstIndex(of: "--render"), i + 1 < args.count {
         if args.contains("--disk") { model.expanded = false; model.notice = Notice(kind: .disk, sessions: [], disk: store.disk) }
         else if args.contains("--notice"), args.contains("--prompts") { model.expanded = false; model.notice = Notice(kind: .ask, sessions: [store.sessions[0]], ask: store.sessions[0].ask) }
         else if args.contains("--notice"), args.contains("--subscriptions") { model.expanded = false; model.notice = Notice(kind: .charge, sessions: [], charges: [store.subscriptions![args.contains("--yearly") ? 5 : 0]]) }
+        else if args.contains("--notice"), args.contains("--away") { model.expanded = false; model.notice = Notice(kind: .snooze, sessions: [store.sessions.first { $0.id == "blog" }!]) }
         else if args.contains("--notice") { model.expanded = false; model.notice = Notice(kind: args.contains("--done") ? .done : .usage, sessions: [store.sessions[args.contains("--done") ? 5 : 1]]) }
         let plain = args.contains("--plain")       // only the board, for the README
         let r = ImageRenderer(content: BoardView(store: store, model: model).frame(width: full.width, height: model.expanded ? full.height : model.notice == nil ? 34 : Board.noticeSize(model.notice!, notch: CGSize(width: 185, height: 33)).height + 1).padding(plain ? 0 : 16).background(plain ? Color.clear : Color(white: 0.45)))

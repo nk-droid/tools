@@ -75,7 +75,7 @@ struct TodayPlan {
         let today = dayStart(Date())
         loaded = store.work != nil; yesterday = model.span == .yesterday; opened = model.openedProjects
         projects = projectDays(store.work ?? [], from: yesterday ? dayStart(today.addingTimeInterval(-6 * 3600)) : today, to: yesterday ? today : .distantFuture)
-        waiting = yesterday ? [] : waitingOnYou(store.work ?? [], open: store.sessions)
+        waiting = yesterday ? [] : waitingOnYou(store.work ?? [], open: store.sessions, away: store.away)
     }
 
     static func twoLines(_ f: Finish) -> Bool { (f.text as NSString).size(withAttributes: [.font: Metrics.detailFont]).width > 543 }
