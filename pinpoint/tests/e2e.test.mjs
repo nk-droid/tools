@@ -238,8 +238,7 @@ describe('Pinpoint in a browser', { skip: !file && 'no Chromium found', concurre
     await until('the pin to come back', pin)
     near((await pin()).y, (await h.rect(p, '#p3')).y - 11)
     await p.send('Emulation.setDeviceMetricsOverride', { width: 520, height: 700, deviceScaleFactor: 1, mobile: false })
-    await sleep(400)
-    near((await pin()).y, (await h.rect(p, '#p3')).y - 11)
+    await until('the pin to move along', async () => Math.abs((await pin())?.y - (await h.rect(p, '#p3')).y + 11) <= 1.5)
     await p.run('document.getElementById("p3").remove()')
     await until('the pin to go with its element', async () => !(await pin()))
     await h.tap(p, 'count')
@@ -247,14 +246,28 @@ describe('Pinpoint in a browser', { skip: !file && 'no Chromium found', concurre
     await p.close()
   })
 
+  test('a narrower window is not taken for a pinch, even if the frame hears of it late', async () => {
+    const p = await fresh('/sticky')
+    await h.press(p)
+    await h.note(p, 'a paragraph', '#p3')
+    await p.frame.run(() => { const old = innerWidth; Object.defineProperty(window, 'innerWidth', { get: () => old }) })
+    await p.send('Emulation.setDeviceMetricsOverride', { width: 520, height: 700, deviceScaleFactor: 1, mobile: false })
+    await sleep(700)
+    assert.equal(await p.frame.run('document.documentElement.style.getPropertyValue("--s")'), '1')
+    const pin = (await until('the pin', async () => { const d = await h.drawn(p); return d.pins.length && d })).pins[0]
+    near(pin.y, (await h.rect(p, '#p3')).y - 11)
+    await p.close()
+  })
+
   test('a zoomed page gives the right spot and a sharp picture', async () => {
     const p = await fresh('/light')
     await h.press(p)
+    // The bar grows by this button once the helper has answered.
+    await until('the Lineup button', () => p.frame.run('!document.getElementById("lineup").hidden'))
     const width = await p.frame.run('document.getElementById("bar").getBoundingClientRect().width * devicePixelRatio')
     await h.worker.run(id => chrome.tabs.setZoom(id, 1.5), p.tab)
     await until('the zoom', () => p.run('devicePixelRatio === 1.5'))
-    await sleep(400)
-    near(await p.frame.run('document.getElementById("bar").getBoundingClientRect().width * devicePixelRatio'), width, 6)
+    await until('the bar to be its own size again', async () => Math.abs(await p.frame.run('document.getElementById("bar").getBoundingClientRect().width * devicePixelRatio') - width) <= 6)
     const r = await p.run('(() => { const r = document.querySelector("h1").getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height } })()')
     const n = await h.note(p, 'zoomed', r.x + 30, r.y + 10)
     assert.deepEqual([n.spot.label, n.page.zoom], ['h1', 1.5])
@@ -290,6 +303,26 @@ describe('Pinpoint in a browser', { skip: !file && 'no Chromium found', concurre
     assert.ok(seen.colors[0][0] > 200 && seen.colors[0][2] < 90, 'orange: ' + seen.colors[0])
     const field = seen.colors.slice(1).map(c => c[0])
     assert.ok(Math.min(...field) > 150 && Math.max(...field) - Math.min(...field) < 40, 'covered: ' + field)
+    await p.close()
+  })
+
+  test('what is typed in see-through fields and headings stays out of the picture and the note', async () => {
+    const p = await fresh('/clear')
+    await h.press(p)
+    const card = await h.rect(p, '#sign'), n = await h.note(p, 'too wide', card.x + 5, card.y + 5)
+    assert.deepEqual([n.spot.label, n.spot.text], ['section#sign.card', 'Sign in'])
+    const { data, mark } = (await p.frame.run(id => chrome.runtime.sendMessage({ t: 'pictures', ids: [id] }), n.id)).v[n.id], k = mark.w / card.w
+    for (const id of ['a', 'b', 'c']) {
+      const [full, empty] = [await h.rect(p, '#' + id), await h.rect(p, `#${id}0`)]
+      const across = (r, y) => Array.from({ length: 60 }, (_, i) => [Math.round(mark.x + (r.x + 60 + i * 5 - card.x) * k), Math.round(mark.y + (y - card.y) * k)])
+      // Any letter would make one line of the picture uneven.
+      for (let y = 4; y < full.h - 4; y += 2) {
+        const { colors } = await pixels(h, Buffer.from(data, 'base64'), across(full, full.y + y))
+        for (const i of [0, 1, 2]) { const c = colors.map(x => x[i]); assert.ok(Math.max(...c) - Math.min(...c) <= 2, `${id} at ${y}: ${c}`) }
+      }
+      const { colors: [bar, plain] } = await pixels(h, Buffer.from(data, 'base64'), [across(full, full.y + 5)[0], across(empty, empty.y + 5)[0]])
+      for (const i of [0, 1, 2]) near(bar[i], plain[i], 3)
+    }
     await p.close()
   })
 
@@ -383,6 +416,36 @@ describe('Pinpoint in a browser', { skip: !file && 'no Chromium found', concurre
     await p.close()
   })
 
+  test('ending right after Return keeps every note that is still being saved', async () => {
+    const p = await fresh('/light'), off = () => until('it to end', async () => !(await h.drawn(p)))
+    /** The first picture takes long to make, the ones after it don't. */
+    const slow = () => p.frame.run(() => {
+      const make = OffscreenCanvas.prototype.convertToBlob
+      let first = true
+      OffscreenCanvas.prototype.convertToBlob = async function (o) { if (first) { first = false; await new Promise(r => setTimeout(r, 1500)) } return make.call(this, o) }
+    })
+    await h.press(p)
+    await slow()
+    await h.pick(p, '#sum')
+    await p.frame.type('saved with Return')
+    await p.frame.key('Enter')
+    await h.press(p, false)
+    await off()
+    assert.deepEqual((await h.notes()).map(n => [n.text, n.picture]), [['saved with Return', true]])
+    await h.clear()
+    await h.press(p)
+    await slow()
+    await h.pick(p, '#sum')
+    await p.frame.type('the slow one')
+    await p.frame.key('Enter')
+    await h.pick(p, '.btn-primary')
+    await p.frame.type('half a thought')
+    await h.press(p, false)
+    await off()
+    assert.deepEqual((await h.notes()).map(n => n.text).sort(), ['half a thought', 'the slow one'])
+    await p.close()
+  })
+
   test('the bar stays in view after a pinch, and a real click on Copy works on a strict page', async () => {
     const p = await fresh('/csp')
     await p.send('Emulation.setPageScaleFactor', { pageScaleFactor: 2 })
@@ -432,8 +495,7 @@ describe('Pinpoint in a browser', { skip: !file && 'no Chromium found', concurre
       assert.deepEqual(n.spot.parts, ['Price', 'BuyButton', 'ProductCard', 'ShopPage'], 'React ' + v)
       assert.equal(n.spot.file, v === 18 ? join(h.project, 'apps/web/src/App.jsx') : '/src/App.jsx')
       assert.equal(n.spot.line, v === 18 ? 12 : undefined)
-      await sleep(1800)
-      assert.equal((await h.drawn(p)).still, false)
+      await until('the page to move again', async () => !(await h.drawn(p)).still)
       const live = await h.note(p, 'live', '[data-testid=buy]')
       assert.deepEqual([live.spot.parts[0], live.spot.line, live.spot.selector], ['BuyButton', v === 18 ? 19 : undefined, ['[data-testid="buy"]']])
       await p.close()
@@ -441,17 +503,19 @@ describe('Pinpoint in a browser', { skip: !file && 'no Chromium found', concurre
   })
 
   test('pages Chrome keeps closed are refused, and the first-run page fits one screen', async () => {
+    // The bubble is there a moment before its words are.
+    const says = async (b, words) => { const f = await h.browser.attach(b.targetId); assert.match(await until('its words', () => f.run('document.readyState === "complete" && document.body.innerText')), words) }
     const p = await h.open('chrome://version/')
     await h.press(p, false)
     const bubble = await until('the bubble', async () => (await h.browser.targets()).find(t => t.url.endsWith('blocked.html?chrome')))
-    assert.match(await (await h.browser.attach(bubble.targetId)).run('document.body.innerText'), /This page can't be noted/)
+    await says(bubble, /This page can't be noted/)
     assert.deepEqual(await h.worker.run(id => chrome.storage.session.get(`tab${id}`), p.tab), {})
     await p.close()
     // A page that lets nothing in: it says so, instead of doing nothing.
     const shut = await h.open('/sandbox')
     await h.press(shut, false)
     const said = await until('the other bubble', async () => (await h.browser.targets()).find(t => t.url.endsWith('blocked.html?closed')))
-    assert.match(await (await h.browser.attach(said.targetId)).run('document.body.innerText'), /keep everything else out/)
+    await says(said, /keep everything else out/)
     assert.equal(await h.drawn(shut), null)
     await shut.close()
     const w = await h.browser.page(`chrome-extension://${h.id}/welcome.html`)

@@ -56,6 +56,18 @@ describe('what an element says', () => {
   test('a big part goes by its heading', () => {
     assert.equal(F.text(el('section', {}, el('h2', {}, 'Summary'), ...Array.from({ length: 20 }, () => el('p', {}, 'words')))), 'Summary')
   })
+  test('a heading that was typed, or holds a field, gives none of it away', () => {
+    const many = () => Array.from({ length: 20 }, () => el('p', {}, 'words'))
+    assert.equal(F.text(el('section', {}, el('h1', { contenteditable: '' }, 'secret'), el('h2', {}, 'Summary'), ...many())), 'Summary')
+    assert.equal(F.text(el('section', {}, el('div', { contenteditable: '' }, el('h1', {}, 'secret')), el('h2', {}, 'Summary'), ...many())), 'Summary')
+    assert.equal(F.text(el('section', {}, el('h2', {}, 'Name ', el('span', { contenteditable: '' }, 'secret'), el('textarea', {}, 'secret')), ...many())), 'Name')
+    assert.ok(!F.text(el('section', {}, el('h1', { contenteditable: '' }, 'secret'), ...many())).includes('secret'))
+  })
+  test('a part that is hidden by now still goes by its heading', () => {
+    const gone = el('section', {}, el('h2', {}, el('span', {}, 'Summary')), ...Array.from({ length: 20 }, () => el('p', {}, 'words')))
+    for (const e of [gone, ...gone.getElementsByTagName()]) e.checkVisibility = () => false
+    assert.equal(F.text(gone), 'Summary')
+  })
   test('labels and colours', () => {
     assert.equal(F.label(el('button', { id: 'go', class: 'btn css-1x2y3z big' })), 'button#go.btn.big')
     assert.equal(F.hex('rgb(31, 111, 74)'), '#1f6f4a')
@@ -184,7 +196,7 @@ describe('pictures', () => {
     assert.ok(x > 0 && y > 0)
   })
   test('fields in frames are covered in the right place, and closed frames as a whole', () => {
-    const f = (x, y) => ({ x, y, w: 10, h: 10, color: '#fff' })
+    const f = (x, y) => ({ x, y, w: 10, h: 10, colors: ['#fff'] })
     const out = covered([
       { frameId: 0, result: { fields: [f(1, 2)], frames: [{ id: 7, k: 2, x: 100, y: 200, cells: [{ x: 100, y: 200, w: 300, h: 300 }] }, { id: 9, k: 1, x: 5, y: 5, cells: [{ x: 5, y: 5, w: 50, h: 40 }] }] } },
       { frameId: 7, result: { fields: [f(10, 20), f(1000, 0)], frames: [] } },

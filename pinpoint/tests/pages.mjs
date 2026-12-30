@@ -28,6 +28,10 @@ const long = Array.from({ length: 40 }, (_, i) => `<p id="p${i}" class="para">Pa
 const pages = {
   '/light': () => doc('Your basket', cart),
   '/dark': () => doc('Your basket', cart, { dark: true }),
+  // Fields that let the page behind them through, next to an empty one of each to compare with.
+  '/clear': () => doc('See-through', `<main style="display:block"><section class="card" id="sign"><div contenteditable="true"><h1>typed heading</h1></div><h2>Sign in</h2>
+    ${['a', 'b', 'c'].map(k => `<input class="${k}" id="${k}" value="hunter2 hunter2 hunter2"><input class="${k}" id="${k}0">`).join('')}<p>One</p><p>Two</p><p>Three</p><p>Four</p><p>Five</p></section></main>`, {
+    head: '<style>#sign{background:rgb(20 60 90)}#sign *{color:#fff}#sign input{width:420px;height:34px;display:block;margin:0 0 6px;font:700 24px system-ui;border-color:#fff}#sign .a{background:rgba(255,255,255,.12)}#sign .b{background:oklch(0.8 0.1 200 / .25)}#sign .c{background:none}</style>' }),
   '/second': () => doc('Delivery', '<header><b>Harbour Goods</b></header><main><section class="card"><h1>Delivery</h1><p class="lead">We pack on weekdays before noon.</p></section></main>'),
   '/sandbox': () => doc('Sandbox', '<main><h1>Closed off</h1></main>'),
   '/csp': () => doc('Strict', '<main><section class="card"><h1>Strict page</h1><button class="btn">Send</button></section></main>'),

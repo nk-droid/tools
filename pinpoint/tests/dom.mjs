@@ -31,8 +31,8 @@ class Node {
   get textContent() { return this.childNodes.map(n => n.data ?? n.textContent).join('') }
   getRootNode() { let n = this; while (n.parentNode) n = n.parentNode; return n }
   getElementsByTagName() { return this.children.flatMap(c => [c, ...c.getElementsByTagName()]) }
-  querySelectorAll(s) { const steps = s.split(/ (?![^[]*\])/); return this.getElementsByTagName().filter(e => matches(e, steps)) }
-  querySelector(s) { return s.split(', ').flatMap(x => this.querySelectorAll(x))[0] ?? null }
+  querySelectorAll(s) { const any = s.split(/, (?![^[]*\])/).map(x => x.split(/ (?![^[]*\])/)); return this.getElementsByTagName().filter(e => any.some(steps => matches(e, steps))) }
+  querySelector(s) { return this.querySelectorAll(s)[0] ?? null }
   add(...list) { for (const n of list) { const c = typeof n === 'string' ? { nodeType: 3, data: n } : n; c.parentNode = this; this.childNodes.push(c) } return this }
 }
 class Element extends Node {
