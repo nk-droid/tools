@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Pinpoint</title>
+<link rel="stylesheet" href="ui.css">
+<link rel="stylesheet" href="frame.css">
+<svg hidden>
+  <symbol id="i-grip" viewBox="0 0 16 16"><path d="M6 4v.01M6 8v.01M6 12v.01M10 4v.01M10 8v.01M10 12v.01" stroke-width="2"/></symbol>
+  <symbol id="i-list" viewBox="0 0 16 16"><path d="m5 10 3-3 3 3"/></symbol>
+  <symbol id="i-hand" viewBox="0 0 16 16"><path d="m3.5 2.5 9.5 4-4 1.6L7.2 12.500z"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 16 16"><path d="M8 14s4.500-3.700 4.500-7.200a4.500 4.500 0 0 0-9 0C3.500 10.300 8 14 8 14Z"/><circle cx="8" cy="6.700" r="1.400"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 16 16"><rect x="5.500" y="5.500" width="8" height="8" rx="2"/><path d="M10.500 5.500v-1a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v4a2 2 0 0 0 2 2h1"/></symbol>
+  <symbol id="i-queue" viewBox="0 0 16 16"><path d="M2.500 4h11M2.500 8h6M2.500 12h6M12 8.500v5M9.500 11h5"/></symbol>
+  <symbol id="i-bin" viewBox="0 0 16 16"><path d="M3 4.500h10M6.500 4.500V3h3v1.500M4.500 4.500l.6 8.500h5.800l.6-8.500"/></symbol>
+  <symbol id="i-close" viewBox="0 0 16 16"><path d="m4.500 4.500 7 7m0-7-7 7"/></symbol>
+  <symbol id="i-up" viewBox="0 0 16 16"><path d="m4 10 4-4 4 4"/></symbol>
+  <symbol id="i-down" viewBox="0 0 16 16"><path d="m4 6 4 4 4-4"/></symbol>
+  <symbol id="i-check" viewBox="0 0 16 16"><path d="m3.500 8.500 3 3 6-7"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 16 16"><path d="M8 5v3.500M8 11v.01"/><circle cx="8" cy="8" r="6"/></symbol>
+  <symbol id="i-still" viewBox="0 0 16 16"><path d="M6 4.500v7M10 4.500v7"/></symbol>
+  <symbol id="i-wait" viewBox="0 0 16 16"><path d="M8 2.500a5.500 5.500 0 1 0 5.500 5.500"/></symbol>
+</svg>
+<div id="catch"></div>
+<div id="drag" hidden></div>
+
+<section id="list" class="panel" aria-label="Notes" hidden></section>
+
+<section id="message" class="panel" role="status" hidden>
+  <svg><use/></svg>
+  <div><b></b><span></span></div>
+  <div class="answers"></div>
+  <button class="icon" id="hide" title="Hide" aria-label="Hide"><svg><use href="#i-close"/></svg></button>
+</section>
+
+<nav id="bar" class="panel" aria-label="Pinpoint" hidden>
+  <span id="grip" title="Drag to move"><svg><use href="#i-grip"/></svg></span>
+  <button id="count" aria-expanded="false"><span class="number"></span><span class="word"></span><svg><use href="#i-list"/></svg></button>
+  <span id="hint">Click a spot, or drag over an area</span>
+  <button id="still" title="The page is held as it was, so menus and hover looks stay open. Click or scroll to let go"><svg><use href="#i-still"/></svg><span class="word">Held still</span></button>
+  <i></i>
+  <button id="use" class="item"><svg><use href="#i-hand"/></svg><span class="word">Use page</span></button>
+  <button id="copy" class="item"><svg><use href="#i-copy"/></svg><span class="word">Copy for Claude</span></button>
+  <button id="lineup" class="item" hidden><svg><use href="#i-queue"/></svg><span class="word">Add to Lineup</span></button>
+  <i></i>
+  <button id="clear" class="icon" title="Clear all notes" aria-label="Clear all notes"><svg><use href="#i-bin"/></svg></button>
+  <button id="end" class="icon" aria-label="Stop noting"><svg><use href="#i-close"/></svg></button>
+</nav>
+
+<form id="note" class="panel" hidden>
+  <header>
+    <span class="number"></span>
+    <span id="what"><b></b><span></span></span>
+    <span id="steps"><button type="button" class="icon" id="wider" title="Widen to what is around it (Arrow up)" aria-label="Widen"><svg><use href="#i-up"/></svg></button><button type="button" class="icon" id="narrower" title="Narrow to what is inside it (Arrow down)" aria-label="Narrow"><svg><use href="#i-down"/></svg></button></span>
+  </header>
+  <textarea rows="2" placeholder="What should change here?" aria-label="Note" maxlength="4000"></textarea>
+  <footer>
+    <span id="lack" hidden><svg><use href="#i-alert"/></svg><span></span></span>
+    <button type="button" id="delete" class="quiet">Delete</button>
+    <span class="room"></span>
+    <button type="button" id="cancel" class="quiet">Cancel</button>
+    <button class="main" id="save">Save</button>
+  </footer>
+</form>
+<script type="module" src="frame.js"></script>
+</html>
