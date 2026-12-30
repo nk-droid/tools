@@ -52,18 +52,11 @@ globalThis.PinpointFind ??= (() => {
     return t === 'textarea' || t === 'select' || t === 'input' && !buttons.includes(el.type) || el.isContentEditable === true
   }
 
-  /** What can be read on it. Never what was typed or chosen in a field. */
-  function text(el, max = 60) {
-    const t = tag(el), named = el.getAttribute('aria-label') || ''
-    if (t === 'input' && buttons.includes(el.type)) return cut(el.value || named, max)
-    if (isField(el)) return cut(el.getAttribute('placeholder') || named, max)
-    if (t === 'img') return cut(el.getAttribute('alt') || '', max)
-    // A big part of the page goes by its heading, not by everything in it.
-    if (el.getElementsByTagName('*').length > 12) {
-      const head = named || el.querySelector('h1, h2, h3, h4, legend, caption')?.textContent
-      if (head) return cut(head, max)
-      max = Math.min(max, 40)
-    }
+  const visible = el => !el.isConnected || el.checkVisibility?.() !== false
+
+  /** The words inside it, without those in fields. If all of it is hidden by now, its hidden words count too. */
+  function words(el, max) {
+    const shown = visible(el)
     let out = '', seen = 0
     const read = n => {
       if (out.length > max * 2 || ++seen > 400) return
@@ -72,13 +65,28 @@ globalThis.PinpointFind ??= (() => {
       if (n.nodeType === 1) {
         out += ' '
         if (['script', 'style', 'noscript', 'template', 'svg'].includes(tag(n)) || isField(n)) return
-        if (n !== el && n.isConnected && n.checkVisibility?.() === false) return
+        if (shown && !visible(n)) return
       }
       for (const c of n.shadowRoot && tag(n) !== 'slot' ? n.shadowRoot.childNodes : n.childNodes) read(c)
       out += ' '
     }
     read(el)
-    return cut(out, max) || cut(named || el.getAttribute('title') || '', max)
+    return cut(out, max)
+  }
+
+  /** What can be read on it. Never what was typed or chosen in a field. */
+  function text(el, max = 60) {
+    const t = tag(el), named = el.getAttribute('aria-label') || ''
+    if (t === 'input' && buttons.includes(el.type)) return cut(el.value || named, max)
+    if (isField(el)) return cut(el.getAttribute('placeholder') || named, max)
+    if (t === 'img') return cut(el.getAttribute('alt') || '', max)
+    // A big part of the page goes by its heading, not by everything in it.
+    if (el.getElementsByTagName('*').length > 12) {
+      if (named) return cut(named, max)
+      for (const h of el.querySelectorAll('h1, h2, h3, h4, legend, caption')) { const head = words(h, max); if (head) return head }
+      max = Math.min(max, 40)
+    }
+    return words(el, max) || cut(named || el.getAttribute('title') || '', max)
   }
 
   /** "button#buy.btn.btn-primary" */
