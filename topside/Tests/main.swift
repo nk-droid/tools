@@ -528,6 +528,83 @@ check(ProjectNames.suggestions("", from: some) == some && ProjectNames.suggestio
 check(ProjectNames.adding("VoxBridge", to: "Orbit, vo") == "Orbit, VoxBridge" && ProjectNames.adding("Orbit", to: "LastCall") == "LastCall, Orbit" && ProjectNames.adding("Orbit", to: "LastCall, ") == "LastCall, Orbit" && ProjectNames.adding("Orbit", to: "orbit") == "orbit", "and a click adds one or finishes a word")
 check(ProjectNames.short(some) == "LastCall, VoxBridge and 1 more" && ProjectNames.short([]) == "", "short names on a row")
 
+// Second opinion
+do {
+    func edit(_ tool: String, _ input: [String: Any], _ at: String) -> Data { line(["type": "assistant", "timestamp": "2026-12-29T\(at):00.000Z", "message": ["content": [["type": "tool_use", "id": "x", "name": tool, "input": input]]]]) }
+    var log = EditLog()
+    for l in [edit("Edit", ["file_path": "/p/app/a.swift"], "10:00"), edit("Read", ["file_path": "/p/other/z.swift"], "10:01"), edit("Bash", ["command": "cd ~/work/site && npm test; (cd \"/p/my app\" && ls)"], "10:02"), edit("Bash", ["command": "abcd /nowhere"], "10:03"),
+              line(["type": "response_item", "timestamp": "2026-12-29T11:00:00.000Z", "payload": ["type": "custom_tool_call", "name": "exec", "input": "*** Begin Patch\n*** Update File: /p/app/b.js\n@@\n*** Add File: new/c.js\n+x"]])] { log.feed(l, history: true) }
+    check(log.edits.map(\.path) == ["/p/app/a.swift", "/p/app/b.js", "new/c.js"] && log.places.map(\.path) == [home + "/work/site", "/p/my app"], "edited files and visited folders are found in both kinds of logs")
+    let roots: (String) -> String? = { p in ["/p/app", "/p/lib"].first { p == $0 || p.hasPrefix($0 + "/") } }
+    func place(_ e: [(String, Double)], _ v: [(String, Double)] = [], cwd: String = "/p") -> (root: String, since: Double)? { Changes.place(edits: e.map { (path: $0.0, at: $0.1) }, places: v.map { (path: $0.0, at: $0.1) }, cwd: cwd, from: 100, root: roots) }
+    let most = place([("/p/lib/1", 50), ("/p/lib/2", 60), ("/p/lib/3", 110), ("/p/app/x/1", 120), ("/p/app/2", 130), ("/tmp/app/3", 140)], [("/p/lib", 105)])
+    check(most?.root == "/p/app" && most?.since == 120, "the project is the one with the most edits that day, from the first of them")
+    check(place([("/x/1", 120)], [("/p/lib/src", 150)])?.root == "/p/lib" && place([], cwd: "/p/app/src")?.root == "/p/app" && place([], cwd: "/x") == nil && place([("src/1", 120)], cwd: "/p/lib")?.root == "/p/lib", "without edits it is a folder the session went to, or its own")
+    check([".env", "a/.env.local", "x.pem", "id_rsa", "gcp-credentials.json", "client_secret.json"].allSatisfy(Changes.isPrivate) && ![".env.example", "SecretsView.swift", "a.ts", "keys.md"].contains(where: Changes.isPrivate), "files with passwords are left out")
+    check(["package-lock.json", "yarn.lock", "a.min.js", "logo.png"].allSatisfy(Changes.isGenerated) && !Changes.isGenerated("lock.ts"), "and so are files a program wrote")
+
+    let dir = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().path + "/topside-test-\(getpid())", git = Tool.path("git")!
+    defer { try? FileManager.default.removeItem(atPath: dir) }
+    func put(_ f: String, _ t: String) { let p = dir + "/" + f; try! FileManager.default.createDirectory(atPath: (p as NSString).deletingLastPathComponent, withIntermediateDirectories: true); try! Data(t.utf8).write(to: URL(fileURLWithPath: p)) }
+    func run(_ a: [String], _ at: String = "2026-12-28T10:00:00Z") { let r = Tool.run(git, ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com"] + a, extra: ["GIT_AUTHOR_DATE": at, "GIT_COMMITTER_DATE": at], seconds: 20)!; if r.status != 0 { print(String(decoding: r.err, as: UTF8.self)) } }
+    put("a.txt", "one\n"); put("b.txt", "one\n"); put(".env", "KEY=old\n"); put("same.txt", "x\n"); run(["init", "-q"]); run(["add", "-f", "."]); run(["commit", "-qm", "base"])
+    put("a.txt", "committed today\n"); run(["commit", "-qam", "today"], "2026-12-29T10:00:00Z")
+    put("b.txt", "not committed\n"); put(".env", "KEY=hidden-value\n"); put("new file.txt", "brand new\n"); put("package-lock.json", "{}"); put("big.txt", String(repeating: "long line\n", count: 9000))
+    for f in ["big.txt"] { try! FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(-200)], ofItemAtPath: dir + "/" + f) }
+    let since = parseDay("2026-12-29")!.timeIntervalSince1970, c = Changes.collect(dir, since: since, mine: [dir + "/b.txt", dir + "/new file.txt"])
+    check(c.uncommitted && c.files == ["b.txt", "new file.txt", "big.txt"], "work that isn't committed comes first: the session's own files, then the newest")
+    check(!c.diff.contains("committed today") && c.diff.contains("not committed") && c.diff.contains("brand new") && !c.diff.contains("hidden-value") && c.left == ["big.txt"], "passwords stay out, and a file that is too long is only named")
+    check(Changes.collect(dir, since: since, mine: [], most: 200).left.count >= 2, "there is a limit")
+    let few = Changes.collect(dir, since: since, mine: [], count: 2); check(few.files.count == 2 && few.more == 1 && c.more == 0, "only so many files are looked at, the newest ones")
+    let text = Reviewer.prompt(c, by: .claude, title: "Checkout", mine: 2)
+    check(text.contains("Claude just made") && text.contains("The first 2 files") && text.contains("matter most:\nbig.txt") && !Reviewer.prompt(c, by: .codex, title: "", mine: 0).contains("The first"), "the other tool is told what is whose")
+    check(!Changes.collect(dir, since: since, mine: [dir + "/a.txt"]).uncommitted, "someone else's open files don't hide what the session committed")
+    run(["add", "a.txt", "b.txt", "new file.txt", "big.txt", "package-lock.json"]); run(["commit", "-qm", "rest"], "2026-12-29T12:00:00Z"); try! FileManager.default.setAttributes([.modificationDate: parseDay("2026-12-20")!], ofItemAtPath: dir + "/.env")
+    let day = Changes.collect(dir, since: since, mine: []); check(!day.uncommitted && Set(day.files) == ["a.txt", "b.txt", "new file.txt", "big.txt"] && day.diff.contains("committed today") && !day.diff.contains("hidden-value"), "when everything is committed, it is what was committed that day")
+    let clock = ISO8601DateFormatter(); run(["commit", "-qm", "now", "--allow-empty"], clock.string(from: Date())); put("left.txt", "old\n"); try! FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(-600)], ofItemAtPath: dir + "/left.txt")
+    let older = Changes.collect(dir, since: since, mine: []); try! FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(60)], ofItemAtPath: dir + "/left.txt")
+    check(!older.uncommitted && older.files.contains("left.txt") && Changes.collect(dir, since: since, mine: []).files == ["left.txt"], "and neither does a file left from before the last commit")
+    try! FileManager.default.removeItem(atPath: dir + "/left.txt")
+    check(Changes.collect(dir, since: since - 5 * 86400, mine: []).files.contains("same.txt"), "an old enough start takes everything")
+    let codex = Reviewer.arguments(.codex, folder: dir, schemaFile: "s", answerFile: "a"), claude = Reviewer.arguments(.claude, folder: dir, schemaFile: "s", answerFile: "a")
+    check(codex.firstIndex(of: "-s").map { codex[$0 + 1] } == "read-only" && codex.contains("--ignore-user-config") && claude.firstIndex(of: "--tools").map { claude[$0 + 1] } == "Read,Grep,Glob" && claude.contains("--restricted"), "it can only read")
+    check((try? JSONSerialization.jsonObject(with: Data(Reviewer.schema.utf8))) != nil, "the form of the answer is valid")
+}
+do {
+    let one: [String: Any] = ["file": "/r/src/cart.py", "line": 3, "title": "Total ignores **quantity**", "detail": "3 units at 10 come to 10."], two: [String: Any] = ["file": "b.py", "line": NSNull(), "title": "Crash", "detail": ""]
+    let l = Reviewer.parse(.codex, line(["problems": [one, two]]), root: "/r")!, wrapped = Reviewer.parse(.claude, line(["is_error": false, "structured_output": ["problems": [one, two]]]), root: "/r")
+    check(l == wrapped && l[0] == Finding(file: "src/cart.py", line: 3, title: "Total ignores quantity", detail: "3 units at 10 come to 10.") && l[0].place == "cart.py:3" && l[1].place == "b.py", "both tools' answers are read")
+    check(Reviewer.parse(.claude, line(["is_error": true, "result": "x"]), root: "/r") == nil && Reviewer.parse(.codex, Data(), root: "/r") == nil && Reviewer.parse(.codex, line(["problems": []]), root: "/r") == [], "no answer isn't the same as no problems")
+    var r = Review(by: .codex, project: "shop", folder: "/r/shop", files: 4); check(r.isRunning && r.title == "Looking for what changed", "a review starts by looking for changes"); r.state = .reading(1); check(r.title == "Codex is reading 1 changed file", "then it reads them")
+    r.state = .done(l); r.ended = Date(); check(!r.isRunning && r.title == "Codex found 2 problems" && r.message.contains("1. src/cart.py:3: Total ignores quantity\n   3 units") && r.message.contains("2. b.py: Crash"), "the problems can be handed to the session")
+    r.state = .done([]); check(r.title == "Codex found no problems", "or there are none")
+    check(Reviewer.why(.codex, "You've hit your usage limit.") == "Codex has no usage left" && Reviewer.why(.claude, "Not logged in") == "Claude isn't signed in" && Reviewer.why(.codex, "?") == "Codex couldn't finish the review", "it says why it failed")
+    let echo = Tool.Result(status: 1, out: Data(), err: Data("user\nif text.contains(\"usage limit\")\nERROR: model not found\n".utf8), timedOut: false); check(Reviewer.why(.codex, Reviewer.errors(.codex, echo)) == "Codex couldn't finish the review", "code that talks about limits isn't taken for an error")
+    func s(_ st: SessionState, _ change: (inout Session) -> Void = { _ in }) -> Session { var s = Session(id: "1", pid: 0, project: "", title: "", detail: "", state: st, since: Date(), cwd: ""); change(&s); return s }
+    check(s(.finished).canReview && s(.idle).canReview && s(.needsYou).canReview && !s(.working).canReview && !s(.needsYou) { $0.waiting = true }.canReview, "only a session that stopped can be reviewed")
+    let slow = Tool.run("/bin/sleep", ["5"], seconds: 0.3); check(slow?.timedOut == true && Tool.run("/bin/cat", [], input: Data(repeating: 65, count: 3_000_000), seconds: 10)?.out.count == 3_000_000 && Tool.run("/no/such", [], seconds: 1) == nil, "programs are stopped in time, and a lot of text gets through")
+}
+// The Google Cloud bill
+do {
+    let now = ISO8601DateFormatter().date(from: "2026-12-30T12:00:00Z")!, printed = Data("WARNING: Python 3.9 is old [really]\n[{\"credits\":\"-100.5\",\"currency\":\"INR\",\"month\":\"202612\",\"project\":\"WealthOS\",\"promo\":\"-90.5\",\"promoUSD\":\"-1.03\",\"upto\":\"1798600000\",\"used\":\"100.5\"},{\"credits\":\"0.0\",\"currency\":\"INR\",\"month\":\"202612\",\"project\":\"Other\",\"promo\":\"0.0\",\"promoUSD\":\"0.0\",\"upto\":\"1798610000\",\"used\":\"40.25\"},{\"credits\":\"-9000\",\"currency\":\"INR\",\"month\":\"202611\",\"project\":\"Other\",\"promo\":\"-9000\",\"promoUSD\":\"-102.3\",\"upto\":\"1798500000\",\"used\":\"9000\"}]\n".utf8)
+    let b = CloudBill.parse(printed, now: now)!
+    check(b.lines.count == 3 && b.used(now) == 140.75 && b.toPay(now) == 40.25 && b.projects(now).map(\.name) == ["WealthOS", "Other"] && b.upTo.timeIntervalSince1970 == 1798610000, "the bill is read after Google's warnings, for this month")
+    check(abs(b.creditUsed("USD")! - 103.33) < 0.01 && b.creditUsed("INR") == 9090.5 && b.creditUsed("EUR") == nil, "trial credit counts from the start, without the free tier")
+    check(CloudBill.parse(Data("[]".utf8))?.lines == [] && CloudBill.parse(Data("Access Denied".utf8)) == nil, "an empty export isn't an error")
+    check(CloudBill.month(ISO8601DateFormatter().date(from: "2027-01-01T05:00:00Z")!) == "202612", "a month starts at midnight in California")
+    func t(_ n: String, _ p: String = "") -> Subscription { Subscription(name: n, plan: p, status: .trial, trialEnds: parseDay("2027-03-15"), charges: false) }
+    let mine = t("Google Cloud ($300)")
+    check(mine.isGoogleCloud && t("GCP").isGoogleCloud && !t("Google AI").isGoogleCloud && !t("iCloud").isGoogleCloud && mine.credit! == (300, "USD") && t("GCP", "₹25,000 credit").credit! == (25000, "INR") && t("GCP").credit == nil, "the entry is found by its name, and its credit too")
+    func made(_ used: Double, _ promo: Double, _ usd: Double) -> CloudBill { CloudBill(lines: [.init(month: "202612", project: "A", currency: "INR", used: used, credits: -promo, promo: -promo, promoUSD: -usd)], upTo: now, readAt: now) }
+    check(mine.spending(made(7392, 7392, 84), now: now) == "$84 of $300 credit used, nothing to pay" && mine.spending(b, now: now) == "₹40.25 to pay so far this month" && t("GCP").spending(made(7392.4, 7392.4, 84), now: now) == "₹7,392 used this month, nothing to pay", "one line says where it stands")
+    check(BillAlert.due(mine, made(5, 5, 149), told: [], now: now) == nil, "nothing is said below half the credit")
+    let half = BillAlert.due(mine, made(5, 5, 153), told: [], now: now)!; check(half.title == "51% of the Google Cloud credit is used" && half.text == "$153 of $300, and the trial ends 15 Mar" && BillAlert.due(mine, made(5, 5, 200), told: half.keys, now: now) == nil, "half of it is told once")
+    let most = BillAlert.due(mine, made(5, 5, 290), told: half.keys, now: now)!; check(most.keys == ["credit:95", "credit:80", "credit:50"] && BillAlert.due(mine, made(5, 5, 250), told: most.keys, now: now) == nil, "a jump tells only the last step")
+    let pay = BillAlert.due(mine, b, told: most.keys, now: now)!; check(pay.title == "Google Cloud is charging you" && pay.keys == ["pay:202612"] && BillAlert.due(t("GCP"), b, told: pay.keys, now: now) == nil && !made(100, 99.5, 1).charges(now), "the first real charge of a month is told, but not a rounding rest")
+    check(BillReader.isGone("BigQuery error: Not found: Dataset p:billing") && !BillReader.isGone("Access Denied") && BillReader.unused("BigQuery API has not been used in project 1 before or it is disabled") && !BillReader.unused("Reauthentication failed"), "a deleted export is off, and a failed look isn't")
+    check(BillReader.best(["p:a.other", "p:a.gcp_billing_export_resource_v1_X", "p:b.gcp_billing_export_v1_X"]) == "p:b.gcp_billing_export_v1_X" && BillReader.best(["p:a.other"]) == nil && BillReader.read("p:a.b; DROP") == .off, "the export is found by its name")
+}
+
 let gone = SubscriptionList.remove(sub("Monthly").id, in: source)!
 check(SubscriptionList.read(gone)!.count == 12 && !SubscriptionList.read(gone)!.contains { $0.name == "Monthly" } && SubscriptionList.remove("t:x:", in: source) == nil, "removing takes out just that one")
 
