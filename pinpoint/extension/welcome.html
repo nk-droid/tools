@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Pinpoint</title>
+<link rel="icon" href="icons/32.png">
+<link rel="stylesheet" href="ui.css">
+<link rel="stylesheet" href="pages.css">
+<svg hidden>
+  <symbol id="i-check" viewBox="0 0 16 16"><path d="m3.500 8.500 3 3 6-7"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 16 16"><path d="M8 5v3.500M8 11v.01"/><circle cx="8" cy="8" r="6"/></symbol>
+</svg>
+<body class="welcome">
+<main>
+  <header><img src="icons/128.png" alt=""><div><h1>Pinpoint</h1><p>Note what should change on a page, and hand it all to Claude.</p></div></header>
+  <section class="tile start"><p><span id="press">Press this on any page</span><small>or click Pinpoint in the toolbar</small></p><div class="caps"></div></section>
+  <section class="steps">
+    <div class="tile"><span class="number">1</span><b>Click a spot</b><p>Or drag over an area, for spacing and alignment.</p></div>
+    <div class="tile"><span class="number">2</span><b>Type what to change</b><p>Return saves it. Go on, on any page and at any size.</p></div>
+    <div class="tile"><span class="number">3</span><b>Copy for Claude</b><p>Paste it, and Claude gets every note with its picture.</p></div>
+  </section>
+  <section class="tile checks">
+    <div id="helper"><svg><use href="#i-check"/></svg><p><span></span><small></small></p></div>
+    <div id="files"><svg><use href="#i-check"/></svg><p><span></span><small></small></p><button class="soft">Open settings</button></div>
+  </section>
+  <p class="keys"><span><kbd>Shift</kbd><kbd>Return</kbd>new line</span><span><kbd>↑</kbd><kbd>↓</kbd>wider or narrower, before you type</span><span><kbd>Esc</kbd>cancel, then stop</span></p>
+</main>
+<script type="module" src="welcome.js"></script>
+</html>

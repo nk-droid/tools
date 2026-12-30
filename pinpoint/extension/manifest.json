@@ -1,0 +1,55 @@
+{
+  "manifest_version": 3,
+  "name": "Pinpoint",
+  "version": "1.0",
+  "description": "Click spots on a web page, type notes, and hand them all to Claude.",
+  "minimum_chrome_version": "133",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAqvRM+M5N0oC3i7deHd2H1jVU2UABs9ebS+YlMe4ZiaNgOc3rg+1n5937pyWeczS2beja5OQyg1C+q/xhcZ9vy+ozhRlik+UC2+r7w+ShUSYfocx+skuGcNW6DVsb5SRN82D/ZfZ0Yb0CU7Gw9+NJfY2mM42m/poCMxMVaCFgKEcm0T2YAWLKOTzfvIUMpkXQIenYIVz9PF4m9n8jwWGXrUmUqi+410Hw2lxGxSpBDCZ935IUyu8SEvASheBtrVs4o8+Y3xaqjv0y88+H485cjLPSLglGn5cNQHQV43AvPw2EuWjWvib2MIHcq7MEzJotKW1S+k+flrYSBl0p4/rKCQIDAQAB",
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "storage",
+    "nativeMessaging"
+  ],
+  "host_permissions": [
+    "*://*.localhost/*",
+    "*://127.0.0.1/*",
+    "file:///*"
+  ],
+  "background": {
+    "service_worker": "worker.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "Pinpoint: note this page"
+  },
+  "icons": {
+    "16": "icons/16.png",
+    "32": "icons/32.png",
+    "48": "icons/48.png",
+    "128": "icons/128.png"
+  },
+  "commands": {
+    "_execute_action": {
+      "suggested_key": {
+        "default": "Alt+Shift+N",
+        "mac": "MacCtrl+Shift+N"
+      }
+    }
+  },
+  "content_security_policy": {
+    "extension_pages": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:"
+  },
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "frame.html"
+      ],
+      "matches": [
+        "http://*/*",
+        "https://*/*",
+        "file:///*"
+      ]
+    }
+  ]
+}
