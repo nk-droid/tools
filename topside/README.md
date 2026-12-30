@@ -10,10 +10,10 @@
 
 | Page | What you see | What you can do |
 |---|---|---|
-| **Sessions** | Every open session, what it is doing, whether it needs you, and what is left of each limit | Go to its window, answer Claude's prompts, snooze or remove what can wait |
+| **Sessions** | Every open session, what it is doing, whether it needs you, and what is left of each limit | Go to its window, answer Claude's prompts, get a second opinion from the other tool, snooze or remove what can wait |
 | **Summary** | What each project finished today or yesterday, and which ones used the weekly limit | Open a project to see each result |
 | **System** | Network speed, disk space, old files and running servers | Test the speed, free up space, open or stop a server |
-| **Subscriptions** | Trials, paid plans and free plans by category, what charges next, and which projects use each tool | Add one, open its cancel page, note that you cancelled |
+| **Subscriptions** | Trials, paid plans and free plans by category, what charges next, which projects use each tool, and what Google Cloud really cost | Add one, open its cancel page, note that you cancelled |
 
 ## Start it
 
@@ -53,6 +53,8 @@ It needs Apple's command line tools (`xcode-select --install`), and has only bee
 | 1 to 9 | Choose an answer |
 | S, R | Snooze or remove the picked session that needs you |
 | P | Put it back, from the idle ones |
+| V | Have the other tool review what the picked session changed |
+| C, X | Copy the problems it found and open the session, or close the review |
 | N | Add a subscription, on that page |
 | C | Change the category, on that page |
 | T | Test the network speed, on the System page |
@@ -69,16 +71,20 @@ A note drops out of the notch, without a sound, when:
 | **A session is done** | It worked for a minute or more, and you didn't stop it yourself |
 | **Claude asks something** | It wants permission or an answer, if answering from the notch is on |
 | **A snooze is over** | The time you chose for a session is up |
+| **A review is ready** | The other tool finished reading, and the board is closed |
 | **Usage is back** | A session stopped because a limit was used up, and there is usage again |
 | **The disk is getting full** | Less than 20 GB is free, and again below 8 GB |
 | **Something is about to charge** | A trial is ending, or a plan of 3 months or longer renews |
+| **Google Cloud costs money** | Half, 80% or 95% of a trial credit is used, or a month has its first real charge |
 
-Alerts wait until someone is at the Mac. Each kind can be turned off in the gear menu, except for a snooze you set yourself.
+Alerts wait until someone is at the Mac. Each kind can be turned off in the gear menu, except for a snooze or a review you asked for yourself.
 
 ## Your data
 
 - Topside reads the files Claude Code and Codex already keep on this Mac, and never sees a login.
 - It makes no network requests of its own, except for the speed test you start yourself. For current limits it asks the `claude` and `codex` programs, which use their own login.
+- A review you ask for sends that session's changes to the other tool, so to OpenAI or Anthropic. Files that usually hold passwords or keys are left out of what is sent.
+- The Google Cloud bill is read with Google's own `gcloud` and `bq` programs, only after you click Show spending.
 - Your subscriptions are in `~/Library/Application Support/Topside/subscriptions.json`. Card numbers are cut down to their last 4 digits.
 - Nothing is stopped, moved or allowed without a click or a key press.
 
@@ -87,7 +93,9 @@ Alerts wait until someone is at the Mac. Each kind can be turned off in the gear
 [How it works, in detail](docs/details.md):
 [the pages](docs/details.md#the-pages),
 [answering from the notch](docs/details.md#answering-from-the-notch),
+[second opinions](docs/details.md#second-opinion),
 [subscriptions](docs/details.md#subscriptions),
+[the Google Cloud bill](docs/details.md#google-cloud-bill),
 [cleanup](docs/details.md#cleanup),
 [where the data comes from](docs/details.md#where-the-data-comes-from),
 [known gaps](docs/details.md#known-gaps) and

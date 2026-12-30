@@ -6,9 +6,10 @@ What each part does exactly, where it gets its data, and what it can't do. For a
 - [Alerts](#alerts)
 - [Answering from the notch](#answering-from-the-notch)
 - [Snooze and remove](#snooze-and-remove)
+- [Second opinion](#second-opinion)
 - [States](#states) and [time left](#time-left)
 - [Weekly use](#weekly-use)
-- [Subscriptions](#subscriptions)
+- [Subscriptions](#subscriptions) and [the Google Cloud bill](#google-cloud-bill)
 - [Cleanup](#cleanup)
 - [Network speed](#network-speed)
 - [Where the data comes from](#where-the-data-comes-from)
@@ -28,6 +29,7 @@ When the board was opened with the pointer, typing still goes to the app in fron
 - **The list:** Limits at the top, then sessions by state. Click a row to go to its window. Idle sessions stay folded into one line. When there are too many sessions to fit, working rows shrink to one line, then agents are only counted, and after that the list scrolls.
 - **Answering:** When Claude asks for permission, the row shows the exact command or change with Allow and Deny. When it asks a question, the row shows the choices. A note drops out of the notch too. See [Answering from the notch](#answering-from-the-notch).
 - **Snooze and Remove:** Point at a session that needs you to take it off the list, for a while or until it does something new. See [Snooze and remove](#snooze-and-remove).
+- **Review:** Point at a session that stopped to have the other tool look at what it changed. See [Second opinion](#second-opinion).
 - **Background work:** Agents, commands and monitors a session started are listed under it, with what each Claude agent is doing right now. A session that is only waiting for them counts as working, and is done when they are.
 
 **Summary**
@@ -50,12 +52,14 @@ Free trials, paid plans and cancelled ones in one list, with the last safe day t
 
 - **A session is done:** when a session has worked for a minute or more and is done, a note drops out of the notch with the first line of its answer, or its question. Several at once are combined. Stopping a session by hand gives no alert.
 - **A snooze is over:** once, when the time you chose is up. If the session was closed in the meantime, there is no note.
+- **A review is ready:** what the other tool found, unless the board is open and shows it already.
 - **Usage is back:** when a session stopped because a limit was used up and there is usage again, a note says so, once per stop. The row stays under Needs you for a day.
 - **The disk is getting full:** once when less than 20 GB is free and once below 8 GB. The closed notch shows the free space too.
 - **Claude asks something:** see [Answering from the notch](#answering-from-the-notch).
 - **A trial or long plan is about to charge:** see [Subscriptions](#subscriptions).
+- **Google Cloud costs money:** see [Google Cloud bill](#google-cloud-bill). It goes with the alert for trials and plans in the gear menu.
 
-Alerts make no sound, show for 12 seconds (30 for prompts and subscriptions), and wait until someone is at the Mac. The gear menu turns each kind off, except for a snooze. An alert is skipped if the board is open at that moment.
+Alerts make no sound, show for 12 seconds (30 for prompts and subscriptions), and wait until someone is at the Mac. The gear menu turns each kind off, except for a snooze or a review. An alert is skipped if the board is open at that moment.
 
 ## Answering from the notch
 
@@ -79,6 +83,17 @@ Both are on every session under Needs you, and under Waiting on you on the Summa
 - A session that is already closed can be removed on the Summary page too, but it isn't on the Sessions page, so it can't be put back.
 
 With the keyboard: S and then 1, 2 or 3 to snooze, R to remove, P to put back. Snoozes are remembered when Topside or the Mac restarts.
+
+## Second opinion
+
+**Review** is on every session that stopped. Codex reviews what Claude did, and Claude reviews what Codex did. The result shows under the session: no problems, or a line for each one. Point at a line to read when it goes wrong, and click it to open the file at that line in VS Code. **Copy and open** copies all of them with a short request to check and fix them, and opens the session, so you can paste it there.
+
+- **What it reads:** the changes that aren't committed yet, in the project where the session edited the most. If its work is committed, it reads everything from the last day the session worked, which starts at 5 in the morning. Files the session edited come first, then the newest. Other changes from the same time are included too, because a session can also change files with commands.
+- **What it leaves out:** files that usually hold passwords or keys, such as `.env`, `.pem` and credentials files, and files that a program wrote, such as lock files and pictures. Changes that are too long are only named, and the reviewer looks into the ones that matter. At most 40 files are looked at. It is told not to open files with passwords, and Claude is also blocked from opening the usual ones.
+- **What it can do:** only read. Codex runs in its read-only sandbox without your Codex settings, so none of your connected tools are there. Claude gets only the tools for reading and searching files, and no hooks run.
+- **What it costs:** part of the other tool's 5-hour limit, more for big changes. That is why it only runs when you ask. If the limit is used up, it says when it is back. It stops after 20 minutes.
+- It reports only problems it is sure about, 8 at most, and can still be wrong. The copied text asks the session to check each one first.
+- The result goes away when the session is back at work, when you close it, or when Topside restarts.
 
 ## States
 
@@ -162,6 +177,22 @@ The list is kept in `~/Library/Application Support/Topside/subscriptions.json`. 
 - Monthly totals spread longer and weekly prices, leave out prices without `every`, and don't convert currencies.
 - If the file has a mistake in it, the page says so and nothing is written to it.
 
+## Google Cloud bill
+
+An entry named Google Cloud or GCP can show what was really spent. Open it and click **Show spending**. The row then says how much of a trial credit is used, or what there is to pay this month, and the details show which projects used it.
+
+Google has no way to look this up except an export of the bill to BigQuery, which has to be turned on by hand, once:
+
+1. On Google's [billing export page](https://console.cloud.google.com/billing/export), under Standard usage cost, choose Edit settings.
+2. Pick a project, create a dataset in the US or EU multi-region, and save. In those two, Google also adds this month and the one before.
+3. Click Check again after a few hours. Older days can take up to five days to arrive.
+
+- **The credit** is the first amount in the entry's name, plan or note, such as Google Cloud ($300). Without one, the row shows what was used this month.
+- **Alerts** come at 50, 80 and 95% of the credit, and at the first real charge of a month.
+- **It is never live.** Google adds to the export a few times a day and promises no schedule, so a sudden cost shows up hours later. For a hard stop, set a quota or a budget at Google.
+- Topside looks every 6 hours, and every hour while the page is open. It needs `gcloud` and `bq`, signed in. The questions it asks are tiny, and BigQuery's free monthly amount is far more than that.
+- A month starts at midnight in California, like Google's invoices.
+
 ## Cleanup
 
 The System page looks every 12 hours at most, in the folders under your home folder that hold projects with an open session.
@@ -193,12 +224,13 @@ Both are in megabits a second (Mbps), like internet plans. Divide by 8 for megab
 | Weekly use | `~/.claude/projects` | `~/.codex/sessions` |
 | Subscriptions | The list described above | The same list |
 | Limits | Saved copy in `~/.claude.json` | Session files and Codex itself |
+| What a session changed | `~/.claude/projects` and git | `~/.codex/sessions` and git |
 
 Limits go out of date, so the app asks each tool for current ones: once at the start, every 2 minutes while the board is open, and every 10 minutes while that tool is working or has a session waiting for usage. In that case it also asks right after a reset. This runs a short `claude` or `codex` process that calls no model and starts no session. If it fails, the board shows how old the numbers are.
 
 "May run out in" assumes the rest of the window goes like the part so far. It shows only when that would be before the reset.
 
-The app makes no network requests, except for the speed test you start yourself, and never sees a login. The tools use their own.
+The app makes no network requests, except for the speed test you start yourself, and never sees a login. The tools use their own. A review goes through `claude` or `codex`, and the Google Cloud bill through `gcloud` and `bq`.
 
 ## Known gaps
 
@@ -207,13 +239,14 @@ The app makes no network requests, except for the speed test you start yourself,
 - The Summary takes Claude's runs from the records its stop hook writes, so it needs at least one stop hook, such as the session manager's. A session that waits on you without ending in a question mark isn't listed under Waiting on you.
 - Folder sizes are measured when the System page opens and are older than 12 hours. That takes a few minutes at low priority. Caches are npm, uv, pip, pnpm, Gradle, Homebrew, Playwright, CocoaPods and Xcode builds.
 - Commands older than 3 hours are treated as servers and left out, and so are monitors that never give up.
+- A review needs git. It can include changes that another session made in the same project on the same day.
 - All of this relies on the tools' own files, which may change in an update.
 
 ## Checking it
 
 ### What the board would show
 
-`Topside --dump` prints what the board would show. Add `--ask` for current limits, `--week` for weekly use, or `--cleanup` for what cleanup would offer. None of them change anything.
+`Topside --dump` prints what the board would show. Add `--ask` for current limits, `--week` for weekly use, `--cleanup` for what cleanup would offer, `--changes` for what a review of each session would read, or `--bill` to look for the Google Cloud export. None of them change anything. `--review` with the start of a session's id asks for a real review, which uses some of the other tool's limit.
 
 ### Pictures
 
@@ -221,10 +254,10 @@ The app makes no network requests, except for the speed test you start yourself,
 
 | Page | Options |
 |---|---|
-| Sessions | `--prompts`, `--several`, `--long`, `--offer`, `--codex`, `--idle`, `--away` with `--times` or `--back`, `--small` for the closed notch |
+| Sessions | `--prompts`, `--several`, `--long`, `--offer`, `--codex`, `--idle`, `--away` with `--times` or `--back`, `--review` with `--picked`, `--small` for the closed notch |
 | `--today`, `--week` | `--more` opens a project |
 | `--mac`, the System page | `--testing`, `--untested`, `--cleanup`, `--many` for a long list, `--moved`, `--more` |
-| `--subscriptions` | `--trials`, `--paid`, `--free`, `--tech`, `--entertainment`, `--more`, `--login`, `--empty` |
+| `--subscriptions` | `--trials`, `--paid`, `--free`, `--tech`, `--entertainment`, `--more`, `--login`, `--empty`, `--cloud` with `--most`, `--over`, `--ask` or `--off` |
 | `--subscriptions --form` | `--paid`, `--upi`, `--free`, `--projects`, `--edit`, `--wrong` |
 
 `--notice` draws a note instead. `--room 1400` helps if the picture is cut off, and `--plain` leaves out the gray around it.
