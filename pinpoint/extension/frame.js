@@ -483,7 +483,7 @@ function sendPins() {
 }
 /** Keeps the interface the same size, whatever the browser's zoom or a pinch does to the page. */
 function setScale() {
-  scale = (sight ? sight.w / innerWidth : 1) / zoom
+  scale = (sight ? sight.w / page.w : 1) / zoom
   root.style.setProperty('--s', scale)
   port.postMessage({ t: 'zoom', scale })
   render()
@@ -514,10 +514,11 @@ const hears = {
   edit({ id, rect }) { picks(); const n = notes.find(x => x.id === id); if (n) openBox({ id, spot: n.spot, rect: rect ?? null }, n.text); if (n && !rect) putBox(null) },
   rect({ rect }) { if (box && box.resized) putBox(rect) },
   page(m) {
-    const s = m.sight.w < innerWidth - 1 ? m.sight : null
-    if (JSON.stringify(s) !== JSON.stringify(sight)) { sight = s; setScale() }
-    const moved = page && m.page.url !== page.url; 
+    const moved = page && m.page.url !== page.url
     page = m.page
+    // Both widths are the page's. This frame's own can be the old one for a moment after the window changes size.
+    const s = m.sight.w < page.w - 1 ? m.sight : null
+    if (JSON.stringify(s) !== JSON.stringify(sight)) { sight = s; setScale() }
     foundIds = null
     if (moved) letGo()
     sendPins()
