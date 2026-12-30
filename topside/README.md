@@ -13,7 +13,7 @@
 | **Sessions** | Every open session, what it is doing, whether it needs you, and what is left of each limit | Go to its window, answer Claude's prompts, snooze or remove what can wait |
 | **Summary** | What each project finished today or yesterday, and which ones used the weekly limit | Open a project to see each result |
 | **System** | Network speed, disk space, old files and running servers | Test the speed, free up space, open or stop a server |
-| **Subscriptions** | Trials, paid plans and free plans, and what charges next | Add one, open its cancel page, note that you cancelled |
+| **Subscriptions** | Trials, paid plans and free plans by category, what charges next, and which projects use each tool | Add one, open its cancel page, note that you cancelled |
 
 ## Start it
 
@@ -54,6 +54,7 @@ It needs Apple's command line tools (`xcode-select --install`), and has only bee
 | S, R | Snooze or remove the picked session that needs you |
 | P | Put it back, from the idle ones |
 | N | Add a subscription, on that page |
+| C | Change the category, on that page |
 | T | Test the network speed, on the System page |
 | Escape | Close |
 

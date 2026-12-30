@@ -119,9 +119,17 @@ Click Add and type it right on the board. An empty list shows the form by itself
 
 To change or remove an entry, open its row and click Edit.
 
+### Categories and projects
+
+An entry can be Tech, Entertainment, Productivity, Learning, Health or Other. Well-known apps get theirs from the name, so Netflix is Entertainment and GitHub is Tech. Click another one in the form to change it. An app Topside doesn't know has none until you choose.
+
+Tech entries also have **Projects**, for what uses the app or tool. Type the names with commas between them, or click a suggestion: projects already in the list come first, then ones with an open session. A name you started typing can be finished with a click. The projects show on the right of the row. Changing the category to something else removes them when you save.
+
 ### Filters
 
-All, Trials, Paid and Free, next to Add. Only the kinds you have are there, and the numbers at the top are for what is shown. Cancelled ones are under All.
+All, Trials, Paid and Free, next to Add. Only the kinds you have are there. Cancelled ones are under All.
+
+The row below narrows that down to one category, so Paid and Entertainment shows only the entertainment you pay for. It has the categories inside the filter that is on, and isn't there when they are all the same. Entries without a category are under Everything. The numbers at the top are for what is shown.
 
 ### The file
 
@@ -138,6 +146,8 @@ The list is kept in `~/Library/Application Support/Topside/subscriptions.json`. 
 | `after` | Instead of a price, for example `pay as you go` |
 | `charges` | `false` if a trial just stops, or if an active one is free |
 | `card` or `upi` | What pays for it: `Visa ending 1234` or a UPI ID |
+| `category` | `tech`, `entertainment`, `productivity`, `learning`, `health` or `other`. Worked out from the name if left out |
+| `projects` | What uses it, for tech: `["website", "mobile"]` |
 | `account`, `cancel`, `note` | Shown when the row is opened. `cancel` is the web address of the cancel or billing page. Never put a full card number here |
 
 ### When it warns you
@@ -214,8 +224,8 @@ The app makes no network requests, except for the speed test you start yourself,
 | Sessions | `--prompts`, `--several`, `--long`, `--offer`, `--codex`, `--idle`, `--away` with `--times` or `--back`, `--small` for the closed notch |
 | `--today`, `--week` | `--more` opens a project |
 | `--mac`, the System page | `--testing`, `--untested`, `--cleanup`, `--many` for a long list, `--moved`, `--more` |
-| `--subscriptions` | `--trials`, `--paid`, `--free`, `--more`, `--login`, `--empty` |
-| `--subscriptions --form` | `--paid`, `--upi`, `--free`, `--edit`, `--wrong` |
+| `--subscriptions` | `--trials`, `--paid`, `--free`, `--tech`, `--entertainment`, `--more`, `--login`, `--empty` |
+| `--subscriptions --form` | `--paid`, `--upi`, `--free`, `--projects`, `--edit`, `--wrong` |
 
 `--notice` draws a note instead. `--room 1400` helps if the picture is cut off, and `--plain` leaves out the gray around it.
 
