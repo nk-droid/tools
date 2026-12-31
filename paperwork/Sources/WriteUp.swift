@@ -110,6 +110,11 @@ enum Insert {
         while x < a.count, x < b.count, a[x] == b[x] { x += 1 }
         var y = 0
         while y < a.count - x, y < b.count - x, a[a.count - 1 - y] == b[b.count - 1 - y] { y += 1 }
+        // An entry that goes looks like the start of the next one. Move up to where it really begins.
+        if b.count - y == x, a.count - y > x {
+            let n = a.count - y - x; while x > 0, a[x - 1] == a[x + n - 1] { x -= 1; y += 1 }
+            while y > 0, a[x].trimmingCharacters(in: .whitespaces).hasPrefix("}"), a[x] == a[x + n] { x += 1; y -= 1 }
+        }
         let p = Array(a[x..<(a.count - y)]), q = Array(b[x..<(b.count - y)]), d = q.difference(from: p)
         var gone: [Int: String] = [:], came: [Int: String] = [:]
         for c in d { switch c { case .remove(let i, let e, _): gone[i] = e; case .insert(let i, let e, _): came[i] = e } }
