@@ -27,6 +27,8 @@ What each part does exactly. For a quick look, see the [README](../README.md).
 - It keeps engineering jobs in AI at any company, and in software at AI companies, that are in India or remote and open to it. Posts older than 45 days are left out, or 21 days for Bengaluru.
 - The same job on two sites shows once. A job you have seen isn't new again.
 - The newest week comes first, and in it remote jobs before those in a city. Bengaluru comes last.
+- **Sorting** works inside each group, and every list remembers its own. What a post doesn't say goes to the end: many give no pay, and some no years. Pay in other currencies is compared in rupees, by the most a job pays. **Applied** can be sorted by the next follow-up, and **Interviews** starts with the next one.
+- What is prepared in the evening is always taken from **Best first**. **Let Claude read** takes the first ones as you sorted them.
 - **Doesn't fit** holds those below your least pay, above your most years, or that Claude read and didn't find right. The rules only use what a post says, so one without a pay stays.
 - A job you prepared is looked up each time. When it is gone, it says **Closed**.
 - **Add a company** in Settings looks for its board, and adds it when it has a job you could do from India.

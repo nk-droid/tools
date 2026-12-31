@@ -35,7 +35,7 @@ The first time, open **Settings** from the Jobs page. Say what you want under **
 | **Applied** | After 7 days without news you are reminded, with a short message to copy |
 | **Interviews**, **Past** | Set a date and you're reminded the day before |
 
-A star keeps a job on top. The plus button adds a job from a link or from its text.
+Above each list you choose how it is sorted: best first, newest, highest pay, fewest years asked, remote first, fewest to answer, or by company. Good fits stay above the rest, and a star keeps a job on top. The plus button adds a job from a link or from its text.
 
 When a post wants the cover letter as a file, press **Save as PDF** under **Letter**. This also works after you applied.
 
