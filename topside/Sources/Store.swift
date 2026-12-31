@@ -93,6 +93,8 @@ final class SessionStore: ObservableObject {
     private let usage = UsageReader()
     private var useAt = Date.distantPast, readingUse = false, cleanAt: Date?
     @Published var looking = false
+    @Published var papers: [Paper] = []               // what Paperwork is waiting for
+    private var papersRead: (at: Date?, day: String)?
     @Published var subscriptions: [Subscription]?     // nil until there is a list
     @Published var listBroken = false
     @Published var bill = UserDefaults.standard.data(forKey: "bill").flatMap { try? JSONDecoder().decode(CloudBill.self, from: $0) }
@@ -258,6 +260,14 @@ final class SessionStore: ObservableObject {
     }
 
     /// Reads the list again when the file changed.
+    /// Again when the file changes, and on a new day.
+    private func readPapers() {
+        let now = (at: (try? FileManager.default.attributesOfItem(atPath: Paper.path))?[.modificationDate] as? Date, day: Paper.day())
+        if let r = papersRead, r == now { return }
+        papersRead = now
+        let l = Paper.due(FileManager.default.contents(atPath: Paper.path), on: now.day)
+        if l != papers { papers = l }
+    }
     func readSubscriptions() {
         let at = (try? FileManager.default.attributesOfItem(atPath: SubscriptionList.path))?[.modificationDate] as? Date
         guard at != listRead else { return }
@@ -325,7 +335,7 @@ final class SessionStore: ObservableObject {
     func toldBill(_ keys: Set<String>) { UserDefaults.standard.set(Array(keys.union(UserDefaults.standard.stringArray(forKey: Self.toldBillKey) ?? [])).sorted().suffix(40), forKey: Self.toldBillKey) }
 
     private func refreshPanels(now: Date = Date()) {
-        readSubscriptions()
+        readSubscriptions(); readPapers()
         // Google adds to the bill a few times a day.
         if cloud != nil, now.timeIntervalSince(billAt) > 600, now.timeIntervalSince(bill?.readAt ?? .distantPast) > (onScreen && tab == .subscriptions ? 3600 : 6 * 3600) { readBill() }
         meter.add(SpeedMeter.counts(), at: now)     // always, so the page has a number when it opens

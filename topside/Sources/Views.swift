@@ -92,6 +92,8 @@ struct Board {
     let limits: [Provider: Limits]
     let showIdle: Bool, offer: Bool         // offer: suggest answering prompts from here
     let reviews: [String: Review]
+    let paper: String?                      // one line about Paperwork
+    static let paperID = "paper"
     private let most: CGFloat               // room for the list
 
     init(_ store: SessionStore, _ model: BoardModel) {
@@ -102,7 +104,8 @@ struct Board {
         room = Metrics.maxList + Metrics.limitsHeight(store.limits)
         waiting = tab == .today && model.span != .week ? TodayPlan(store, model).waiting : []
         offer = tab == .sessions && model.offersAnswers && sessions.contains { $0.provider == .claude }
-        most = Metrics.maxList - (offer ? Metrics.offer : 0)
+        paper = tab == .sessions ? Paper.line(store.papers) : nil
+        most = Metrics.maxList - (offer ? Metrics.offer : 0) - (paper == nil ? 0 : Metrics.offer)
         limits = store.limits.filter { f == nil || $0.key == f }
         showIdle = model.showIdle; reviews = store.reviews
         density = Density.allCases.first { height($0) <= most } ?? .counts
@@ -119,7 +122,7 @@ struct Board {
         func toggle(_ id: String) -> Pick { Pick(id: "p:" + id) { model.toggle(id) } }
         switch tab {
         case .sessions:
-            return open(SessionState.allCases.filter { $0 != .idle }.flatMap(group)) + (idle.isEmpty ? [] : [Pick(id: "idle") { model.showIdle.toggle() }]) + (showIdle ? open(idle) : [])
+            return (paper == nil ? [] : [Pick(id: Self.paperID) { model.openPaper() }]) + open(SessionState.allCases.filter { $0 != .idle }.flatMap(group)) + (idle.isEmpty ? [] : [Pick(id: "idle") { model.showIdle.toggle() }]) + (showIdle ? open(idle) : [])
         case .today:
             return model.span == .week ? WeekPlan(store, model).groups.flatMap { $0.projects.map { toggle($0.id) } } : open(waiting) + TodayPlan(store, model).projects.map { toggle($0.name) }
         case .subscriptions:
@@ -161,7 +164,7 @@ struct Board {
 
     func size(notch: CGFloat) -> CGSize {
         CGSize(width: Metrics.width + Metrics.earOpen * 2,
-               height: notch + 6 + (panel.map { min($0, room) } ?? Metrics.limitsHeight(limits) + (offer ? Metrics.offer : 0) + min(listHeight, most)) + Metrics.side)
+               height: notch + 6 + (panel.map { min($0, room) } ?? Metrics.limitsHeight(limits) + (offer ? Metrics.offer : 0) + (paper == nil ? 0 : Metrics.offer) + min(listHeight, most)) + Metrics.side)
     }
     static func noticeSize(_ n: Notice, notch: CGSize) -> CGSize {
         if let a = n.ask { return CGSize(width: Metrics.width + Metrics.earOpen * 2, height: notch.height + AskPlan.height(a) + 10) }
@@ -832,6 +835,7 @@ final class BoardModel: ObservableObject {
     var useReview: (Session) -> Void = { _ in }               // copies it and opens the session
     var openFile: (Review, Finding) -> Void = { _, _ in }
     var readBill: () -> Void = {}
+    var openPaper: () -> Void = {}
 }
 
 extension SessionStore {
@@ -905,6 +909,20 @@ struct BoardView: View {
         .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 1 - 40 / height), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
     }
 
+    /// What Paperwork is waiting for.
+    private func paper(_ text: String) -> some View {
+        Hover(picked: model.selected == Board.paperID, action: model.openPaper) {
+            HStack(spacing: Metrics.iconGap) {
+                Image(systemName: "doc.text.fill").font(.system(size: 12)).foregroundStyle(SessionState.needsYou.color).frame(width: 16)
+                Text(text).font(.system(size: 13, weight: .medium)).foregroundStyle(Ink.strong).lineLimit(1)
+                Spacer(minLength: 8)
+                Text("Open Paperwork").font(.system(size: 12, weight: .semibold)).foregroundStyle(link)
+            }
+            .padding(.horizontal, 12).frame(height: 40)
+        }
+        .background(Ink.card).clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous)).accessibilityLabel("\(text). Opens Paperwork")
+    }
+
     /// Shown until it is turned on or put away.
     private var offer: some View {
         HStack(spacing: Metrics.iconGap) {
@@ -929,6 +947,7 @@ struct BoardView: View {
                     .frame(height: Metrics.limitsHeight(board.limits))
             }
             if board.offer { offer.padding(.top, 8).frame(height: Metrics.offer) }
+            if let p = board.paper { paper(p).padding(.top, 8).frame(height: Metrics.offer) }
             let list = SessionList(board: board, tagged: both && model.filter == nil, selected: model.selected, model: model)
             if board.scrolls { scrolling(board.listRoom) { list } } else { list }
         }

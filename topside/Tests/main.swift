@@ -24,6 +24,13 @@ check(t.openQuestion?.text == "Which one?", "an open question is noticed")
 t.feed(line(["type": "user", "message": ["content": [["type": "tool_result", "tool_use_id": "q"]]]]))
 check(t.openQuestion == nil, "an answered question is cleared")
 
+let papers = Data(#"[{"from":"2027-01-18","page":"invoices","text":"Invoice 16 is due"},{"from":"2027-01-10","page":"profile","text":"Site changes aren't published"}]"#.utf8)
+check(Paper.due(papers, on: "2027-01-09").isEmpty && Paper.line([]) == nil, "nothing from Paperwork before its day")
+check(Paper.line(Paper.due(papers, on: "2027-01-10")) == "Site changes aren't published" && Paper.link(Paper.due(papers, on: "2027-01-10"))?.absoluteString == "paperwork://profile", "one thing Paperwork waits for")
+check(Paper.line(Paper.due(papers, on: "2027-01-18")) == "Invoice 16 is due, and 1 more", "two things are still one line")
+check(Paper.due(nil).isEmpty && Paper.due(Data("{".utf8)).isEmpty && Paper.link([Paper(text: "x", page: "../x", from: "")])?.absoluteString == "paperwork://invoices", "a missing or odd file doesn't matter")
+check(Paper.day(Date(timeIntervalSince1970: 1_800_000_000)).hasPrefix("2027-01-1"), "the day of a date")
+
 check(estimate(elapsed: 10, past: [1, 2, 3]) == nil, "no estimate from too little history")
 check(estimate(elapsed: 60, past: [10, 20, 100, 160, 400, 500]) == .left(40, 440), "estimate uses only longer runs")
 check(rangeText(130, 1500) == "2 to 25m left" && rangeText(540, 7300) == "9m to 2h left" && rangeText(20, 300) == "up to 5m left"

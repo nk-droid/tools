@@ -219,6 +219,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             var u = URLComponents(); u.scheme = "vscode"; u.host = "file"; u.path = path + (f.line.map { ":\($0)" } ?? "")
             if let url = u.url, NSWorkspace.shared.urlForApplication(toOpen: url) != nil { NSWorkspace.shared.open(url) } else { NSWorkspace.shared.open(URL(fileURLWithPath: path)) }
         }
+        model.openPaper = { [weak self] in
+            guard let self, let u = Paper.link(self.store.papers) else { return }
+            self.collapse(); if sample == nil { if !NSWorkspace.shared.open(u) { NSSound.beep() } } else { self.openedPaper = u }
+        }
         model.readBill = { [weak self] in if sample == nil { self?.store.readBill(look: true) } }
         for change in [store.objectWillChange, model.objectWillChange] {
             sinks.append(change.sink { [weak self] _ in DispatchQueue.main.async { self?.place() } })
@@ -333,9 +337,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func takeKeyboard(first: Bool = true) {
         Shortcut.openKeys(nil)
         keys.take(near: panel.frame)
-        if first { model.selected = Board(store, model).picks(store, model).first?.id }
+        if first { pickFirst() }
     }
     private var openedAt = Date.distantPast
+    private var openedPaper: URL?           // in the self-test
+    /// The first session, not the line about Paperwork above it.
+    private func pickFirst() { let l = Board(store, model).picks(store, model); model.selected = (l.first { $0.id != Board.paperID } ?? l.first)?.id }
 
     /// True on the second click within a few seconds.
     private func confirmed(_ id: String) -> Bool {
@@ -419,13 +426,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// On a prompt, A allows, D denies and the numbers choose an answer.
     func key(_ code: Int) -> Bool {
         let picks = self.picks, at = picks.firstIndex { $0.id == model.selected }
-        func first() { model.selected = self.picks.first?.id }
+        func first() { pickFirst() }
         let snoozing = model.snoozing == model.selected ? model.snoozing : nil
         if code != kVK_Escape, digit(code) == nil { model.snoozing = nil }
         switch code {
         case kVK_Escape: if model.snoozing != nil { model.snoozing = nil } else { collapse() }
-        case kVK_DownArrow: model.selected = picks.isEmpty ? nil : picks[min((at ?? -1) + 1, picks.count - 1)].id
-        case kVK_UpArrow: model.selected = picks.isEmpty ? nil : picks[max((at ?? 1) - 1, 0)].id
+        case kVK_DownArrow: if let at { model.selected = picks[min(at + 1, picks.count - 1)].id } else { first() }
+        case kVK_UpArrow: if let at { model.selected = picks[max(at - 1, 0)].id } else { first() }
         case kVK_Return, kVK_ANSI_KeypadEnter:
             guard let at else { return false }
             picks[at].go()
@@ -715,6 +722,8 @@ extension AppDelegate {
               var r = self.store.reviews["0"]!; r.state = madeUpFindings; r.ended = Date(); r.folder = "/p"; self.store.setReview("0", r); press(kVK_ANSI_X); say(self.store.reviews["0"] == nil, "X closes it"); self.store.setReview("0", r) },
             { click(row: "0", fromRight: 205); say(self.store.reviews["0"]?.isRunning == true && self.model.expanded, "a click on Review asks again"); var r = self.store.reviews["0"]!; r.state = madeUpFindings; r.ended = Date(); self.store.setReview("0", r) },
             { opened = nil; press(kVK_ANSI_C); say(opened == "0" && self.copied?.contains("1. src/cart/total.ts:42") == true, "C copies the problems and opens the session") }, {},
+            { self.store.papers = [Paper(text: "Invoice 09 is due", page: "invoices", from: "2026-12-18")]; shortcut() },
+            { say(self.model.selected == "0", "with a line from Paperwork, the first session is still picked"); press(kVK_UpArrow); say(self.model.selected == Board.paperID, "the line is above it"); press(kVK_Return); say(self.openedPaper?.absoluteString == "paperwork://invoices" && !self.model.expanded, "Return opens Paperwork"); self.store.papers = [] },
             { self.expand() }, { hot(100 + UInt32(kVK_Escape)) },
             { say(!self.model.expanded && !Shortcut.hasOpenKeys, "Escape closes that one too")
               say(NSWorkspace.shared.frontmostApplication?.processIdentifier == front && !NSApp.isActive, "the app in front never changed"); exit(0) }]
@@ -819,6 +828,7 @@ if let i = args.firstIndex(of: "--render"), i + 1 < args.count {
         if args.contains("--cleanup") { model.showCleanup = true; model.askStop = "l:builds:website:/website/node_modules" }
         if args.contains("--today") { model.tab = .today }
         if args.contains("--week") { model.tab = .today; model.span = .week; if args.contains("--more") { model.openedProjects = ["w:Claude:storefront"] } }
+        if args.contains("--paper") { store.papers = [Paper(text: "Invoice 09 is due", page: "invoices", from: "")] + (args.contains("--several") ? [Paper(text: "x", page: "", from: "")] : []); model.selected = args.contains("--picked") ? Board.paperID : nil }
         if args.contains("--offer") { model.answersOn = false; model.offerHidden = false }
         if args.contains("--prompts") {
             var l = store.sessions
