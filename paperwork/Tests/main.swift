@@ -183,7 +183,7 @@ final class Quiet: NSWindow { override var canBecomeKey: Bool { true } }
         let g = Insert.github(Sample.github, w)!; equal(Places.projects(g, .github).map(\.title), ["Tidepool", "Slot Booking"], "Added to the GitHub profile"); check(g.contains("- **[Slot Booking](https://github.com/example/slot-booking):** Interview"), "As a link"); check(Insert.github("# Hi\n- a", w) == nil, "A profile without projects")
         let c = Insert.changes("a\nb\nc", "a\nx\nc"); equal(c.map { ($0.added ? "+" : "-") + $0.text }, ["-b", "+x"], "What changes"); equal(Insert.changes("a", "a"), [], "Nothing changes")
 
-        equal(Writer.parse(Data(#"{"structured_output":{"name":"X","about":"Y","points":[" a ",""],"icon":"rocket","stack":["Go"]}}"#.utf8), icons: ["package", "mail"]).map { "\($0.name) \($0.points) \($0.icon)" }, #"X ["a"] package"#, "An answer from Claude"); check(Writer.parse(Data("no".utf8), icons: []) == nil && Writer.parse(Data(#"{"structured_output":{"name":""}}"#.utf8), icons: []) == nil, "Not an answer")
+        equal(Claude.answer(Data(#"{"structured_output":{"name":"X","about":"Y","points":[" a ",""],"icon":"rocket","stack":["Go"]}}"#.utf8)).flatMap({ Writer.parse($0, icons: ["package", "mail"]) }).map { "\($0.name) \($0.points) \($0.icon)" }, #"X ["a"] package"#, "An answer from Claude"); check(Claude.answer(Data("no".utf8)) == nil && Writer.parse(["name": ""], icons: []) == nil, "Not an answer")
         var u = WriteUp(); u.about = "Handles 1,200 jobs with 99.9% success"; u.points = ["Uses 3 workers"]; equal(Writer.unproven(u, in: "It ran 1200 jobs on 3 workers"), ["99.9"], "A number that isn't in the project is pointed out")
         u.post = String(repeating: "x", count: 2001); equal(u.problem(.linkedin), "1 characters too long for LinkedIn", "Too long for LinkedIn")
         repo(tmp + "/r"); for (a, b) in [("git@github.com:me/x.git", "https://github.com/me/x"), ("https://github.com/me/x", "https://github.com/me/x"), ("git@github-personal:me/x.git", "https://github.com/me/x"), ("https://token@github.com/me/x.git", "https://github.com/me/x")] { _ = Git.run(tmp + "/r", ["remote", "remove", "origin"]); _ = Git.run(tmp + "/r", ["remote", "add", "origin", a]); equal(Git.link(tmp + "/r"), b, "The page of \(a)") }
@@ -271,7 +271,7 @@ final class Quiet: NSWindow { override var canBecomeKey: Bool { true } }
         click(245, 346); check(m.open!.rows.count == 4, "Added a row"); click(330, 343); type("Question papers"); click(566, 343); type("3h 15m"); check(m.open!.rows[3].name == "Question papers" && m.open!.rows[3].hours == 3.25, "Filled it in")
         let n = m.finds.count; for y in stride(from: 430.0, through: 480, by: 4) where m.finds.count == n { click(743, y) }; check(m.finds.count == n - 1 && m.open!.rows.count == 5, "Added what was found")
         click(735, 769); spin(0.5); let f = tmp + "/made/Northwind Invoice 09.pdf"; check(OldInvoice.read(f)?.total == m.open!.total && m.open!.saved != nil, "Saved the PDF")
-        click(90, 137); check(m.tab == .profile, "Went to Profile"); click(90, 774); check(m.tab == .settings, "Went to Settings"); click(700, 137); type("Asha R. Rao"); check(m.details.name == "Asha R. Rao", "Changed the name on invoices")
+        click(90, 172); check(m.tab == .profile, "Went to Profile"); click(90, 774); check(m.tab == .settings && m.settings == .profile, "Went to Settings, to those of the profile"); click(426, 94); check(m.settings == .invoices, "And to those of invoices"); click(700, 181); type("Asha R. Rao"); check(m.details.name == "Asha R. Rao", "Changed the name on invoices")
         m.tab = .profile; Sample.profile(m.profile, "draft"); spin(); click(1060, 171); type("Booking for Courses"); check(m.profile.drafts.first?.kicker == "Booking for Courses", "Changed a draft"); click(1116, 103); check(m.profile.drafts.first?.places.contains("resume:Software.tex") == true || m.profile.shownPlace == "resume:Software.tex", "Picked another resume")
     }
 }
@@ -280,6 +280,7 @@ MainActor.assumeIsolated {
     switch part {
     case "invoice": Parts.invoice(); case "page": Parts.page(); case "log": Parts.log(); case "finds": Parts.finds()
     case "model": Parts.model(); case "places": Parts.placesPart(); case "profile": Parts.profile(); case "resume": Parts.resume(); case "window": Parts.window()
+    case "jobs": Parts.jobs(); case "answers": Parts.answers(); case "tailor": Parts.tailor(); case "search": Parts.search(); case "prepare": Parts.prepare(); case "helper": Parts.helper()
     default: check(false, "There is no part \(part)")
     }
 }
