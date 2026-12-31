@@ -7,7 +7,8 @@ What each part does exactly, where it gets its data, and what it can't do. For a
 - [Answering from the notch](#answering-from-the-notch)
 - [Snooze and remove](#snooze-and-remove)
 - [Second opinion](#second-opinion)
-- [States](#states) and [time left](#time-left)
+- [States](#states)
+- [What is left](#what-is-left) and [time left](#time-left)
 - [Weekly use](#weekly-use)
 - [Subscriptions](#subscriptions) and [the Google Cloud bill](#google-cloud-bill)
 - [Cleanup](#cleanup)
@@ -26,9 +27,10 @@ When the board was opened with the pointer, typing still goes to the app in fron
 
 **Sessions**
 
-- **The list:** Limits at the top, then sessions by state. Click a row to go to its window. Idle sessions stay folded into one line. When there are too many sessions to fit, working rows shrink to one line, then agents are only counted, and after that the list scrolls.
+- **The list:** Limits at the top, then sessions by state. Click a row to go to its window. Idle sessions stay folded into one line. When there are too many sessions to fit, what is left goes first, then working rows shrink to one line, then agents are only counted, and after that the list scrolls.
 - **Answering:** When Claude asks for permission, the row shows the exact command or change with Allow and Deny. When it asks a question, the row shows the choices. A note drops out of the notch too. See [Answering from the notch](#answering-from-the-notch).
 - **Snooze and Remove:** Point at a session that needs you to take it off the list, for a while or until it does something new. See [Snooze and remove](#snooze-and-remove).
+- **What is left:** Under a session at work is what it still has to do and what waits for you, and **Pending** shows all of it, also for a session that stopped. See [What is left](#what-is-left).
 - **Review:** Point at a session that stopped to have the other tool look at what it changed. See [Second opinion](#second-opinion).
 - **Background work:** Agents, commands and monitors a session started are listed under it, with what each Claude agent is doing right now. A session that is only waiting for them counts as working, and is done when they are.
 
@@ -105,9 +107,29 @@ With the keyboard: S and then 1, 2 or 3 to snooze, R to remove, P to put back. S
 | Just finished | Stopped within the last hour |
 | Idle | Everything else |
 
+## What is left
+
+A small model reads the end of the session's log and says three things: what is still to do, what only you can do or decide, and how many more minutes it takes. Nothing in the sessions themselves is interrupted.
+
+| Session | When it is read |
+|---|---|
+| Claude, at work for more than 2 and a half minutes | By itself while the board is open, and again every 5 minutes. Three at a time |
+| Claude or Codex, at work or stopped | When you press **Pending**, or E. **Check again** or E reads it once more |
+
+- **What you see:** one line with what is left, and an orange one with what waits for you. Click them for the whole list. X goes back to one line. Under a session that stopped, it stays until you close it or the session goes on.
+- **What is read:** your last 4 messages, the last replies, what was said in this run, what its last 40 steps were for, and what runs in the background. Commands, what they printed, and files are left out.
+- **Who reads it:** the tool the session runs in. For Claude that is Haiku, without any tools, hooks or connected servers. Codex runs in its read-only sandbox without your settings.
+- **What it costs:** a check takes 6 to 10 seconds and a very small part of the 5-hour limit. It isn't done by itself when less than 6% of a limit is left. Codex uses more, about 13,000 tokens, so it only runs when you ask.
+- It can be wrong or miss something, because it only knows what the log says. The session itself knows best.
+- **Check what is left by itself**, in the gear menu, turns off the first row of the table.
+
 ## Time left
 
-The range comes from that session's own past runs that lasted longer than the current one, or from the tool's other open sessions when it has fewer than 12. It covers the middle 70% of them, so expect it to be wrong about 3 times in 10. This was measured on Claude runs only. "Longer than usual" means fewer than 4 past runs lasted this long.
+When the log was read, the range comes from there and counts down. When that time is over, it says "longer than usual" and reads the log again.
+
+Measured at 128 random moments in real Claude runs of 5 minutes to 2 hours, it was right 9 times in 10, with a range of about half an hour. The way below was right as often, but its range was about 50 minutes, and 1 time in 6 it had no answer.
+
+Otherwise it comes from that session's own past runs that lasted longer than the current one, or from the tool's other open sessions when it has fewer than 12. It covers the middle 70% of them. "Longer than usual" means fewer than 4 past runs lasted this long.
 
 ## Weekly use
 
@@ -245,6 +267,7 @@ The app makes no network requests, except for the speed test you start yourself,
 - The Summary takes Claude's runs from the records its stop hook writes, so it needs at least one stop hook, such as the session manager's. A session that waits on you without ending in a question mark isn't listed under Waiting on you.
 - Folder sizes are measured when the System page opens and are older than 12 hours. That takes a few minutes at low priority. Caches are npm, uv, pip, pnpm, Gradle, Homebrew, Playwright, CocoaPods and Xcode builds.
 - Commands older than 3 hours are treated as servers and left out, and so are monitors that never give up.
+- What is left was only measured for Claude sessions. When Codex runs commands through scripts, its log doesn't say what they were for, so there is less to go by.
 - A review needs git. It can include changes that another session made in the same project on the same day.
 - All of this relies on the tools' own files, which may change in an update.
 
@@ -252,7 +275,7 @@ The app makes no network requests, except for the speed test you start yourself,
 
 ### What the board would show
 
-`Topside --dump` prints what the board would show. Add `--ask` for current limits, `--week` for weekly use, `--cleanup` for what cleanup would offer, `--changes` for what a review of each session would read, or `--bill` to look for the Google Cloud export. None of them change anything. `--review` with the start of a session's id asks for a real review, which uses some of the other tool's limit.
+`Topside --dump` prints what the board would show. Add `--ask` for current limits, `--week` for weekly use, `--cleanup` for what cleanup would offer, `--changes` for what a review of each session would read, or `--bill` to look for the Google Cloud export. None of them change anything. `--review` with the start of a session's id asks for a real review, which uses some of the other tool's limit. `--pending` with one asks what is left there, and `--text` only shows what would be sent.
 
 ### Pictures
 
@@ -260,7 +283,7 @@ The app makes no network requests, except for the speed test you start yourself,
 
 | Page | Options |
 |---|---|
-| Sessions | `--prompts`, `--several`, `--long`, `--offer`, `--codex`, `--idle`, `--away` with `--times` or `--back`, `--review` with `--picked`, `--small` for the closed notch |
+| Sessions | `--pending` with `--opened`, `--prompts`, `--several`, `--long`, `--offer`, `--codex`, `--idle`, `--away` with `--times` or `--back`, `--review` with `--picked`, `--small` for the closed notch |
 | `--today`, `--week` | `--more` opens a project |
 | `--mac`, the System page | `--testing`, `--untested`, `--cleanup`, `--many` for a long list, `--moved`, `--more` |
 | `--subscriptions` | `--trials`, `--paid`, `--free`, `--tech`, `--entertainment`, `--more`, `--login`, `--empty`, `--cloud` with `--most`, `--over`, `--ask` or `--off`, `--list file.json` for another list, `--opened` with the start of a name |

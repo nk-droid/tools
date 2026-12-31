@@ -12,7 +12,7 @@
 
 | Page | What you see | What you can do |
 |---|---|---|
-| **Sessions** | Every open session, what it is doing, whether it needs you, and what is left of each limit | Go to its window, answer Claude's prompts, get a second opinion from the other tool, snooze or remove what can wait |
+| **Sessions** | Every open session, its current step, about how long it still takes, what is left to do and what waits for you, and how much of each limit is left | Go to its window, answer Claude's prompts, ask what is pending, get a second opinion from the other tool, snooze or remove what can wait |
 | **Summary** | What each project finished today or yesterday, and which ones used the weekly limit | Open a project to see each result |
 | **System** | Network speed, disk space, old files and running servers | Test the speed, free up space, open or stop a server |
 | **Subscriptions** | Trials, paid plans and free plans by category, what charges next, which projects use each tool, and what Google Cloud really cost | Add one, open its cancel page, note that you cancelled |
@@ -55,8 +55,9 @@ It needs Apple's command line tools (`xcode-select --install`), and has only bee
 | 1 to 9 | Choose an answer |
 | S, R | Snooze or remove the picked session that needs you |
 | P | Put it back, from the idle ones |
+| E | Show what is left in the picked session, and what waits for you. Again to check once more |
 | V | Have the other tool review what the picked session changed |
-| C, X | Copy the problems it found and open the session, or close the review |
+| C, X | Copy the problems it found and open the session, or close what is open under it |
 | N | Add a subscription, on that page |
 | C | Change the category, on that page |
 | T | Test the network speed, on the System page |
@@ -90,6 +91,7 @@ Alerts wait until someone is at the Mac. Each kind can be turned off in the gear
 
 - Topside reads the files Claude Code and Codex already keep on this Mac, and never sees a login.
 - It makes no network requests of its own, except for the speed test you start yourself. For current limits it asks the `claude` and `codex` programs, which use their own login.
+- To say what is left, it sends the end of a session's log to the tool that session runs in, so to a company that has seen it already: your messages, what was said, and what each step was for. Never commands, what they printed, or files. For Claude sessions at work it does this by itself while the board is open. **Check what is left by itself** in the gear menu turns that off.
 - A review you ask for sends that session's changes to the other tool, so to OpenAI or Anthropic. Files that usually hold passwords or keys are left out of what is sent.
 - The Google Cloud bill is read with Google's own `gcloud` and `bq` programs, only after you click Show spending.
 - Your subscriptions are in `~/Library/Application Support/Topside/subscriptions.json`. Card numbers are cut down to their last 4 digits.
