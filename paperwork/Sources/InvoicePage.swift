@@ -13,13 +13,13 @@ struct InvoicePage: View {
                             VStack(spacing: 14) {
                                 Facts(model: model, v: v)
                                 RowsCard(model: model, v: v)
-                                if !v.imported { FindsCard(model: model, v: v) }
+                                if v.takesWork { FindsCard(model: model, v: v) }
                             }.padding(.horizontal, 20).padding(.bottom, 20)
                         }
                         Bottom(model: model, v: v)
                     }.frame(maxWidth: .infinity)
                     Rectangle().fill(Ink.line).frame(width: 1)
-                    Preview(data: model.pdf(v)).frame(width: min(430, max(320, g.size.width - 601)))
+                    Preview(data: model.pdf(v)).frame(width: min(430, max(320, g.size.width - 626)))
                 }
             }
         } else { Welcome(model: model) }
@@ -54,6 +54,7 @@ private struct InvoiceHead: View {
             Menu {
                 ForEach(model.sorted) { i in Button("Invoice \(padded(i.number)), \(i.date.short()), \(i.isDraft ? "draft" : money(i.total))") { model.show(i.id) } }
                 Divider()
+                if v.sent != nil { Button("Invoice \(padded(v.number)) wasn't sent") { model.markUnsent() } }
                 Button("Add old invoices…") { pickInvoices(model) }
                 Button("Remove invoice \(padded(v.number))…") { model.askDelete = v.id }
             } label: { Text("All invoices").font(.system(size: 12, weight: .semibold)) }.menuStyle(.borderlessButton).fixedSize().tint(Ink.strong)
@@ -66,7 +67,8 @@ private struct InvoiceHead: View {
     }
     @ViewBuilder private var state: some View {
         if v.imported { Chip(text: "Made before", icon: "lock.fill") }
-        else if v.isChanged { Chip(text: "Changed since the PDF", icon: "exclamationmark", color: Ink.needs) }
+        else if v.isChanged { Chip(text: v.sent == nil ? "Changed since the PDF" : "Changed since you sent it", icon: "exclamationmark", color: Ink.needs) }
+        else if let d = v.sent { Chip(text: "Sent \(d.short())", icon: "paperplane.fill", color: Ink.good).help("If you change it, save it and send it again.") }
         else if let s = v.saved { Chip(text: "Saved \(Day(s.at).short())", icon: "checkmark", color: Ink.good).help("You can still change it. Then save it again.") }
         else { Chip(text: "Draft", color: Ink.link) }
     }
@@ -138,7 +140,7 @@ private struct RowsCard: View {
                     Menu("Copy rows from") { ForEach(model.sorted.filter { $0.id != v.id && !$0.rows.isEmpty }) { i in Button("Invoice \(padded(i.number)), \(i.date.short())") { model.copyRows(i) } } } primaryAction: { model.copyRows(last) }
                         .menuStyle(.borderlessButton).fixedSize().font(.system(size: 12)).tint(Ink.link)
                 }
-                if !v.imported, !model.roots.isEmpty || model.calendarOn {
+                if v.takesWork, !model.roots.isEmpty || model.calendarOn {
                     let h = model.updates.map(\.hours).reduce(0, +)
                     Pill(text: model.syncing ? "Reading" : h > 0 ? "Sync, \(hoursText(h)) h new" : "Sync", icon: "arrow.triangle.2.circlepath") { model.sync() }.disabled(model.syncing)
                         .help("Reads your sessions, commits and calendar again, and adds new hours to the rows they belong to")
@@ -240,7 +242,7 @@ private struct FindsCard: View {
                     Line(inset: 44)
                     HStack(spacing: 10) {
                         Image(systemName: "calendar").foregroundStyle(Ink.quiet).frame(width: 20)
-                        Text(model.calendarRefused ? "Paperwork isn't allowed to read your calendar" : "Meetings and live sessions from your calendar").font(.system(size: 12.5)).foregroundStyle(Ink.quiet)
+                        Text(model.calendarRefused ? "Paperwork isn't allowed to read your calendar" : "Meetings from your calendar").font(.system(size: 12.5)).foregroundStyle(Ink.quiet)
                         Spacer()
                         LinkText(text: model.calendarRefused ? "Allow it" : "Connect") { model.connectCalendar() }
                     }.padding(.horizontal, 14).frame(height: 40)
@@ -300,13 +302,17 @@ private struct Bottom: View {
                         Text(hoursText(v.hours) + " h").font(.system(size: 13, weight: .semibold)).foregroundStyle(Ink.strong).fixedSize()
                         if let u = model.details.usualHours, !v.imported { Text(v.hours > u ? "\(hoursText(v.hours - u)) h over your usual \(hoursText(u))" : "of your usual \(hoursText(u))").font(.system(size: 12)).foregroundStyle(v.hours > u ? Ink.needs : Ink.quiet).lineLimit(1).fixedSize() }
                     }
-                    if let u = model.details.usualHours, u > 0, !v.imported { Progress(part: v.hours / u, color: v.hours > u ? Ink.needs : Ink.good).frame(width: 190) }
+                    if let u = model.details.usualHours, u > 0, !v.imported { Progress(part: v.hours / u, color: v.hours > u ? Ink.needs : Ink.good).frame(minWidth: 120, maxWidth: 190) }
                 }
-                Spacer()
+                Spacer(minLength: 0)
                 Text(money(v.total)).font(.system(size: 20, weight: .bold)).foregroundStyle(Ink.strong).fixedSize()
                 if v.isChanged { LinkText(text: "Undo changes", color: Ink.quiet) { model.backToSaved() } }
                 if v.imported { EmptyView() }
-                else if v.saved != nil, !v.isChanged { Pill(text: "Show in Finder", icon: "folder", large: true) { model.reveal(v) } }
+                else if v.saved != nil, !v.isChanged {
+                    Pill(text: "Show in Finder", icon: "folder", large: true) { model.reveal(v) }
+                    // It is where "Save PDF" was, so a double click on that one does nothing here.
+                    if v.sent == nil { Pill(text: "I sent it", icon: "paperplane.fill", look: .main, large: true) { if Date().timeIntervalSince(v.saved?.at ?? .distantPast) > 1 { model.markSent() } }.padding(.leading, -6) }
+                }
                 else { Pill(text: v.saved == nil ? "Save PDF" : "Save again", icon: "arrow.down.doc", look: .main, large: true) { model.savePDF() } }
             }.padding(.horizontal, 20).frame(height: 62)
         }.background(Ink.side)

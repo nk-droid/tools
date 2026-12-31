@@ -99,7 +99,7 @@ struct Note: Equatable { var text: String, canUndo = false, isProblem = false; l
     }
     func refresh() {
         var l: (updates: [Update], new: [Find]) = ([], [])
-        if let v = open, !v.imported { l = Finds.split(Finds.all(v, others: invoices, log: log, meetings: meetings, roots: roots, names: names, hidden: hidden), v) }
+        if let v = open, v.takesWork { l = Finds.split(Finds.all(v, others: invoices, log: log, meetings: meetings, roots: roots, names: names, hidden: hidden), v) }
         if l.new != finds { finds = l.new }; if l.updates != updates { updates = l.updates }
     }
 
@@ -116,7 +116,8 @@ struct Note: Equatable { var text: String, canUndo = false, isProblem = false; l
     func create() {
         if let d = draft { return show(d.id) }
         let last = newest
-        let v = Invoice(number: (last?.number ?? 0) + 1, date: .today, start: last?.date ?? Day.today.adding(-1, .month))
+        // One that was sent before its date leaves the days after that for the next.
+        let v = Invoice(number: (last?.number ?? 0) + 1, date: .today, start: last.map { min($0.date, $0.sent ?? $0.date) } ?? Day.today.adding(-1, .month))
         invoices.append(v); show(v.id)
     }
     /// Changes the open invoice.
@@ -150,7 +151,7 @@ struct Note: Equatable { var text: String, canUndo = false, isProblem = false; l
     func addAll() { let l = finds; undoable("Added \(count(l.count, "row"))") { for f in l { edit { _ = Finds.add(f, to: &$0, rate: details.rate) } } } }
     /// Reads everything again and brings the rows that came from it up to date. What is new stays below, to choose from.
     func sync() {
-        guard let id = openID, let v = open, !v.imported, !syncing else { return }
+        guard let id = openID, let v = open, v.takesWork, !syncing else { return }
         syncing = true; readAt = .distantPast
         readWork { [weak self] in
             guard let self else { return }
@@ -201,10 +202,17 @@ struct Note: Equatable { var text: String, canUndo = false, isProblem = false; l
             // With another number it gets another name, and the one before would be left over.
             if let old = v.saved.map({ full($0.file) }), old != path, fm.fileExists(atPath: old), !invoices.contains(where: { $0.id != v.id && $0.saved.map { full($0.file) } == old }) { discard(old) }
         } catch { return tell("Couldn't save the PDF in \(tilde(dir))", problem: true) }
+        if v.saved == nil || v.isChanged { v.sent = nil }       // this PDF is another one than what was sent
         v.saved = .init(at: .whole, file: tilde(path), number: v.number, date: v.date, rows: v.rows)
         edit { $0 = v }
         tell("Saved \((path as NSString).lastPathComponent)")
     }
+    func markSent() {
+        guard let v = open, v.saved != nil, v.sent == nil else { return }
+        if v.isChanged { return tell("Save it again first, so the PDF has your changes", problem: true) }
+        undoable("Invoice \(padded(v.number)) is sent") { edit { $0.sent = .today } }
+    }
+    func markUnsent() { edit { $0.sent = nil }; tell("Invoice \(padded(open?.number ?? 0)) is waiting to be sent") }
     func reveal(_ v: Invoice) {
         guard let f = v.saved?.file, FileManager.default.fileExists(atPath: full(f)) else { return tell("The PDF isn't there any more. Save it again", problem: true) }
         NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: full(f))])
@@ -252,6 +260,8 @@ struct Note: Equatable { var text: String, canUndo = false, isProblem = false; l
     struct Need: Codable, Equatable { var text: String, page: String, from: Day }
     var needs: [Need] {
         var l: [Need] = []
+        // Earlier ones went out before the last one was made.
+        if let v = sorted.first(where: { !$0.isDraft }), let d = v.toSend { l.append(Need(text: "\(Day(v.saved!.at) < v.date ? "Sync and send" : "Send") invoice \(padded(v.number))", page: "invoices", from: d)) }
         if let d = due { l.append(Need(text: "Invoice \(padded(draft?.number ?? (newest?.number ?? 0) + 1)) is due", page: "invoices", from: d)) }
         return jobs.needs + l + profile.needs
     }

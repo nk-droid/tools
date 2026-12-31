@@ -19,6 +19,7 @@ struct Invoice: Codable, Identifiable, Equatable {
     var rows: [Row] = []
     var saved: Saved?, imported = false
     var picked: Bool?                       // its date was chosen. Until then a draft has today's
+    var sent: Day?                          // when you sent its PDF
 
     /// What the last PDF said, to know when it is out of date.
     struct Saved: Codable, Equatable { var at: Date, file: String, number: Int, date: Day, rows: [Row] }
@@ -28,6 +29,10 @@ struct Invoice: Codable, Identifiable, Equatable {
     var hours: Double { rows.compactMap(\.hours).reduce(0, +) }
     var isChanged: Bool { saved.map { $0.number != number || $0.date != date || !same($0.rows, rows) } ?? false }
     var isDraft: Bool { saved == nil && !imported }
+    /// Later work still goes on it. What was sent is done, unless you change it again.
+    var takesWork: Bool { !imported && (sent == nil || isChanged) }
+    /// Until it is sent: on its date when it was made ahead, or else the day after it was saved.
+    var toSend: Day? { guard let s = saved, sent == nil else { return nil }; let d = Day(s.at); return d < date ? date : d.adding(1) }
     private func same(_ a: [Row], _ b: [Row]) -> Bool { a.map { [$0.name, "\($0.hours ?? 0)", "\($0.rate)"] } == b.map { [$0.name, "\($0.hours ?? 0)", "\($0.rate)"] } }
 
     /// Why it can't be saved as a PDF yet.

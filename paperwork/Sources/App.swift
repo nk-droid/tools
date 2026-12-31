@@ -110,7 +110,7 @@ struct Root: View {
     func menuNeedsUpdate(_ m: NSMenu) {
         m.removeAllItems()
         for n in model.current() { m.addItem(entry(n.text, #selector(openNeed), "", n.page)) }
-        if model.current().isEmpty { let i = NSMenuItem(title: model.due.map { "Next invoice is due \($0.short())" } ?? "Nothing needs you", action: nil, keyEquivalent: ""); i.isEnabled = false; m.addItem(i) }
+        if model.current().isEmpty { let i = NSMenuItem(title: model.needs.filter { $0.page == "invoices" }.min { $0.from < $1.from }.map { "\($0.text), \($0.from.short())" } ?? "Nothing needs you", action: nil, keyEquivalent: ""); i.isEnabled = false; m.addItem(i) }
         m.addItem(.separator()); m.addItem(entry("Open Paperwork", #selector(openMain), "")); m.addItem(entry("Quit", #selector(NSApplication.terminate), "q", target: NSApp))
     }
     private func entry(_ t: String, _ a: Selector, _ k: String, _ page: String? = nil, target: AnyObject? = nil) -> NSMenuItem { let i = NSMenuItem(title: t, action: a, keyEquivalent: k); i.target = target ?? self; i.representedObject = page; return i }
