@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleIdentifier</key><string>local.paperwork</string>
+  <key>CFBundleName</key><string>Paperwork</string>
+  <key>CFBundleExecutable</key><string>Paperwork</string>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>1.0</string>
+  <key>LSMinimumSystemVersion</key><string>14.0</string>
+  <key>LSUIElement</key><true/>
+  <key>NSCalendarsFullAccessUsageDescription</key><string>Paperwork adds your meetings to your invoices. They stay on this Mac.</string>
+  <key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>local.paperwork</string><key>CFBundleURLSchemes</key><array><string>paperwork</string></array></dict></array>
+</dict></plist>
