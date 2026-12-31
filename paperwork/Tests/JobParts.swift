@@ -43,7 +43,7 @@ Engineer with 2 years of Python services, and $\sim$40\% fewer failed jobs.
 \section{Experience}
 \resumeSubHeadingListStart
   \resumeSubheading
-    {Northwind Learning}{Remote}
+    {Marigold Theatre}{Remote}
     {Engineer}{Oct 2024 -- Present}
     \resumeItemListStart
       \resumeItem{\textbf{Agent Runtime:} Built agents that serve \textbf{1,200 students}.}
@@ -56,21 +56,21 @@ Engineer with 2 years of Python services, and $\sim$40\% fewer failed jobs.
 \section{Projects}
 \resumeSubHeadingListStart
 
-  % Compass hidden for now; uncomment to restore
+  % Kiteday hidden for now; uncomment to restore
 %  \resumeProjectHeading
-%    {\textbf{Compass}}{2023}
+%    {\textbf{Kiteday}}{2023}
 %    \resumeItemListStart
 %      \resumeItem{Old.}
 %    \resumeItemListEnd
 
   \resumeProjectHeading
-    {\textbf{\href{https://github.com/example/tidepool}{Tidepool}} -- Queue for Slow Jobs}{2025}
+    {\textbf{\href{https://github.com/example/fernway}{Fernway}} -- Queue for Slow Jobs}{2025}
     \resumeItemListStart
       \resumeItem{Hands a job over when a worker stops.}
     \resumeItemListEnd
 
   \resumeProjectHeading
-    {\textbf{Harbor} -- Deploys}{2024}
+    {\textbf{Crumb} -- Deploys}{2024}
     \resumeItemListStart
       \resumeItem{Ships \& rolls back.}
     \resumeItemListEnd
@@ -83,7 +83,7 @@ Mysuru University
 
 \end{document}
 """#
-let ashaToo = asha.replacingOccurrences(of: "Harbor", with: "Lantern").replacingOccurrences(of: "Ships \\& rolls back.", with: "Finds notes.").replacingOccurrences(of: "AI Engineer $|$ Agents, Search \\& Evaluation", with: "Backend Engineer")
+let ashaToo = asha.replacingOccurrences(of: "Crumb", with: "Birdbook").replacingOccurrences(of: "Ships \\& rolls back.", with: "Finds notes.").replacingOccurrences(of: "AI Engineer $|$ Agents, Search \\& Evaluation", with: "Backend Engineer")
 /// A program that prints what it was asked with, and answers with a file.
 func play(_ path: String, _ script: String) { write(path, "#!/bin/bash\n" + script + "\n"); try! fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: path) }
 
@@ -133,21 +133,21 @@ extension Parts {
     }
 
     static func tailor() {
-        let p = Tailor.parts(asha); equal(p.headline, ["AI Engineer", "Agents, Search & Evaluation"], "The headline"); equal(p.summary, "Engineer with 2 years of Python services, and ~40% fewer failed jobs.", "The summary"); equal(p.skills, ["Languages", "Data & Storage", "AI Systems"], "Skill lines"); equal(p.lead, ["Agent Runtime", "Evaluation Harness", "Job Queue"], "Points of the latest job"); equal(p.projects, ["Tidepool", "Harbor"], "Projects, without the hidden one")
-        let f = Tailor.facts(asha); check(["asha@example.com", "90000", "linkedin", "ASHA"].allSatisfy { !f.contains($0) } && f.contains("1,200 students") && f.contains("PROJECTS"), "What Claude gets has no way to reach you"); check(!f.contains("\\") && !f.contains("{") && !f.contains("Compass"), "And no LaTeX")
-        var a = Application(); a.headline = ["Data Engineer", "R&D"]; a.summary = "Cut costs by 40% & more."; a.skills = ["AI Systems", "Unknown"]; a.lead = ["job queue"]; a.projects = ["Lantern", "Tidepool"]
+        let p = Tailor.parts(asha); equal(p.headline, ["AI Engineer", "Agents, Search & Evaluation"], "The headline"); equal(p.summary, "Engineer with 2 years of Python services, and ~40% fewer failed jobs.", "The summary"); equal(p.skills, ["Languages", "Data & Storage", "AI Systems"], "Skill lines"); equal(p.lead, ["Agent Runtime", "Evaluation Harness", "Job Queue"], "Points of the latest job"); equal(p.projects, ["Fernway", "Crumb"], "Projects, without the hidden one")
+        let f = Tailor.facts(asha); check(["asha@example.com", "90000", "linkedin", "ASHA"].allSatisfy { !f.contains($0) } && f.contains("1,200 students") && f.contains("PROJECTS"), "What Claude gets has no way to reach you"); check(!f.contains("\\") && !f.contains("{") && !f.contains("Kiteday"), "And no LaTeX")
+        var a = Application(); a.headline = ["Data Engineer", "R&D"]; a.summary = "Cut costs by 40% & more."; a.skills = ["AI Systems", "Unknown"]; a.lead = ["job queue"]; a.projects = ["Birdbook", "Fernway"]
         guard let t = Tailor.make(asha, a, pool: [asha, ashaToo]) else { return check(false, "Makes a resume") }
-        let n = Tailor.parts(t); equal(n.headline, a.headline, "Its headline"); equal(n.summary, a.summary, "Its summary"); equal(n.skills, ["AI Systems", "Languages", "Data & Storage"], "The named skills first, and none lost"); equal(n.lead, ["Job Queue", "Agent Runtime", "Evaluation Harness"], "The named point first"); equal(n.projects, ["Lantern", "Tidepool"], "A project from another resume")
+        let n = Tailor.parts(t); equal(n.headline, a.headline, "Its headline"); equal(n.summary, a.summary, "Its summary"); equal(n.skills, ["AI Systems", "Languages", "Data & Storage"], "The named skills first, and none lost"); equal(n.lead, ["Job Queue", "Agent Runtime", "Evaluation Harness"], "The named point first"); equal(n.projects, ["Birdbook", "Fernway"], "A project from another resume")
         // All other lines are the same, word for word.
         let was = Set((asha + ashaToo).components(separatedBy: "\n")), new = t.components(separatedBy: "\n").filter { !was.contains($0) }; equal(new, ["    {\\small Data Engineer $|$ R\\&D} \\\\[3pt]", "Cut costs by 40\\% \\& more."], "Nothing else is new"); check(t.hasSuffix("\\end{document}") && t.contains("asha@example.com"), "It's complete")
         a.projects = ["Nothing"]; check(Tailor.make(asha, a, pool: [asha]) == nil && Tailor.make("\\section{Education}", a, pool: []) == nil, "Not with a project that isn't there")
 
         let j = Job(id: "greenhouse:x:1", company: "Lumenfjord & Co", title: "AI Engineer (Remote)", url: "https://x.com/1", text: Sample.post), me = Sample.about
         equal(JobWriter.slug(j), "lumenfjord-co-ai-engineer-remote", "The folder of a job"); equal(JobWriter.fileName(me, j), "Asha_Rao_Lumenfjord_Co", "The name of its file")
-        let l = [JobWriter.Base(name: "AI", path: "/x/AI.tex", tex: asha), .init(name: "Software", path: "/x/S.tex", tex: ashaToo)], q = [Question("Used Kafka?", .choice, options: ["Yes", "No"], required: true), Question("Why us?", .long)]
-        let ask = JobWriter.draftPrompt(j, l, q); check(["asha@example.com", "90000 00000", "24 to 28", "Notice", "linkedin.com"].allSatisfy { !ask.contains($0) }, "Claude isn't told your address, number, pay or notice"); check(ask.contains("1. Used Kafka? Options: Yes / No") && ask.contains("exactly 2 projects") && ask.contains("Lantern"), "But what it needs")
-        let d = JobWriter.application(["resume": "software", "headline": ["AI Engineer"], "summary": "2 years of Python and Kafka.", "skills": ["Languages", "Made up"], "lead": [], "projects": ["Harbor", "Made up"], "letter": ["One.", "Two 77."], "answers": [["n": 1, "answer": "Maybe", "hint": ""], ["n": 2, "answer": "", "hint": "They say nothing"], ["n": 9, "answer": "x", "hint": ""]], "checks": ["a"]], l, q, j)
-        equal(d?.base, "Software", "Starts from the resume it chose"); equal(d?.projects, ["Harbor", "Tidepool"], "A made-up project is left out, and another takes its place"); equal(d?.skills, ["Languages"], "And made-up skills"); equal(d?.answers, [:], "An answer that isn't one of the choices is left out"); equal(d?.hints[q[1].id], "They say nothing", "What it knows instead"); equal(d?.unproven, ["77", "Kafka"], "What isn't in the resumes is pointed out")
+        let l = [JobWriter.Base(name: "AI", path: "/x/Frontend.tex", tex: asha), .init(name: "Software", path: "/x/S.tex", tex: ashaToo)], q = [Question("Used Kafka?", .choice, options: ["Yes", "No"], required: true), Question("Why us?", .long)]
+        let ask = JobWriter.draftPrompt(j, l, q); check(["asha@example.com", "90000 00000", "24 to 28", "Notice", "linkedin.com"].allSatisfy { !ask.contains($0) }, "Claude isn't told your address, number, pay or notice"); check(ask.contains("1. Used Kafka? Options: Yes / No") && ask.contains("exactly 2 projects") && ask.contains("Birdbook"), "But what it needs")
+        let d = JobWriter.application(["resume": "software", "headline": ["AI Engineer"], "summary": "2 years of Python and Kafka.", "skills": ["Languages", "Made up"], "lead": [], "projects": ["Crumb", "Made up"], "letter": ["One.", "Two 77."], "answers": [["n": 1, "answer": "Maybe", "hint": ""], ["n": 2, "answer": "", "hint": "They say nothing"], ["n": 9, "answer": "x", "hint": ""]], "checks": ["a"]], l, q, j)
+        equal(d?.base, "Software", "Starts from the resume it chose"); equal(d?.projects, ["Crumb", "Fernway"], "A made-up project is left out, and another takes its place"); equal(d?.skills, ["Languages"], "And made-up skills"); equal(d?.answers, [:], "An answer that isn't one of the choices is left out"); equal(d?.hints[q[1].id], "They say nothing", "What it knows instead"); equal(d?.unproven, ["77", "Kafka"], "What isn't in the resumes is pointed out")
         check(JobWriter.application(["resume": "AI"], l, q, j) == nil, "Half an answer isn't one")
         let v = JobWriter.verdicts(["jobs": [["n": 1, "fit": "good", "why": " w ", "watch": "", "pay": ""], ["n": 5, "fit": "good"], ["n": 1, "fit": "odd"]]], [j]); equal(v, [j.id: Verdict(fit: .good, why: "w")], "What it made of the postings")
         if let d { let pdf = PDFDocument(data: LetterPage.pdf(JobWriter.letter(d, j, me), me)); equal(pdf?.pageCount, 1, "The letter is one page"); check(["Asha Rao", "Hi Lumenfjord & Co team,", "Two 77.", "asha@example.com"].allSatisfy { pdf?.string?.contains($0) == true }, "With all of its words") }
@@ -174,10 +174,10 @@ extension Parts {
         setenv("PAPERWORK_FINDER", tmp + "/finder.py", 1)
         let verdicts = (1...n).map { #"{"n":\#($0),"fit":"\#($0 == 3 ? "no" : $0 == 2 ? "maybe" : "good")","why":"W\#($0)","watch":"","pay":""}"# }.joined(separator: ",")
         write(tmp + "/read.json", #"{"structured_output":{"jobs":[\#(verdicts)]}}"#)
-        write(tmp + "/draft.json", #"{"structured_output":{"resume":"AI","headline":["AI Engineer"],"summary":"2 years of Python.","skills":["AI Systems"],"lead":["Job Queue"],"projects":["Harbor","Tidepool"],"letter":["I build queues.","I live in Mysuru."],"answers":[{"n":1,"answer":"","hint":"Not on your resumes"},{"n":2,"answer":"I like queues.","hint":""}],"checks":["Kafka is nice to have"]}}"#)
+        write(tmp + "/draft.json", #"{"structured_output":{"resume":"Frontend","headline":["AI Engineer"],"summary":"2 years of Python.","skills":["AI Systems"],"lead":["Job Queue"],"projects":["Crumb","Fernway"],"letter":["I build queues.","I live in Mysuru."],"answers":[{"n":1,"answer":"","hint":"Not on your resumes"},{"n":2,"answer":"I like queues.","hint":""}],"checks":["Kafka is nice to have"]}}"#)
         write(tmp + "/answers.json", #"{"structured_output":{"answers":[{"n":1,"answer":"From a friend of 5 years","hint":""}]}}"#)
         play(tmp + "/home/.local/bin/claude", "p=$(cat); case \"$*\" in *'\"headline\"'*) k=draft;; *'\"fit\"'*) k=read;; *) k=answers;; esac\necho \"$p\" > '\(tmp)/asked-'$k.txt; echo \"$@\" > '\(tmp)/arguments-'$k.txt; echo $k >> '\(tmp)/calls.txt'; cat '\(tmp)/'$k.json")
-        write(tmp + "/resumes/Asha_Rao_AI.tex", asha)
+        write(tmp + "/resumes/Asha_Rao_Frontend.tex", asha)
         try? fm.createDirectory(atPath: data, withIntermediateDirectories: true)
         let m = JobsModel(); m.load(); m.resumeFolder = { tmp + "/resumes" }; m.about = Sample.about
         return m
@@ -208,11 +208,11 @@ extension Parts {
 
     static func prepare() {
         guard Tool.path("tectonic") != nil else { return print("skip  tectonic isn't installed") }
-        let m = jobsSetUp(3); if case .success(let d) = Resume.build(asha, name: "a.tex") { try! d.write(to: URL(fileURLWithPath: tmp + "/resumes/Asha_Rao_AI.pdf")) } else { return check(false, "Builds the made-up resume") }
+        let m = jobsSetUp(3); if case .success(let d) = Resume.build(asha, name: "a.tex") { try! d.write(to: URL(fileURLWithPath: tmp + "/resumes/Asha_Rao_Frontend.pdf")) } else { return check(false, "Builds the made-up resume") }
         m.rules = JobRules(on: true, hour: 0, perDay: 1, maxYears: 5)
         m.look(); check(wait(90) { m.work == nil && m.queue.isEmpty && m.track(id(1)).application != nil }, "Finds, reads and prepares the best one by itself"); equal(m.tracks.values.filter { $0.application != nil }.count, 1, "And not more than you said"); equal(m.needs.map(\.text), ["1 application to check"], "It says so")
         guard let a = m.track(id(1)).application else { return check(false, "There is an application") }
-        let dir = tmp + "/data/jobs/files/" + a.folder; equal(a.pdf, "Asha_Rao_Company_1.pdf", "The name of the resume"); equal(Resume.pages(at: dir + "/" + a.pdf), 1, "It's as long as yours"); let s = PDFDocument(url: URL(fileURLWithPath: dir + "/" + a.pdf))?.string ?? ""; check(s.contains("2 years of Python.") && (s.range(of: "Harbor")?.lowerBound ?? s.endIndex) < (s.range(of: "Tidepool")?.lowerBound ?? s.startIndex), "With the new words, and the projects in the new order"); equal(text(tmp + "/resumes/Asha_Rao_AI.tex"), asha, "Your resume is as it was")
+        let dir = tmp + "/data/jobs/files/" + a.folder; equal(a.pdf, "Asha_Rao_Company_1.pdf", "The name of the resume"); equal(Resume.pages(at: dir + "/" + a.pdf), 1, "It's as long as yours"); let s = PDFDocument(url: URL(fileURLWithPath: dir + "/" + a.pdf))?.string ?? ""; check(s.contains("2 years of Python.") && (s.range(of: "Crumb")?.lowerBound ?? s.endIndex) < (s.range(of: "Fernway")?.lowerBound ?? s.startIndex), "With the new words, and the projects in the new order"); equal(text(tmp + "/resumes/Asha_Rao_Frontend.tex"), asha, "Your resume is as it was")
         equal(m.asked(id(1)).filter(JobsModel.isLeft).map(\.question.label), ["Used Kafka?"], "What is left to answer"); equal(a.hints[plain("Used Kafka?")], "Not on your resumes", "With what is known about it"); let q = text(tmp + "/asked-draft.txt"); check(q.contains("1. Used Kafka?") && !q.contains("First name") && !q.contains("asha@example.com"), "Claude isn't asked what is known already")
         // Changing it.
         m.show(id(1)); check(m.shelf == .ready && m.part == "answers", "It opens on the answers"); m.answer(id(1), Question("Used Kafka?"), "No"); check(m.asked(id(1)).allSatisfy { !JobsModel.isLeft($0) }, "Answered"); m.remember(Question("Used Kafka?"), "No"); equal(m.about.answers.last?.answer, "No", "For every form"); m.remember(Question("Used Kafka?"), "Yes"); equal(m.about.answers.filter { $0.question == "Used Kafka?" }.count, 1, "Only once")
@@ -223,8 +223,8 @@ extension Parts {
         // Not while many are waiting.
         for n in 1...10 { m.tracks["w\(n)"] = { var t = Track(); t.application = Application(); t.verdict = Verdict(fit: n > 6 ? .maybe : .good); t.job = Job(id: "w\(n)", company: "W", title: "T"); return t }() }; m.show(.ready); equal(m.groups.map { "\($0.name) \($0.jobs.count)" }, ["Good fit 6", "Maybe 4"], "Many drafts are in groups"); m.last.searched = nil; m.last.prepared = [:]; m.edit(id(1)) { $0 = Track(); $0.verdict = Verdict(fit: .good) }; m.search(alone: true); check(wait { m.work == nil && m.last.searched != nil } && m.queue.isEmpty, "Nothing is prepared by itself while ten wait"); for n in 1...10 { m.tracks["w\(n)"] = nil }
         // A resume that gets too long gives up a project, never the page.
-        var long = Application(); long.base = "AI"; long.projects = ["Big", "Long"]; func lines(_ n: Int) -> String { (0..<n).map { "Line \($0).}" }.joined(separator: "\n      \\resumeItem{") }
-        func big(_ n: Int) -> [JobWriter.Base] { JobWriter.resumes(tmp + "/resumes") + [.init(name: "Big", path: tmp + "/none.tex", tex: asha.replacingOccurrences(of: "Harbor", with: "Big").replacingOccurrences(of: "{Tidepool}", with: "{Long}").replacingOccurrences(of: "Ships \\& rolls back.}", with: lines(n)).replacingOccurrences(of: "Hands a job over when a worker stops.}", with: lines(n)))] }
+        var long = Application(); long.base = "Frontend"; long.projects = ["Big", "Long"]; func lines(_ n: Int) -> String { (0..<n).map { "Line \($0).}" }.joined(separator: "\n      \\resumeItem{") }
+        func big(_ n: Int) -> [JobWriter.Base] { JobWriter.resumes(tmp + "/resumes") + [.init(name: "Big", path: tmp + "/none.tex", tex: asha.replacingOccurrences(of: "Crumb", with: "Big").replacingOccurrences(of: "{Fernway}", with: "{Long}").replacingOccurrences(of: "Ships \\& rolls back.}", with: lines(n)).replacingOccurrences(of: "Hands a job over when a worker stops.}", with: lines(n)))] }
         if case .success(let b) = JobWriter.build(long, m.job(id(2))!, m.about, big(17)) { equal(b.projects, ["Big"], "A project makes room"); equal(Resume.pages(at: tmp + "/data/jobs/files/\(b.folder)/\(b.pdf)"), 1, "And it stays one page") } else { check(false, "Builds a long one") }
         if case .failure(let e) = JobWriter.build(long, m.job(id(3))!, m.about, big(60)) { equal(e.text, "The resume gets 2 pages long. Choose a shorter project", "Or it says so") } else { check(false, "Never longer than yours") }
         // Stopping, and nothing left behind.
@@ -239,7 +239,7 @@ extension Parts {
         let hello = ask(#"{"type":"hello","url":"https://job-boards.greenhouse.io/acme/jobs/1000002","title":""}"#); equal(hello.jobs?.map(\.id), [id(1), id(2)], "The jobs that are ready"); equal(hello.job, id(2), "And the one this form is for"); equal(ask(#"{"type":"hello","url":"https://example.com/form","title":"Join Company 1"}"#).job, id(1), "By the company in the title"); equal(ask(#"{"type":"hello","url":"https://example.com/form","title":""}"#).job, "", "Not when it isn't clear")
         Files.write("jobs/opened.json", ["job": id(2), "at": "\(Int(Date().timeIntervalSince1970))"]); equal(ask(#"{"type":"hello","url":"https://example.com/form","title":""}"#).job, id(2), "Or the one that was opened just now"); equal(ask(#"{"type":"hello","url":"https://example.com/form","title":"Company 1"}"#).job, id(1), "Unless the page says another")
 
-        let r = ask(#"{"type":"fill","job":"\#(id(1))","url":"https://job-boards.greenhouse.io/acme/jobs/1000001","fields":[{"key":"a","label":"First Name","kind":"text","required":true},{"key":"b","label":"Resume/CV","kind":"file"},{"key":"c","label":"Cover Letter","kind":"file"},{"key":"d","label":"Gender","kind":"choice","options":["Woman","Man"]},{"key":"e","label":"Why do you want to work on water networks?","kind":"long"},{"key":"f","label":"Your favourite tide?","kind":"text","required":true},{"key":"g","label":"I agree to the terms of use","kind":"many"},{"key":"h","label":"Nickname","kind":"text"}]}"#)
+        let r = ask(#"{"type":"fill","job":"\#(id(1))","url":"https://job-boards.greenhouse.io/acme/jobs/1000001","fields":[{"key":"a","label":"First Name","kind":"text","required":true},{"key":"b","label":"Resume/CV","kind":"file"},{"key":"c","label":"Cover Letter","kind":"file"},{"key":"d","label":"Gender","kind":"choice","options":["Woman","Man"]},{"key":"e","label":"Why do you want to make maps for cyclists?","kind":"long"},{"key":"f","label":"Your favourite tide?","kind":"text","required":true},{"key":"g","label":"I agree to the terms of use","kind":"many"},{"key":"h","label":"Nickname","kind":"text"}]}"#)
         check(r.values?.contains(.init(key: "a", value: "Asha")) == true && r.values?.count == 2, "What goes in"); equal(r.files?.map { "\($0.key) \($0.name)" }, ["b Asha_Rao_1.pdf", "c Asha_Rao_Company_1_Letter.pdf"], "The files"); equal(r.left?.map { "\($0.key) \($0.why)" }, ["d Only you answer this one", "f Needs an answer", "g Read it and tick it yourself", "h Not needed"], "What is left, and why")
         equal(ask(#"{"type":"fill","job":"\#(id(1))","url":"https://www.linkedin.com/jobs/1","fields":[]}"#).ok, false, "Never on LinkedIn"); equal(ask(#"{"type":"fill","job":"nope","fields":[]}"#).ok, false, "Not for a job that isn't there"); equal(ask(#"{"type":"open"}"#).ok, false, "Nothing else can be asked")
         check(fm.contents(atPath: tmp + "/data/jobs/tracks.json") != nil && m.track(id(1)).stage == .open, "Asking changes nothing"); m.takeEvents(); let q = m.track(id(1)).application!.questions.map(\.label); check(q.contains("Your favourite tide?") && !q.contains("Gender") && !q.contains("I agree to the terms of use"), "The app learns what the form asks"); equal(m.track(id(1)).application?.form, "https://job-boards.greenhouse.io/acme/jobs/1000001", "And where it is")

@@ -66,7 +66,7 @@ enum Finds {
         if let i = row(of: f, in: v) {
             var r = v.rows[i]; let met = r.from.keys.filter { $0.hasPrefix("meeting|") }.count, name = bare(r.name)
             r.hours = (r.hours ?? 0) + more(f, for: r); r.from.merge(from, uniquingKeysWith: +)
-            // "Live Session (x2)" becomes "(x3)", unless it was given another name.
+            // "Stage Rehearsal (x2)" becomes "(x3)", unless it was given another name.
             if f.kind == .meeting, met > 0, r.name == (met == 1 ? name : "\(name) (x\(met))") { r.name = "\(name) (x\(met + f.parts.count))" }
             v.rows[i] = r
             return r.id

@@ -80,7 +80,7 @@ enum Places {
             return out
         }
     }
-    /// "AutoPR -- Event-Driven Control Plane" and "Orbit: A Hybrid Assistant" without what comes after the name.
+    /// "Fernway -- Trail Maps Offline" and "Crumb: Recipe Scaling" without what comes after the name.
     private static func bareTitle(_ s: String) -> String { (s.components(separatedBy: " -- ")[0].components(separatedBy: " – ")[0].components(separatedBy: ": ")[0]).trimmingCharacters(in: CharacterSet(charactersIn: " :")) }
 
     private static let months = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]

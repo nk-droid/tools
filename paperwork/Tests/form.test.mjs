@@ -34,10 +34,10 @@ const forms = {
     + '<div class="field"><label for="why">Why do you want to work here?</label><textarea id="why"></textarea></div>' + list('gender', 'Gender', ['Woman', 'Man']) + '<div><input type="checkbox" id="agree"><label for="agree">I agree to the privacy policy*</label></div>'),
   [`https://jobs.ashbyhq.com/tide/${uuid}/application`]: page('Tide', upload('auto', 'Autofill from resume') + text('_systemfield_name', 'Name', true) + text('_systemfield_email', 'Email', true) + text('based', 'Which country are you currently based in?', true) + upload('_systemfield_resume', 'Resume', true)
     + '<div class="field"><label>Are you authorised to work in India?</label><div class="pair" id="work"><button type="button">Yes</button><button type="button">No</button></div></div><div class="field"><label>Do you need a work visa?</label><div class="pair" id="need"><button type="button">Yes</button><button type="button">No</button></div></div>'),
-  [`https://jobs.lever.co/harbor/${other}/apply`]: page('Harbor', '<ul><li><label><div class="application-label">Resume/CV <span class="required">✱</span></div><div><a>ATTACH RESUME/CV</a><input type="file" name="resume" id="file"></div></label></li></ul>' + text('name', 'Full name✱') + text('email', 'Email✱') + text('urls[LinkedIn]', 'LinkedIn URL')
+  [`https://jobs.lever.co/crumb/${other}/apply`]: page('Crumb', '<ul><li><label><div class="application-label">Resume/CV <span class="required">✱</span></div><div><a>ATTACH RESUME/CV</a><input type="file" name="resume" id="file"></div></label></li></ul>' + text('name', 'Full name✱') + text('email', 'Email✱') + text('urls[LinkedIn]', 'LinkedIn URL')
     + radios('notice', 'What is your notice period?✱', ['90 Days', '30 Days', '15 Days']) + radios('langs', 'Which of these have you used?', ['Python', 'Java'], 'checkbox') + '<div class="field"><label for="move">Are you willing to relocate to Berlin?</label><select id="move"><option value="">Select</option><option>Yes</option><option>No</option></select></div>'),
-  'https://apply.workable.com/lantern/j/A1B2C3/apply/': page('Lantern', text('firstname', '* First name') + text('lastname', '* Last name') + text('email', '* Email') + '<div class="field"><span class="label">* Resume</span><label for="cv">Choose file</label><input id="cv" type="file"></div>'),
-  'https://careers.example.com/apply': page('Join Harbor', text('name', 'Full name', true) + text('email', 'Email', true) + text('q', 'Nickname')),
+  'https://apply.workable.com/birdbook/j/A1B2C3/apply/': page('Birdbook', text('firstname', '* First name') + text('lastname', '* Last name') + text('email', '* Email') + '<div class="field"><span class="label">* Resume</span><label for="cv">Choose file</label><input id="cv" type="file"></div>'),
+  'https://careers.example.com/apply': page('Join Crumb', text('name', 'Full name', true) + text('email', 'Email', true) + text('q', 'Nickname')),
   'https://www.linkedin.com/jobs/view/1': page('LinkedIn', text('name', 'Full name', true) + text('email', 'Email', true) + text('q', 'Nickname')),
   'https://careers.example.com/search': '<!doctype html><title>Search</title><input type="search"><input type="text" placeholder="Email me jobs">'
 }
@@ -49,11 +49,11 @@ before(async () => {
   home = realpathSync(mkdtempSync(join(tmpdir(), 'paperwork-form-')))
   for (const d of ['profile/NativeMessagingHosts', 'data/jobs/files/acme', 'user']) mkdirSync(join(home, d), { recursive: true })
   const job = (id, company, url) => [id, { stage: 'open', asked: 0, note: '', reason: '', closed: false, job: { id, company, title: 'Engineer', url }, application: { base: 'AI', headline: [], summary: '', skills: [], lead: [], projects: [], letter: 'I build queues.', form: '', questions: [], answers: { whydoyouwanttoworkhere: 'I like tides.\n\nAnd boats.' }, hints: {}, checks: [], unproven: [], folder: 'acme', pdf: `Asha_Rao_${company}.pdf` } }]
-  const jobs = [job('greenhouse:acme:1000001', 'Acme', 'https://job-boards.greenhouse.io/acme/jobs/1000001'), job(`ashby:tide:${uuid}`, 'Tide', `https://jobs.ashbyhq.com/tide/${uuid}`), job(`lever:harbor:${other}`, 'Harbor', `https://jobs.lever.co/harbor/${other}`), job('workable:lantern:A1B2C3', 'Lantern', 'https://apply.workable.com/lantern/j/A1B2C3/')]
+  const jobs = [job('greenhouse:acme:1000001', 'Acme', 'https://job-boards.greenhouse.io/acme/jobs/1000001'), job(`ashby:tide:${uuid}`, 'Tide', `https://jobs.ashbyhq.com/tide/${uuid}`), job(`lever:crumb:${other}`, 'Crumb', `https://jobs.lever.co/crumb/${other}`), job('workable:birdbook:A1B2C3', 'Birdbook', 'https://apply.workable.com/birdbook/j/A1B2C3/')]
   writeFileSync(join(home, 'data/jobs/tracks.json'), JSON.stringify(Object.fromEntries(jobs)))
   const says = (question, answer, n) => ({ id: `00000000-0000-0000-0000-00000000000${n}`, question, answer })
   writeFileSync(join(home, 'data/jobs/about.json'), JSON.stringify({ first: 'Asha', last: 'Rao', email: 'asha@example.com', phone: '+91 90000 00000', city: 'Mysuru', country: 'India', linkedin: 'https://www.linkedin.com/in/example', github: '', website: '', answers: [says('Notice period', '30 days', 1), says('Authorised to work in India without sponsorship', 'Yes', 2), says('Willing to relocate', 'Yes, within India', 3)] }))
-  for (const c of ['Acme', 'Tide', 'Harbor', 'Lantern']) writeFileSync(join(home, `data/jobs/files/acme/Asha_Rao_${c}.pdf`), '%PDF-1.4 made up')
+  for (const c of ['Acme', 'Tide', 'Crumb', 'Birdbook']) writeFileSync(join(home, `data/jobs/files/acme/Asha_Rao_${c}.pdf`), '%PDF-1.4 made up')
   id = 'hllcladmnjffkifikngngflldgdgjmlp'
   writeFileSync(join(home, 'profile/NativeMessagingHosts/local.paperwork.json'), JSON.stringify({ name: 'local.paperwork', description: 'test', path: program, type: 'stdio', allowed_origins: [`chrome-extension://${id}/`] }))
   browser = await launch({ file: findBrowser(), profile: join(home, 'profile'), env: { HOME: join(home, 'user'), PAPERWORK_HOME: join(home, 'data'), PAPERWORK_USER: join(home, 'user') } })
@@ -112,22 +112,22 @@ test('an Ashby form', async () => {
 })
 
 test('a Lever form', async () => {
-  const p = await open(`https://jobs.lever.co/harbor/${other}/apply`), x = await fill(p), s = await p.run(() => state)
-  assert.equal(s.name, 'Asha Rao'); assert.equal(s['urls[LinkedIn]'], 'https://www.linkedin.com/in/example'); assert.equal(await p.run(() => document.getElementById('notice1').checked), true, 'The choice that says the same'); assert.equal(await attached(p, 'file'), 'Asha_Rao_Harbor.pdf')
+  const p = await open(`https://jobs.lever.co/crumb/${other}/apply`), x = await fill(p), s = await p.run(() => state)
+  assert.equal(s.name, 'Asha Rao'); assert.equal(s['urls[LinkedIn]'], 'https://www.linkedin.com/in/example'); assert.equal(await p.run(() => document.getElementById('notice1').checked), true, 'The choice that says the same'); assert.equal(await attached(p, 'file'), 'Asha_Rao_Crumb.pdf')
   assert.equal(await p.run(() => document.getElementById('move').value), '', '"Yes, within India" is no yes to Berlin'); assert.match(x.words, /Yes, within India/); assert.equal(await p.run(() => document.querySelectorAll('[name=langs]:checked').length), 0)
   await p.close()
 })
 
 test('a Workable form, and another one without a new page', async () => {
-  const p = await open('https://apply.workable.com/lantern/j/A1B2C3/apply/'), x = await fill(p)
-  assert.deepEqual(await p.run(() => [state.firstname, state.lastname, state.email]), ['Asha', 'Rao', 'asha@example.com']); assert.equal(await attached(p, 'cv'), 'Asha_Rao_Lantern.pdf'); assert.match(x.words, /Check it, then submit/)
+  const p = await open('https://apply.workable.com/birdbook/j/A1B2C3/apply/'), x = await fill(p)
+  assert.deepEqual(await p.run(() => [state.firstname, state.lastname, state.email]), ['Asha', 'Rao', 'asha@example.com']); assert.equal(await attached(p, 'cv'), 'Asha_Rao_Birdbook.pdf'); assert.match(x.words, /Check it, then submit/)
   await p.run(() => history.pushState({}, '', '/other/j/ZZZ/apply/')); await until('a new panel', async () => { const y = await panel(p); return y && !y.words.includes('Filled in') })
   await p.close()
 })
 
 test('other sites only when asked, and never LinkedIn', async () => {
   const p = await open('https://careers.example.com/apply'); await sleep(1500); assert.equal(await panel(p), null, 'Nothing shows up by itself')
-  await browser.send('Extensions.triggerAction', { id, targetId: p.tabTarget }); const x = await fill(p); assert.deepEqual(await p.run(() => state), { name: 'Asha Rao', email: 'asha@example.com' }); assert.ok(x.words.includes('Harbor: Engineer'), 'It knows the company from the title')
+  await browser.send('Extensions.triggerAction', { id, targetId: p.tabTarget }); const x = await fill(p); assert.deepEqual(await p.run(() => state), { name: 'Asha Rao', email: 'asha@example.com' }); assert.ok(x.words.includes('Crumb: Engineer'), 'It knows the company from the title')
   // The page can't reach the panel, or press its buttons.
   assert.equal(await p.run(() => { const h = document.documentElement.lastElementChild; h.click(); return h.shadowRoot }), null); await p.close()
   const q = await open('https://www.linkedin.com/jobs/view/1'); await browser.send('Extensions.triggerAction', { id, targetId: q.tabTarget }); await sleep(900); assert.equal(await panel(q), null); assert.deepEqual(await q.run(() => state), {}); await q.close()
