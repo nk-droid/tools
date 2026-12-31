@@ -92,7 +92,7 @@ test('a Greenhouse form', async () => {
   const x = await fill(p), s = await p.run(() => state)
   assert.equal(s.first, 'Asha'); assert.equal(s.last, 'Rao'); assert.equal(s.phone, '+91 90000 00000'); assert.equal(s.why, 'I like tides.\n\nAnd boats.'); assert.equal(s.country, 'India +91', 'From a list that opens'); assert.equal(s.visa, 'No')
   assert.equal(await p.run(() => document.getElementById('email').value), 'typed@example.com', 'What was typed stays')
-  assert.equal(await attached(p, 'resume'), 'Asha_Rao_Acme.pdf'); assert.equal(await attached(p, 'letter'), 'Asha_Rao_Acme_Letter.pdf')
+  assert.equal(await attached(p, 'resume'), 'Asha_Rao_Acme.pdf'); assert.equal(await attached(p, 'letter'), 'Asha_Rao_Acme_Cover_Letter.pdf')
   assert.equal(s.us, undefined, 'Not about another country'); assert.equal(s.gender, undefined); assert.equal(await p.run(() => document.getElementById('agree').checked), false, 'Nothing is agreed to')
   for (const w of ['4 left for you', 'Your favourite tide?', 'Are you authorized to work in the United States?', 'Gender', 'I agree to the privacy policy']) if (!w.startsWith('4')) assert.ok(x.words.includes(w), w)
   assert.equal(await p.run(() => sent), 0, 'It is never sent')

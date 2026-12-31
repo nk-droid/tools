@@ -1,4 +1,5 @@
 import AppKit
+import PDFKit
 import SwiftUI
 
 // Run as: tests <part> <folder with the fonts>. Everything happens in a temporary folder.
@@ -311,6 +312,7 @@ final class Quiet: NSWindow { override var canBecomeKey: Bool { true } }
         m.log.days["2026-12-15"] = [home + "/work/ticket-shop": DayWork(minutes: 120)]; m.refresh(); spin(); let h = m.open!.hours; click(495, m.open!.rows.firstIndex { $0.id == m.updates.first?.row }.map { 226 + 39 * Double($0) } ?? 0); check(m.open!.hours == h + 2 && m.updates.isEmpty, "Clicked the new hours of a saved invoice"); m.undo(); spin()
         click(760, 160); check(m.open!.hours == h + 2 && m.open!.isChanged, "Synced"); click(735, 769); spin(0.5); check(OldInvoice.read(f)?.total == m.open!.total && !m.open!.isChanged, "Saved it again")
         click(90, 172); check(m.tab == .profile, "Went to Profile"); click(90, 774); check(m.tab == .settings && m.settings == .profile, "Went to Settings, to those of the profile"); click(426, 94); check(m.settings == .invoices, "And to those of invoices"); click(700, 181); type("Asha R. Rao"); check(m.details.name == "Asha R. Rao", "Changed the name on invoices")
+        let letter = tmp + "/made/Letter.pdf"; m.jobs.place = { _ in URL(fileURLWithPath: letter) }; Sample.jobs(m.jobs, "jobletter"); m.tab = .jobs; spin(); click(1162, 407); check(PDFDocument(url: URL(fileURLWithPath: letter))?.string?.contains("Fernway is a trail map") == true, "Saved a letter as a PDF")
         m.tab = .profile; Sample.profile(m.profile, "draft"); spin(); click(1060, 171); type("Seats for Theatres"); check(m.profile.drafts.first?.kicker == "Seats for Theatres", "Changed a draft"); click(1116, 103); check(m.profile.drafts.first?.places.contains("resume:Maps.tex") == true || m.profile.shownPlace == "resume:Maps.tex", "Picked another resume")
     }
 }

@@ -348,7 +348,7 @@ private struct LetterView: View {
             Text("Hi \(job.company) team,").foregroundStyle(Ink.quiet)
             if isSent { Text(a.letter).lineSpacing(3).foregroundStyle(Ink.strong).textSelection(.enabled) }
             else { TextField("", text: Binding(get: { a.letter }, set: { jobs.setLetter(job.id, $0) }), axis: .vertical).lineLimit(8...40).lineSpacing(3).foregroundStyle(Ink.strong).modifier(TallBox()).accessibilityLabel("Letter") }
-            HStack { Text("\(jobs.about.first) \(jobs.about.last)").foregroundStyle(Ink.quiet); Spacer(); Text("\(a.letter.split { $0.isWhitespace }.count) words").font(.system(size: 12)).foregroundStyle(Ink.quiet); Pill(text: "Copy", icon: "doc.on.doc") { jobs.copy(JobWriter.letter(a, job, jobs.about), "letter") } }
+            HStack { Text("\(jobs.about.first) \(jobs.about.last)").foregroundStyle(Ink.quiet); Spacer(); Text("\(a.letter.split { $0.isWhitespace }.count) words").font(.system(size: 12)).foregroundStyle(Ink.quiet); Pill(text: "Copy", icon: "doc.on.doc") { jobs.copy(JobWriter.letter(a, job, jobs.about), "letter") }; Pill(text: "Save as PDF", icon: "arrow.down.doc") { jobs.saveLetter(job.id) } }
         }.font(.system(size: 13))
     }
 }

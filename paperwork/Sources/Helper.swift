@@ -89,7 +89,7 @@ enum Helper {
             switch found {
             case .value("resume", "file"):
                 if let d = try? Data(contentsOf: JobWriter.url(a, a.pdf)), d.count < 600_000 { r.files!.append(.init(key: f.key, name: a.pdf, data: d.base64EncodedString())) } else { r.left!.append(.init(key: f.key, label: f.label, why: "Add your resume yourself")) }
-            case .value("letter", "file"): r.files!.append(.init(key: f.key, name: JobWriter.fileName(me, j) + "_Letter.pdf", data: LetterPage.pdf(JobWriter.letter(a, j, me), me).base64EncodedString()))
+            case .value("letter", "file"): r.files!.append(.init(key: f.key, name: JobWriter.letterName(me, j), data: LetterPage.pdf(JobWriter.letter(a, j, me), me).base64EncodedString()))
             case .value(let v, let from):
                 r.values!.append(.init(key: f.key, value: from == "the letter" ? JobWriter.letter(a, j, me) : v))
                 if !["your details", "the letter"].contains(from) { new.append(q) }

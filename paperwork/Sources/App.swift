@@ -134,7 +134,10 @@ struct Root: View {
     @objc private func newInvoice() { open("invoices"); model.create() }
     @objc private func sync() { open("invoices"); model.sync() }
     @objc private func newRow() { if model.tab == .invoices { model.addRow() } }
-    @objc private func savePDF() { if model.tab == .invoices { window?.makeFirstResponder(nil); model.savePDF() } }
+    @objc private func savePDF() {
+        if model.tab == .invoices { window?.makeFirstResponder(nil); model.savePDF() }
+        else if model.tab == .jobs, model.jobs.part == "letter", let id = model.jobs.pick { model.jobs.saveLetter(id) }
+    }
 
     private func login() {
         let s = SMAppService.mainApp

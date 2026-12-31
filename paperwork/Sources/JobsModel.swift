@@ -27,6 +27,13 @@ import SwiftUI
     @Published var helperOn = false
     var isSample = false
     var resumeFolder: () -> String = { "" }
+    /// Asks where a file goes. The panel starts where the last one went, and asks before it replaces one.
+    var place: (String) -> URL? = { name in
+        let p = NSSavePanel(), last = UserDefaults.standard.string(forKey: "letters"); p.allowedContentTypes = [.pdf]; p.nameFieldStringValue = name; p.canCreateDirectories = true
+        p.directoryURL = last.map { URL(fileURLWithPath: $0) } ?? FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
+        guard p.runModal() == .OK, let u = p.url else { return nil }
+        UserDefaults.standard.set(u.deletingLastPathComponent().path, forKey: "letters"); return u
+    }
     private var running: Process?, reader: Process?, noteTimer: Timer?, before: (String, Track?)?, builds: [String: Timer] = [:], tried = Date.distantPast
 
     // MARK: Files
@@ -322,9 +329,18 @@ import SwiftUI
     func copy(_ s: String, _ what: String) { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(s, forType: .string); tell("Copied the \(what)") }
     func reveal(_ id: String) {
         guard let a = track(id).application, let j = job(id) else { return }
-        let u = JobWriter.url(a, a.pdf), letter = JobWriter.url(a, "Letter.pdf"); try? LetterPage.pdf(JobWriter.letter(a, j, about), about).write(to: letter)
+        let u = JobWriter.url(a, a.pdf), letter = JobWriter.url(a, JobWriter.letterName(about, j)); try? LetterPage.pdf(JobWriter.letter(a, j, about), about).write(to: letter)
         guard FileManager.default.fileExists(atPath: u.path) else { return tell("The resume isn't there any more. Change a word to build it again", problem: true) }
         NSWorkspace.shared.activateFileViewerSelecting([u, letter])
+    }
+
+    /// For a form that wants the letter as a file, also after it was sent.
+    func saveLetter(_ id: String) {
+        guard let a = track(id).application, let j = job(id) else { return }
+        guard !a.letter.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return tell("The letter is empty", problem: true) }
+        guard let u = place(JobWriter.letterName(about, j)) else { return }
+        do { try LetterPage.pdf(JobWriter.letter(a, j, about), about).write(to: u); tell("Saved \(u.lastPathComponent) in \(FileManager.default.displayName(atPath: u.deletingLastPathComponent().path))") }
+        catch { tell("Couldn't save it there. \(error.localizedDescription)", problem: true) }
     }
 
     // MARK: The Chrome helper

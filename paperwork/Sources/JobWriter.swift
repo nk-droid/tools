@@ -152,6 +152,7 @@ enum JobWriter {
             }
         }
     }
+    static func letterName(_ a: About, _ j: Job) -> String { fileName(a, j) + "_Cover_Letter.pdf" }
     static func letter(_ r: Application, _ j: Job, _ a: About) -> String { "Hi \(j.company) team,\n\n\(r.letter)\n\n\(a.first) \(a.last)".trimmingCharacters(in: .whitespacesAndNewlines) }
     static func followUp(_ j: Job, _ t: Track, _ a: About) -> String {
         "Hi \(j.company) team,\n\nI applied for the \(j.title) role on \(t.applied?.short() ?? "an earlier day") and I'm still very interested. Is there anything else you need from me, or an update you can share?\n\nThank you,\n\(a.first) \(a.last)"
