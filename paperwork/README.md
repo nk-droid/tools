@@ -3,7 +3,7 @@
 **A Mac app for the paperwork around work: finding jobs and applying, invoices, and a profile that stays in step.**
 
 - **Jobs:** finds new ones every morning, and Claude Code prepares a resume, a letter and answers for the best. You check them, and only you press Submit.
-- **Invoices:** finds what you worked on from your Claude Code and Codex sessions, commits and calendar, and puts it on the next invoice with a click.
+- **Invoices:** finds what you worked on from your Claude Code and Codex sessions, commits and calendar, puts it on the next invoice with a click, and reminds you to send it.
 - **Profile:** when a new project belongs on your portfolio, resumes, LinkedIn and GitHub, Claude Code writes it up. Nothing changes until you approve it.
 
 ![A job is prepared, two questions are answered, the resume and letter are checked, and it moves to Applied](docs/jobs.gif)
@@ -53,19 +53,21 @@ LinkedIn, Naukri, Cutshort, Instahyre, Wellfound and similar sites don't allow p
 
 | You want to | Do this |
 |---|---|
-| Start the next one | **New invoice**. The number goes up by one, and the work period starts at the last invoice |
+| Start the next one | **New invoice**. The number goes up by one, and the work period starts where the last invoice ended |
 | Choose the date | Click the date. Until you do, a draft has today's date |
 | Add work | Press **Add** next to what was found, click a name from before, or **Add row** |
 | Change a row | Type in it. Hours can be `4.5`, `4:30`, `4h 30m` or `45m` |
 | Move or remove a row | Drag it by the lines on the left, or click the cross. **Undo** is at the bottom |
 | Use last month's rows | **Copy rows from**, then fill in the hours |
 | Take in what you did since | **Sync**. It reads your sessions, commits and calendar again, and adds new hours to the rows they belong to. **+2 h** on a row adds only those |
-| Send it | **Save PDF**, then **Show in Finder** |
+| Send it | **Save PDF**, then **Show in Finder**. Press **I sent it** when it has gone out |
+| Make one before its date | Choose the date and save it. On that day you're reminded to sync and send it |
 | Change one you saved | Change anything, then **Save again**. **Undo changes** goes back to what is in the PDF |
+| Change one you sent | The same. Then it waits to be sent again |
 
 Hours from sessions are marked **estimate** until you change them or click the mark. They are never rounded up to reach your usual hours.
 
-![Found work goes on an invoice and the PDF is saved, later hours are synced into it, and a project is written up for the portfolio](docs/paperwork.gif)
+![Found work goes on an invoice and the PDF is saved early, later hours are synced into it, it is marked as sent, and a project is written up for the portfolio](docs/paperwork.gif)
 
 ## Profile
 
@@ -92,7 +94,7 @@ LinkedIn doesn't allow programs to change a profile, so its text is only copied 
 
 ## In Topside
 
-When there are new jobs or applications to check, a follow-up or an invoice is due, or a change isn't published yet, [Topside](../topside/README.md) shows one line about it. A click opens the right page here.
+When there are new jobs or applications to check, a follow-up is due, an invoice has to be made or sent, or a change isn't published yet, [Topside](../topside/README.md) shows one line about it. A click opens the right page here.
 
 ## Your data
 
@@ -106,7 +108,7 @@ When there are new jobs or applications to check, a follow-up or an invoice is d
 
 ## What it can't do yet
 
-- Send an invoice by email, or know whether it was paid.
+- Send an invoice by email, or know whether it was paid. You send it, and press **I sent it**.
 - See work that leaves no trace on this Mac, like calls that aren't in the calendar. Add a row for those.
 - Read old invoices with another layout than the one it draws.
 - See replies from companies. Move a job to Interviews or Past yourself.
@@ -121,6 +123,7 @@ When there are new jobs or applications to check, a follow-up or an invoice is d
 [the Chrome helper](docs/details.md#the-chrome-helper),
 [how hours are found](docs/details.md#how-hours-are-found),
 [the page](docs/details.md#the-page),
+[sending](docs/details.md#sending),
 [old invoices](docs/details.md#old-invoices),
 [the places of a profile](docs/details.md#the-places-of-a-profile),
 [drafts](docs/details.md#drafts),

@@ -8,6 +8,7 @@ What each part does exactly. For a quick look, see the [README](../README.md).
 - [The Chrome helper](#the-chrome-helper)
 - [How hours are found](#how-hours-are-found)
 - [The page](#the-page)
+- [Sending](#sending)
 - [Old invoices](#old-invoices)
 - [The places of a profile](#the-places-of-a-profile)
 - [Drafts](#drafts)
@@ -83,7 +84,7 @@ Claude Code deletes its history after about a month. So Paperwork writes down ea
 
 Each row remembers which project and days it came from. What is on an invoice isn't found again, on this one or a later one.
 
-**Sync** works on drafts and on saved invoices, up to the last day of **Work from**. An invoice can so be made early and brought up to date before it is sent.
+**Sync** works on drafts and on saved invoices, up to the last day of **Work from**, until you say that it was sent. An invoice can so be made early and brought up to date before it goes out.
 
 - New hours go into the row of the same project or meeting, on top of what is there. That is also so when you typed the hours yourself.
 - They are rounded together with the hours before them. Less than what makes half an hour waits, so syncing every day doesn't add up to more than you worked.
@@ -100,6 +101,16 @@ It has the form of the invoices it was made after: A4, with your details, who it
 - An invoice can't be saved without rows, with a row that has no name or no hours, or with a number that exists already.
 - Saving again replaces the PDF that Paperwork made for that invoice, and the old one goes to the Trash, also when the number has changed. A file with that name from anywhere else is left alone.
 - When something on the page changes after saving, it says **Changed since the PDF**. **Undo changes** puts back the number, the date and the rows that are in it.
+
+## Sending
+
+Paperwork doesn't send anything. **I sent it** only writes down that you did, and it can be undone.
+
+- Until then you are reminded: on the date of the invoice when you saved it before that date, or else the day after you saved it. Only the newest invoice is watched.
+- A sent invoice takes no more work, so **Sync** and **Found** are gone from it. When it went out before its date, the next invoice starts on the day you sent it, and nothing in between is lost.
+- You can still change it. Then it says **Changed since you sent it**, and after **Save again** it waits to be sent once more.
+- When you have changes that aren't in the PDF, save them first.
+- **Invoice 16 wasn't sent**, in the list of all invoices, takes it back later.
 
 ## Old invoices
 
@@ -150,7 +161,7 @@ Names count as the same when only capitals, spaces and dashes differ. A project 
 |---|---|
 | New jobs fit you, or applications are ready to check | One notification a day, a number in the menu bar, and a line in Topside. Opening Jobs is enough to clear it |
 | A follow-up is due, or an interview is tomorrow | The same |
-| The invoice day in the month after the last invoice | One notification between 9 in the morning and 10 at night, a number in the menu bar, and a line in Topside |
+| A saved invoice has to be sent, or it is the invoice day in the month after the last one | One notification between 9 in the morning and 10 at night, a number in the menu bar, and a line in Topside |
 | A change isn't published, or a text is ready to paste | The same |
 
 Topside reads `needs.json` in the data folder. Each entry has a text, the page to open, and the first day it counts. `paperwork://jobs`, `paperwork://invoices` and `paperwork://profile` open a page.
