@@ -388,38 +388,69 @@ private struct AddJob: View {
 struct JobSettings: View {
     @ObservedObject var jobs: JobsModel
     @State private var company = ""
+    @State private var never = ""
+    @State private var open = UserDefaults.standard.string(forKey: "open")
     var body: some View {
-        section("What to look for") {
-            row("Search") { LinkText(text: jobs.rules.on ? "Every day" : "Off", color: jobs.rules.on ? Ink.good : Ink.link) { jobs.rules.on.toggle() }; if jobs.rules.on { Text("at").foregroundStyle(Ink.quiet); time(0); Text("and").foregroundStyle(Ink.quiet); time(1); Text("Then Topside tells you to apply").foregroundStyle(Ink.quiet) }; Spacer() }
-            row("Prepare") { number(jobs.rules.perDay) { jobs.rules.perDay = min(5, $0 ?? 0) }; Text("of the best ones each day, while fewer than \(JobsModel.enough) wait. This uses your Claude limits").foregroundStyle(Ink.quiet); Spacer() }
-            row("Least pay") { number(jobs.rules.minimum) { jobs.rules.minimum = $0 }; Text("LPA, when a post says what it pays").foregroundStyle(Ink.quiet); Spacer() }
-            row("Most years") { number(jobs.rules.maxYears) { jobs.rules.maxYears = $0 }; Text("of experience asked for").foregroundStyle(Ink.quiet); Spacer() }
-            row("What you want", lines: 3) { TextField("Roles, places and what to leave out", text: $jobs.rules.roles, axis: .vertical).lineLimit(3...10).foregroundStyle(Ink.strong).modifier(TallBox()).accessibilityLabel("What you want") }
-            row("Never show") { TextField("Companies, with commas between them", text: Binding(get: { jobs.rules.avoid.joined(separator: ", ") }, set: { jobs.rules.avoid = $0.isEmpty ? [] : $0.components(separatedBy: ", ") })).foregroundStyle(Ink.strong).modifier(TallBox()).accessibilityLabel("Never show") }
-            row("Add a company") { TextField("Its name, to search its job board too", text: $company).foregroundStyle(Ink.strong).modifier(TallBox()).onSubmit(add); if jobs.work == .add { ProgressView().controlSize(.small) } else { LinkText(text: "Add", action: add) } }
-        }
-        section("On every application") {
-            field("First name", \.first); field("Last name", \.last); field("Email", \.email); field("Phone", \.phone); field("City", \.city); field("Country", \.country); field("LinkedIn", \.linkedin); field("GitHub", \.github); field("Website", \.website)
-        }
-        section("Answers you give often") {
-            ForEach(jobs.about.answers) { s in HStack(spacing: 10) {
-                TextField("Question", text: bind(s.id, \.question)).foregroundStyle(Ink.normal).modifier(TallBox()).frame(width: 300); TextField("Your answer", text: bind(s.id, \.answer), axis: .vertical).lineLimit(1...5).foregroundStyle(Ink.strong).modifier(TallBox()); IconButton(icon: "xmark", name: "Remove") { jobs.about.answers.removeAll { $0.id == s.id } }
-            }.font(.system(size: 13)) }
-            row("") { LinkText(text: "Add an answer") { jobs.about.answers.append(.init()) }; Text("They stay on this Mac, and aren't sent to Claude").foregroundStyle(Ink.quiet); Spacer() }
-        }
-        section("Chrome helper") {
-            row("Fills in forms") {
-                if jobs.helperOn { Text("Connected").foregroundStyle(Ink.good); LinkText(text: "Disconnect", color: Ink.quiet) { jobs.disconnect() } } else { LinkText(text: "Connect") { jobs.connect() } }; Spacer()
+        let r = jobs.rules, a = jobs.about
+        columns {
+            section("Search") {
+                Setting(icon: "magnifyingglass", name: "Every day", info: "Afterwards Topside tells you to apply, when there is something new.") { onOff("Search every day", r.on) { jobs.rules.on = $0 } }
+                if r.on { Setting(icon: "clock", name: "At") { time(0); time(1) } }
+                Setting(icon: "wand.and.stars", name: "Prepare", info: "Claude writes drafts for the best new jobs, while fewer than \(JobsModel.enough) wait for you. This uses your Claude limits.") { NumberBox(value: r.perDay, name: "Prepare", unit: "a day", none: "0", least: 0) { jobs.rules.perDay = min(5, $0 ?? 0) } }
+                Setting(icon: "indianrupeesign", name: "Least pay", info: "Only counts when a post says what it pays.") { NumberBox(value: r.minimum, name: "Least pay", unit: "LPA", least: 0) { jobs.rules.minimum = $0 } }
+                Setting(icon: "chart.bar", name: "Most experience") { NumberBox(value: r.maxYears, name: "Most experience", unit: "years", least: 0) { jobs.rules.maxYears = $0 } }
             }
-            if jobs.helperOn {
-                row("In Chrome", lines: 3) { VStack(alignment: .leading, spacing: 6) { Text("1. Open chrome://extensions and switch on Developer mode"); HStack(spacing: 6) { Text("2. Drag the folder \"Chrome helper\" onto that page"); LinkText(text: "Show the folder") { jobs.showHelper() } }; Text("Do this once, in the profile you apply from.").foregroundStyle(Ink.quiet) }.foregroundStyle(Ink.normal).padding(.top, 5); Spacer() }
+            section("Chrome helper") {
+                Setting(icon: "puzzlepiece.extension", name: "Fill in forms", info: "It puts your details and answers in a form when you press its button. You press Submit.") { onOff("Fill in forms", jobs.helperOn) { if $0 { jobs.connect(); if jobs.helperOn { open = "Add it to Chrome" } } else { jobs.disconnect() } } }
+                if jobs.helperOn {
+                    Fold(icon: "plus.app", name: "Add it to Chrome", says: "3 steps", open: $open) {
+                        VStack(alignment: .leading, spacing: 8) { step(1, "Open chrome://extensions, in the profile you apply from"); step(2, "Switch on Developer mode"); step(3, "Drag the folder \"Chrome helper\" onto that page"); Pill(text: "Show the folder", icon: "folder") { jobs.showHelper() }.padding(.leading, 26) }.frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+                Setting(icon: "globe", name: "Open forms in") { Menu(jobs.browsers.first { $0.folder == r.browser }?.name ?? "Your usual browser") { Button("Your usual browser") { jobs.rules.browser = "" }; ForEach(jobs.browsers, id: \.folder) { b in Button("Chrome, \(b.name)") { jobs.rules.browser = b.folder } } }.menuStyle(.borderlessButton).fixedSize() }
             }
-            row("Open forms in") { Menu(jobs.browsers.first { $0.folder == jobs.rules.browser }?.name ?? "Your usual browser") { Button("Your usual browser") { jobs.rules.browser = "" }; ForEach(jobs.browsers, id: \.folder) { b in Button("Chrome, \(b.name)") { jobs.rules.browser = b.folder } } }.menuStyle(.borderlessButton).fixedSize(); Spacer() }
+        } _: {
+            section("What you want") {
+                LongText(hint: "Roles, places and what to leave out", name: "What you want", text: $jobs.rules.roles).padding(12)
+                Tags(icon: "eye.slash", name: "Never show") {
+                    ForEach(r.avoid, id: \.self) { c in Tag(text: c) { jobs.rules.avoid.removeAll { $0 == c } } }
+                    AddBox(hint: "Add a company", name: "Never show", text: $never, add: avoid)
+                }
+                Setting(icon: "building.2", name: "Also search", info: "The job board of a company. It is added when it has a job you could do from India.") {
+                    if jobs.work == .add { ProgressView().controlSize(.small) } else if !company.isEmpty { LinkText(text: "Add", action: add) }
+                    AddBox(hint: "Add a company", name: "Also search", text: $company, add: add)
+                }
+            }
+            section("On every application") {
+                Fold(icon: "person", name: "You", says: [a.first, a.last].filter { !$0.isEmpty }.joined(separator: " "), isMissing: [a.first, a.last, a.email, a.phone].contains(""), open: $open) { field("First name", \.first); field("Last name", \.last); field("Email", \.email); field("Phone", \.phone) }
+                Fold(icon: "mappin", name: "Place", says: [a.city, a.country].filter { !$0.isEmpty }.joined(separator: ", "), isMissing: a.city.isEmpty || a.country.isEmpty, open: $open) { field("City", \.city); field("Country", \.country) }
+                Fold(icon: "link", name: "Links", says: [("LinkedIn", a.linkedin), ("GitHub", a.github), ("Website", a.website)].filter { !$0.1.isEmpty }.map(\.0).joined(separator: ", "), open: $open) { field("LinkedIn", \.linkedin); field("GitHub", \.github); field("Website", \.website) }
+            }
         }
+        section("Your answers", note: "Only on this Mac, not sent to Claude") {
+            if a.answers.isEmpty { Text("Nothing yet").font(.system(size: 13)).foregroundStyle(Ink.quiet).frame(maxWidth: .infinity, minHeight: 44) }
+            ForEach(Array(a.answers.enumerated()), id: \.element.id) { i, s in if i > 0 { Line() }; AnswerRow(question: bind(s.id, \.question), answer: bind(s.id, \.answer)) { jobs.about.answers.removeAll { $0.id == s.id } } }
+        } trailing: { LinkText(text: "Add") { jobs.about.answers.append(.init()) } }
     }
     private func add() { jobs.addCompany(company); company = "" }
+    private func avoid() { let n = never.trimmingCharacters(in: .whitespaces); if !n.isEmpty, !jobs.rules.avoid.contains(n) { jobs.rules.avoid.append(n) }; never = "" }
+    private func step(_ n: Int, _ s: String) -> some View { HStack(spacing: 8) { Text("\(n)").font(.system(size: 11, weight: .semibold)).foregroundStyle(Ink.link).frame(width: 18, height: 18).background(Circle().fill(Ink.link.opacity(0.15))); Text(s).font(.system(size: 12.5)).foregroundStyle(Ink.normal).textSelection(.enabled).fixedSize(horizontal: false, vertical: true) } }
     private func bind(_ id: UUID, _ k: WritableKeyPath<About.Standard, String>) -> Binding<String> { Binding(get: { jobs.about.answers.first { $0.id == id }?[keyPath: k] ?? "" }, set: { v in if let i = jobs.about.answers.firstIndex(where: { $0.id == id }) { jobs.about.answers[i][keyPath: k] = v } }) }
-    private func field(_ name: String, _ k: WritableKeyPath<About, String>) -> some View { row(name) { TextField("", text: Binding(get: { jobs.about[keyPath: k] }, set: { jobs.about[keyPath: k] = $0 })).foregroundStyle(Ink.strong).modifier(TallBox()).accessibilityLabel(name) } }
+    private func field(_ name: String, _ k: WritableKeyPath<About, String>) -> some View { Field(name, Binding(get: { jobs.about[keyPath: k] }, set: { jobs.about[keyPath: k] = $0 })) }
     private func time(_ i: Int) -> some View { TimePick(minutes: jobs.rules.searches[i], name: i == 0 ? "First search" : "Second search") { var l = jobs.rules.searches; l[i] = $0; jobs.rules.searches = l } }
-    private func number(_ v: Int?, _ set: @escaping (Int?) -> Void) -> some View { TextField("Any", text: Binding(get: { v.map(String.init) ?? "" }, set: { t in if let n = Int(t), n >= 0 { set(n) } else if t.isEmpty { set(nil) } })).foregroundStyle(Ink.strong).box(always: true).frame(width: 60) }
+}
+
+/// Reads like text. It becomes a box under the pointer.
+private struct AnswerRow: View {
+    @Binding var question: String
+    @Binding var answer: String
+    let remove: () -> Void
+    @State private var on = false
+    var body: some View {
+        HStack(spacing: 10) {
+            TextField("Question", text: $question).foregroundStyle(Ink.normal).box().frame(maxWidth: .infinity)
+            TextField("", text: $answer, prompt: Text("Not answered yet").foregroundColor(Ink.needs)).foregroundStyle(Ink.strong).box().frame(maxWidth: .infinity).accessibilityLabel("Answer to \(question)")
+            IconButton(icon: "xmark", name: "Remove", action: remove).opacity(on ? 1 : 0.35)
+        }.font(.system(size: 13)).padding(.leading, 6).padding(.trailing, 8).frame(height: 40).onHover { on = $0 }
+    }
 }

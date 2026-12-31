@@ -418,21 +418,23 @@ private struct ChangeView: View {
 struct ProfileFolders: View {
     @ObservedObject var profile: ProfileModel
     var body: some View {
-        section("Where your profile is") {
-            place("Portfolio", \.portfolio, "A site with src/data/projects.json"); place("Resumes", \.resumes, "A folder with .tex files"); place("LinkedIn texts", \.linkedin, "A folder with 05-projects.md"); place("GitHub profile", \.github, "The repository with your profile README")
-            ForEach(profile.saved.paths.projects, id: \.self) { f in row(f == profile.saved.paths.projects.first ? "Project folders" : "") { Text(f).foregroundStyle(Ink.normal); LinkText(text: "Remove", color: Ink.quiet) { profile.saved.paths.projects.removeAll { $0 == f }; profile.look() }; Spacer() } }
-            row(profile.saved.paths.projects.isEmpty ? "Project folders" : "") { LinkText(text: "Add a folder") { folder { let t = tilde($0); if !profile.saved.paths.projects.contains(t) { profile.saved.paths.projects.append(t) }; profile.look() } }; Spacer() }
-            if !profile.saved.leftOut.isEmpty { row("Left out") { Flow { ForEach(profile.saved.leftOut, id: \.self) { r in ChipButton(text: (r as NSString).lastPathComponent, icon: "arrow.uturn.backward") { profile.saved.leftOut.removeAll { $0 == r } } } } } }
-            if !profile.saved.fine.isEmpty { row("Marked as fine") { Text("\(profile.saved.fine.count)").foregroundStyle(Ink.normal); LinkText(text: "Show them again") { profile.saved.fine = [] }; Spacer() } }
+        let s = profile.saved
+        columns {
+            section("Where your profile is") {
+                place("globe", "Portfolio", \.portfolio, "A site with src/data/projects.json"); place("doc.text", "Resumes", \.resumes, "A folder with .tex files"); place("text.bubble", "LinkedIn texts", \.linkedin, "A folder with 05-projects.md"); place("person.crop.square", "GitHub profile", \.github, "The repository with your profile README")
+            }
+        } _: {
+            section("Your projects") {
+                Tags(icon: "folder", name: "Folders", info: "Folders with your repositories in them.") {
+                    ForEach(s.paths.projects, id: \.self) { f in Tag(text: f) { profile.saved.paths.projects.removeAll { $0 == f }; profile.look() } }
+                    ChipButton(text: "Add a folder") { folder { let t = tilde($0); if !profile.saved.paths.projects.contains(t) { profile.saved.paths.projects.append(t) }; profile.look() } }
+                }
+                if !s.leftOut.isEmpty { Tags(icon: "eye.slash", name: "Left out", info: "Click the cross to have it suggested again.") { ForEach(s.leftOut, id: \.self) { r in Tag(text: (r as NSString).lastPathComponent) { profile.saved.leftOut.removeAll { $0 == r } } } } }
+                if !s.fine.isEmpty { Setting(icon: "checkmark.circle", name: "Marked as fine") { Text("\(s.fine.count)").foregroundStyle(Ink.quiet); LinkText(text: "Show again") { profile.saved.fine = [] } } }
+            }
         }
     }
-    private func place(_ name: String, _ k: WritableKeyPath<ProfilePaths, String>, _ what: String) -> some View {
-        let v = profile.saved.paths[keyPath: k]
-        return row(name) {
-            Text(v.isEmpty ? what : v).foregroundStyle(v.isEmpty ? Ink.quiet : Ink.normal).lineLimit(1).truncationMode(.middle)
-            LinkText(text: v.isEmpty ? "Choose" : "Change") { folder { profile.saved.paths[keyPath: k] = tilde($0); profile.look() } }
-            if !v.isEmpty { LinkText(text: "Remove", color: Ink.quiet) { profile.saved.paths[keyPath: k] = ""; profile.look() } }
-            Spacer()
-        }
+    private func place(_ icon: String, _ name: String, _ k: WritableKeyPath<ProfilePaths, String>, _ what: String) -> some View {
+        FolderSetting(icon: icon, name: name, path: profile.saved.paths[keyPath: k], needs: what) { profile.saved.paths[keyPath: k] = $0; profile.look() }
     }
 }

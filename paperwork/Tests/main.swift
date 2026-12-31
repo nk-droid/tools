@@ -398,15 +398,48 @@ final class Quiet: NSWindow { override var canBecomeKey: Bool { true } }
     }
 
     /// Clicks and types in the real window, which is off the screen and doesn't take the keyboard.
+    /// A window nobody sees, and someone who clicks and types in it.
+    @MainActor final class Hand {
+        let w = Quiet(contentRect: NSRect(x: -20000, y: -20000, width: 1240, height: 800), styleMask: [.borderless], backing: .buffered, defer: false)
+        init(_ m: Model) { w.contentView = NSHostingView(rootView: Root(model: m)); w.orderFrontRegardless(); w.makeKey() }
+        func spin(_ s: Double = 0.25) { RunLoop.main.run(until: Date().addingTimeInterval(s)) }
+        func send(_ t: NSEvent.EventType, _ x: Double, _ y: Double) { w.sendEvent(NSEvent.mouseEvent(with: t, location: NSPoint(x: x, y: 800 - y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!) }
+        func click(_ x: Double, _ y: Double) { send(.leftMouseDown, x, y); spin(0.05); send(.leftMouseUp, x, y); spin() }
+        func type(_ s: String, enter: Bool = false) {
+            guard let t = w.firstResponder as? NSTextView else { return check(false, "There is something to type \"\(s)\" in") }
+            t.selectAll(nil); t.insertText(s, replacementRange: t.selectedRange()); spin()
+            if enter { t.doCommand(by: #selector(NSResponder.insertNewline(_:))); spin() }
+        }
+    }
+    /// The three pages of settings.
+    static func settings() {
+        _ = NSApplication.shared; NSApp.setActivationPolicy(.accessory); NSApp.appearance = NSAppearance(named: .darkAqua)
+        let m = Model(); Sample.fill(m, ""); m.tab = .settings; m.settings = .invoices; let h = Hand(m); h.spin(0.6)
+        // Invoices. What you fill in once opens on a click, one at a time.
+        h.click(420, 128); h.click(520, 164); h.type("Asha R. Rao"); equal(m.details.name, "Asha R. Rao", "Opened it and changed the name"); h.click(420, 128); h.click(420, 172); h.click(520, 215); h.type("Harbour Museum\nPier 3"); equal(m.details.billTo, "Harbour Museum\nPier 3", "Changed who pays"); h.click(420, 172)
+        h.click(1050, 128); h.type("650"); equal(m.details.rate, 650, "A rate"); h.type("abc"); equal(m.details.rate, 650, "Nonsense is ignored"); h.type(""); equal(m.details.rate, 650, "It always has one"); h.click(1050, 172); h.type(""); equal(m.details.usualHours, nil, "Usual hours can be left empty"); h.type("45"); equal(m.details.usualHours, 45, "Or not")
+        h.click(1100, 260); h.type("40"); equal(m.details.dueDay, 31, "No day after the 31st"); h.click(1075, 348); h.type("14"); equal(m.details.payIn, 14, "Late sooner")
+        h.click(1005, 304); h.type("1"); equal(m.details.remindDay, 1, "A day for the reminder"); h.type("15"); equal(m.details.remindDay, 15, "And a longer one"); check(m.details.remindSince.timeIntervalSinceNow > -5, "It counts from now on"); h.type("40"); equal(m.details.remindDay, 31, "Not past the 31st"); h.type(""); equal(m.details.remindDay, nil, "And took it away")
+        h.click(560, 436); h.type("Invoice {number}, Asha"); equal(m.details.file, "Invoice {number}, Asha", "The name of the file"); h.click(525, 524); equal(m.details.workFolders, [], "Removed a folder")
+        var login = 0; m.toggleLogin = { login += 1; m.opensAtLogin.toggle() }; h.click(1133, 45); check(login == 1 && m.opensAtLogin, "Opens at login"); h.click(1101, 45); check(h.w.childWindows?.count == 1, "The small i says more"); h.w.childWindows?.forEach { $0.close() }; h.spin()
+        // Jobs.
+        h.click(403, 45); equal(m.settings, .jobs, "Went to those of jobs"); h.click(670, 128); equal(m.jobs.rules.on, false, "No search every day"); h.click(670, 128); equal(m.jobs.rules.on, true, "And again")
+        h.click(600, 216); h.type("9"); equal(m.jobs.rules.perDay, 5, "At most 5 drafts a day"); h.type("0"); equal(m.jobs.rules.perDay, 0, "Or none"); h.click(600, 260); h.type(""); equal(m.jobs.rules.minimum, nil, "Any pay")
+        h.click(900, 145); h.spin(); let box = h.w.firstResponder as? NSTextView; equal(box?.selectedRange(), NSRange(location: (m.jobs.rules.roles as NSString).length, length: 0), "Opens with nothing selected, so one key can't wipe it"); h.type("Maps, remote only"); equal(m.jobs.rules.roles, "Maps, remote only", "Changed what I want"); (h.w.firstResponder as? NSTextView)?.doCommand(by: #selector(NSResponder.cancelOperation(_:))); h.spin(0.4); h.click(1075, 198); h.type(" Kiteday ", enter: true); equal(m.jobs.rules.avoid, ["Old Employer", "Kiteday"], "Another company to leave out")
+        h.click(1075, 198); h.type("Kiteday", enter: true); equal(m.jobs.rules.avoid.count, 2, "Not twice"); m.jobs.rules.avoid.removeLast(); h.spin(); h.click(996, 198); equal(m.jobs.rules.avoid, [], "Clicked the cross of one")
+        h.click(950, 330); h.click(1000, 366); h.type("Usha"); equal(m.jobs.about.first, "Usha", "Changed the first name"); h.click(950, 330)
+        h.click(900, 566); h.type("15 days"); equal(m.jobs.about.answers.first?.answer, "15 days", "Changed an answer"); h.click(1129, 607); equal(m.jobs.about.answers.map(\.question).contains("Expected salary"), false, "Removed one"); h.click(1134, 532); equal(m.jobs.about.answers.last?.question, "", "Added one")
+        h.click(670, 392); equal(m.jobs.helperOn, false, "The helper is off"); h.click(670, 392); equal(m.jobs.helperOn, true, "And on")
+        // Profile.
+        h.click(545, 45); equal(m.settings, .profile, "Went to those of the profile"); h.click(680, 128); equal(m.profile.saved.paths.portfolio, "", "No portfolio"); h.click(1015, 128); equal(m.profile.saved.paths.projects, [], "No folder with projects")
+    }
     static func window() {
         _ = NSApplication.shared; NSApp.setActivationPolicy(.accessory); NSApp.appearance = NSAppearance(named: .darkAqua)
         let m = Model(); m.discard = { try? fm.removeItem(atPath: $0) }; Sample.fill(m, ""); m.details.folder = tmp + "/made"
-        let w = Quiet(contentRect: NSRect(x: -20000, y: -20000, width: 1240, height: 800), styleMask: [.borderless], backing: .buffered, defer: false), v = NSHostingView(rootView: Root(model: m)); w.contentView = v; w.orderFrontRegardless(); w.makeKey()
-        func spin(_ s: Double = 0.25) { RunLoop.main.run(until: Date().addingTimeInterval(s)) }
-        var height = 800.0
-        @MainActor func send(_ t: NSEvent.EventType, _ x: Double, _ y: Double) { w.sendEvent(NSEvent.mouseEvent(with: t, location: NSPoint(x: x, y: height - y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!) }
-        @MainActor func click(_ x: Double, _ y: Double) { send(.leftMouseDown, x, y); spin(0.05); send(.leftMouseUp, x, y); spin() }
-        @MainActor func type(_ s: String) { guard let t = w.firstResponder as? NSTextView else { return check(false, "There is something to type \"\(s)\" in") }; t.selectAll(nil); t.insertText(s, replacementRange: t.selectedRange()); spin() }
+        let hand = Hand(m), w = hand.w; func spin(_ s: Double = 0.25) { hand.spin(s) }
+        @MainActor func send(_ t: NSEvent.EventType, _ x: Double, _ y: Double) { hand.send(t, x, y) }
+        @MainActor func click(_ x: Double, _ y: Double) { hand.click(x, y) }
+        @MainActor func type(_ s: String) { hand.type(s) }
         spin(0.6)
         click(566, 226); type("4:30"); check(m.open!.rows[0].hours == 4.5 && !m.open!.rows[0].guess, "Typed hours"); type("abc"); check(m.open!.rows[0].hours == 4.5, "Nonsense is ignored"); type("5")
         click(632, 226); type("650"); check(m.open!.rows[0].rate == 650, "Typed a rate")
@@ -423,11 +456,7 @@ final class Quiet: NSWindow { override var canBecomeKey: Bool { true } }
             let was = m.invoices, id = m.openID!; for (i, ago) in [(0, 45), (1, 40)] { let o = m.invoices[i]; m.invoices[i].imported = false; m.invoices[i].saved = .init(at: .whole, file: "", number: o.number, date: o.date, rows: o.rows); m.invoices[i].sent = Day.today.adding(-ago) }; spin()
             m.copy = { _ in }; click(620, 94); equal(m.invoices[0].asked, .today, "Copied a reminder"); click(725, 94); equal(m.invoices.map(\.paid), [.today, nil, nil], "Marked one as paid above the invoice"); click(725, 94); equal(m.invoices[1].paid, nil, "The next one doesn't go with it"); spin(1.1); click(300, 94); equal(m.open?.number, 8, "A click opens it"); m.invoices = was; m.show(id); spin()
         }
-        click(90, 172); check(m.tab == .profile, "Went to Profile"); click(90, 774); check(m.tab == .settings && m.settings == .profile, "Went to Settings, to those of the profile"); click(426, 94); check(m.settings == .invoices, "And to those of invoices"); click(700, 181); type("Asha R. Rao"); check(m.details.name == "Asha R. Rao", "Changed the name on invoices")
-        do {
-            height = 1250; w.setContentSize(NSSize(width: 1240, height: height)); spin(); click(520, 937); type("1"); equal(m.details.remindDay, 1, "Typed a day"); type("15"); equal(m.details.remindDay, 15, "And a longer one"); check(m.details.remindSince.timeIntervalSinceNow > -5, "It counts from now on")
-            type("40"); equal(m.details.remindDay, 31, "Not past the 31st"); type(""); equal(m.details.remindDay, nil, "And took it away"); height = 800; w.setContentSize(NSSize(width: 1240, height: height)); spin()
-        }
+        click(90, 172); check(m.tab == .profile, "Went to Profile"); click(90, 774); check(m.tab == .settings && m.settings == .profile, "Went to Settings, to those of the profile")
         let letter = tmp + "/made/Letter.pdf"; m.jobs.place = { _ in URL(fileURLWithPath: letter) }; Sample.jobs(m.jobs, "jobletter"); m.tab = .jobs; spin(); click(1162, 407); check(PDFDocument(url: URL(fileURLWithPath: letter))?.string?.contains("Fernway is a trail map") == true, "Saved a letter as a PDF")
         m.tab = .profile; Sample.profile(m.profile, "draft"); spin(); click(1060, 171); type("Seats for Theatres"); check(m.profile.drafts.first?.kicker == "Seats for Theatres", "Changed a draft"); click(1116, 103); check(m.profile.drafts.first?.places.contains("resume:Maps.tex") == true || m.profile.shownPlace == "resume:Maps.tex", "Picked another resume")
         m.profile.saved.drafts = []; m.profile.pick = nil; Sample.profile(m.profile, ""); spin(); click(750, 308); check(m.profile.pick == .remove("Fernway") && m.profile.removeFrom.count == 4, "Clicked the cross: \(m.profile.removeFrom)"); click(506, 341); check(m.profile.pick == .remove("Birdbook") && m.profile.removeFrom == ["linkedin"], "Clicked one place"); click(1209, 30); check(m.profile.pick == nil, "Closed it")
@@ -437,7 +466,7 @@ final class Quiet: NSWindow { override var canBecomeKey: Bool { true } }
 MainActor.assumeIsolated {
     switch part {
     case "invoice": Parts.invoice(); case "page": Parts.page(); case "log": Parts.log(); case "finds": Parts.finds()
-    case "model": Parts.model(); case "places": Parts.placesPart(); case "profile": Parts.profile(); case "removing": Parts.removing(); case "resume": Parts.resume(); case "window": Parts.window()
+    case "model": Parts.model(); case "places": Parts.placesPart(); case "profile": Parts.profile(); case "removing": Parts.removing(); case "resume": Parts.resume(); case "window": Parts.window(); case "settings": Parts.settings()
     case "jobs": Parts.jobs(); case "answers": Parts.answers(); case "tailor": Parts.tailor(); case "search": Parts.search(); case "prepare": Parts.prepare(); case "helper": Parts.helper()
     default: check(false, "There is no part \(part)")
     }

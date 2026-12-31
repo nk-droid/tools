@@ -112,16 +112,16 @@ struct ChipButton: View {
 
 /// Text that can be typed into, with a box that shows when the pointer is over it.
 struct Box: ViewModifier {
-    var wrong = false, always = false
+    var wrong = false, always = false, height: CGFloat = 28
     @State private var on = false
     @FocusState private var typing: Bool
     func body(content: Content) -> some View {
-        content.focused($typing).textFieldStyle(.plain).padding(.horizontal, 8).frame(height: 28)
+        content.focused($typing).textFieldStyle(.plain).padding(.horizontal, 8).frame(height: height)
             .background(RoundedRectangle(cornerRadius: 7).fill(Color.white.opacity(typing ? 0.1 : on || always ? 0.06 : 0)))
             .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(wrong ? Ink.needs : typing ? Ink.link.opacity(0.8) : .clear, lineWidth: 1)).onHover { on = $0 }
     }
 }
-extension View { func box(wrong: Bool = false, always: Bool = false) -> some View { modifier(Box(wrong: wrong, always: always)) } }
+extension View { func box(wrong: Bool = false, always: Bool = false, height: CGFloat = 28) -> some View { modifier(Box(wrong: wrong, always: always, height: height)) } }
 
 /// One fact with its name above it.
 struct Tile<C: View>: View {
@@ -138,6 +138,7 @@ struct Tile<C: View>: View {
 /// Puts things next to each other and goes on below when there is no more room.
 struct Flow: Layout {
     var gap: CGFloat = 6, rows = Int.max
+    var atEnd = false                       // against the right side
     private func place(_ width: CGFloat, _ s: Subviews) -> ([CGRect?], CGFloat) {
         var x: CGFloat = 0, y: CGFloat = 0, high: CGFloat = 0, row = 1, out: [CGRect?] = []
         for v in s {
@@ -146,6 +147,7 @@ struct Flow: Layout {
             if row > rows { out.append(nil); continue }
             out.append(CGRect(x: x, y: y, width: z.width, height: z.height)); x += z.width + gap; high = max(high, z.height)
         }
+        if atEnd { let ends = Dictionary(grouping: out.compactMap { $0 }, by: \.minY).mapValues { $0.map(\.maxX).max()! }; out = out.map { r in r.map { $0.offsetBy(dx: width - ends[$0.minY]!, dy: 0) } } }
         return (out, out.compactMap { $0?.maxY }.max() ?? 0)
     }
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { let w = proposal.width ?? 500; return CGSize(width: w, height: place(w, subviews).1) }
