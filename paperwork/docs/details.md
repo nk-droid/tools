@@ -81,7 +81,16 @@ Only projects inside your **work folders** are offered for an invoice. A project
 
 Claude Code deletes its history after about a month. So Paperwork writes down each day in a log of its own, and a day in it never gets shorter.
 
-Each row remembers which project and days it came from. What is on an invoice isn't found again, on this one or a later one. If you do more on the same day, only the rest is offered, and it goes into the same row. A project keeps the name you give its row. **Never suggest this** hides one, and Settings brings it back.
+Each row remembers which project and days it came from. What is on an invoice isn't found again, on this one or a later one.
+
+**Sync** works on drafts and on saved invoices, up to the last day of **Work from**. An invoice can so be made early and brought up to date before it is sent.
+
+- New hours go into the row of the same project or meeting, on top of what is there. That is also so when you typed the hours yourself.
+- They are rounded together with the hours before them. Less than what makes half an hour waits, so syncing every day doesn't add up to more than you worked.
+- Rows you typed without a project are never changed, and a new project waits under **Found** until you add it.
+- Nothing on an invoice changes without a click, and **Undo** takes a sync back.
+
+A project keeps the name you give its row. **Never suggest this** hides one, and Settings brings it back.
 
 ## The page
 
@@ -89,8 +98,8 @@ It has the form of the invoices it was made after: A4, with your details, who it
 
 - Long names go on to a second line. With many rows, the rows first move closer together, and then the invoice gets a second page. The page with the total always has a row.
 - An invoice can't be saved without rows, with a row that has no name or no hours, or with a number that exists already.
-- Saving again replaces the PDF that Paperwork made for that invoice, and the old one goes to the Trash. A file with that name from anywhere else is left alone.
-- When something on the page changes after saving, it says **Changed since the PDF**.
+- Saving again replaces the PDF that Paperwork made for that invoice, and the old one goes to the Trash, also when the number has changed. A file with that name from anywhere else is left alone.
+- When something on the page changes after saving, it says **Changed since the PDF**. **Undo changes** puts back the number, the date and the rows that are in it.
 
 ## Old invoices
 

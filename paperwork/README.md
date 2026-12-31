@@ -59,11 +59,13 @@ LinkedIn, Naukri, Cutshort, Instahyre, Wellfound and similar sites don't allow p
 | Change a row | Type in it. Hours can be `4.5`, `4:30`, `4h 30m` or `45m` |
 | Move or remove a row | Drag it by the lines on the left, or click the cross. **Undo** is at the bottom |
 | Use last month's rows | **Copy rows from**, then fill in the hours |
+| Take in what you did since | **Sync**. It reads your sessions, commits and calendar again, and adds new hours to the rows they belong to. **+2 h** on a row adds only those |
 | Send it | **Save PDF**, then **Show in Finder** |
+| Change one you saved | Change anything, then **Save again**. **Undo changes** goes back to what is in the PDF |
 
 Hours from sessions are marked **estimate** until you change them or click the mark. They are never rounded up to reach your usual hours.
 
-![Found work goes on an invoice, the PDF is saved, and a project is written up for the portfolio](docs/paperwork.gif)
+![Found work goes on an invoice and the PDF is saved, later hours are synced into it, and a project is written up for the portfolio](docs/paperwork.gif)
 
 ## Profile
 
@@ -83,6 +85,7 @@ LinkedIn doesn't allow programs to change a profile, so its text is only copied 
 |---|---|
 | Command + N | New invoice |
 | Command + Return | Add a row |
+| Command + R | Sync |
 | Command + S | Save the PDF |
 | Command + 1, 2, 3 | Jobs, Invoices, Profile |
 | Command + comma | Settings |
