@@ -6,11 +6,14 @@ import SwiftUI
     struct Saved: Codable, Equatable {
         var paths = ProfilePaths(), leftOut: [String] = [], fine: [String] = [], drafts: [WriteUp] = []
         var unpublished: [String: Changed] = [:]        // by repository
+        var gone: [String]?                             // removed here, and still to be removed on LinkedIn by hand
     }
     /// What was changed from here in a repository, and in which files. Other changes in it are left alone.
     struct Changed: Codable, Equatable { var what: [String] = [], files: Set<String> = [] }
     struct Publish: Identifiable, Equatable { var repo: String, name: String, files: [String], message: String, behind: Bool, ahead: Int, others = 0; var id: String { repo } }
-    enum Pick: Equatable { case draft(UUID), mismatch(String) }
+    enum Pick: Equatable { case draft(UUID), mismatch(String), remove(String), removed(String) }
+    /// What removing a project does beyond the lists: the repositories on GitHub it changes, by path, and files that still name it.
+    struct Reach: Equatable { var repos: [String: String] = [:], mentions: [String] = [] }
 
     @Published var saved = Saved() { didSet { if saved != oldValue, !isSample { Files.write("profile.json", saved) } } }
     @Published var places: [Place] = []
@@ -24,6 +27,8 @@ import SwiftUI
     @Published var note: Note?
     @Published var canUndo = false
     @Published var asksPublish: Publish?
+    @Published var removeFrom: Set<String> = []         // the places that are chosen
+    @Published var reach: Reach?
     var isSample = false
     private var l0: [Place] = []
     private var running: [String: Process] = [:], backup: [(path: String, old: Data?, new: Data?)] = [], kept: Saved?, noteTimer: Timer?, looks = false, again = false, freshAt = Date.distantPast, freshFor: ProfilePaths?
@@ -33,10 +38,12 @@ import SwiftUI
     var toPaste: [WriteUp] { saved.drafts.filter { $0.applied != nil && $0.toPaste } }
     var fresh: [Places.Repo] { let d = Set(saved.drafts.map(\.repo)); return allFresh.filter { !saved.leftOut.contains($0.path) && !d.contains($0.path) } }
     /// Next to Profile in the side bar.
-    var waiting: Int { mismatches.count + drafts.count + toPaste.count + publish.count }
+    var gone: [String] { saved.gone ?? [] }
+    var waiting: Int { mismatches.count + drafts.count + toPaste.count + gone.count + publish.count }
     var needs: [Model.Need] {
         var l: [Model.Need] = []
         if !toPaste.isEmpty { l.append(.init(text: "\(toPaste.count == 1 ? toPaste[0].name + " is" : "\(toPaste.count) texts are") ready to paste on LinkedIn", page: "profile", from: .today)) }
+        if !gone.isEmpty { l.append(.init(text: "\(gone.count == 1 ? gone[0] + " has" : "\(gone.count) projects have") to be removed on LinkedIn", page: "profile", from: .today)) }
         for p in publish { l.append(.init(text: "\(p.name) changes aren't published", page: "profile", from: .today)) }
         return l
     }
@@ -143,7 +150,7 @@ import SwiftUI
     }
 
     /// Writes the files. Resumes are built first, and nothing is changed when one of them doesn't work out.
-    private func apply(_ new: [(Place, String)], done: String, what: String, then: @escaping () -> Void = {}) {
+    private func apply(_ new: [(Place, String)], done: String, what: String, publish out: Bool = false, then: @escaping () -> Void = {}) {
         guard working.isEmpty else { return }
         working = new.contains { $0.0.kind == .resume } ? "Building your resume" : "Saving"
         let paths = saved.paths
@@ -168,15 +175,93 @@ import SwiftUI
             DispatchQueue.main.async { [self] in
                 working = ""
                 if let problem { look(); return tell(problem, problem: true) }
-                kept = saved; then()
+                let earlier = Set(saved.unpublished.keys); kept = saved; then()
                 for (r, l) in repos {
-                    if saved.unpublished[r]?.what.contains(what) != true { saved.unpublished[r, default: .init()].what.append(what) }
+                    if what.hasPrefix("removed "), let i = saved.unpublished[r]?.what.firstIndex(of: "added " + what.dropFirst(8)) { saved.unpublished[r]!.what.remove(at: i) }       // nobody saw it
+                    else if saved.unpublished[r]?.what.contains(what) != true { saved.unpublished[r, default: .init()].what.append(what) }
                     saved.unpublished[r, default: .init()].files.formUnion(l.map { String($0.dropFirst(r.count + 1)) })
                 }
+                if out, !repos.isEmpty { return send(repos.keys.sorted(), earlier, done) }
                 canUndo = true; tell(done, undo: true); look()
             }
         }
     }
+    // MARK: Removing
+
+    /// Shows what goes when a project is removed from one place, or from all of them. Nothing changes yet.
+    func askRemove(_ name: String, from id: String? = nil) {
+        removeFrom = id.map { [$0] } ?? Set(places.filter { $0.shows(name) != nil && !Remove.isOnly(name, $0) }.map(\.id))
+        shownPlace = id; pick = .remove(name); findReach()
+    }
+    func toggleRemove(_ id: String) { if removeFrom.remove(id) == nil { removeFrom.insert(id) }; shownPlace = id; findReach() }
+    private func findReach() {
+        guard !isSample, case .remove(let name) = pick else { return }
+        let ids = removeFrom, l = places.filter { ids.contains($0.id) && $0.shows(name) != nil }, p = saved.paths
+        reach = nil
+        DispatchQueue.global(qos: .userInitiated).async {
+            let files = l.flatMap { x in [x.path] + (x.kind == .resume ? [String(x.path.dropLast(4)) + ".pdf"].flatMap { [$0] + Places.copies(of: $0, p) } : []) }
+            let repos = Set(files.compactMap(Git.root)).compactMap { r in Git.link(r).map { (r, Self.name(r, $0)) } }, r = Reach(repos: Dictionary(uniqueKeysWithValues: repos), mentions: Remove.mentions(name, l, p))
+            DispatchQueue.main.async { [self] in if pick == .remove(name), removeFrom == ids { reach = r } }
+        }
+    }
+    /// Takes it out of the chosen places. With `publish` it also goes to GitHub, after what is newer there was fetched.
+    func remove(publish out: Bool) {
+        guard case .remove(let name) = pick, working.isEmpty, let reach else { return }
+        let l = places.filter { removeFrom.contains($0.id) && $0.shows(name) != nil }
+        guard !l.isEmpty else { return tell("Choose where to remove it first", problem: true) }
+        if let p = l.first(where: { Remove.isOnly(name, $0) }) { shownPlace = p.id; return tell("\(p.name): it's the only project there", problem: true) }
+        let new = l.compactMap { p in Remove.new(name, p).map { (p, $0) } }
+        guard new.count == l.count else { let bad = l.first { p in !new.contains { $0.0.id == p.id } }!; shownPlace = bad.id; return tell("Couldn't find where \(name) ends in \(bad.name). Change that file by hand", problem: true) }
+        let go = { [self] in
+            apply(new, done: "Removed \(name) from \(l.count == 1 ? l[0].name : count(l.count, "place"))", what: "removed \(name.lowercased())", publish: out) { [self] in
+                if l.contains(where: { $0.kind == .linkedin && $0.shows(name) == true }) {
+                    if let i = saved.drafts.firstIndex(where: { $0.toPaste && same($0.name, name) }) { saved.drafts[i].toPaste = false } else if !gone.contains(name) { saved.gone = gone + [name] }     // it may never have been pasted
+                }
+                // It was on purpose, so it isn't something that doesn't agree.
+                let main = l.contains { $0.kind == .portfolio }
+                let fine = main ? places.filter { $0.shows(name) == true && !l.contains($0) }.map { "extra|\($0.id)|" } : l.filter { [.linkedin, .github].contains($0.kind) }.map { "missing|\($0.id)|" }
+                saved.fine += fine.map { $0 + bare(name) }.filter { !saved.fine.contains($0) }
+                pick = reach.mentions.isEmpty ? nil : .removed(name)
+            }
+        }
+        guard out, !reach.repos.isEmpty else { return go() }
+        working = "Checking GitHub"
+        DispatchQueue.global(qos: .userInitiated).async {
+            let why = reach.repos.keys.sorted().lazy.compactMap(Self.catchUp).first
+            DispatchQueue.main.async { [self] in working = ""; if let why { tell(why, problem: true); look() } else { go() } }
+        }
+    }
+    /// Takes in what is newer on GitHub, when that is possible without touching anything of yours.
+    nonisolated private static func catchUp(_ repo: String) -> String? {
+        guard Git.run(repo, ["fetch", "--quiet"], seconds: 60).ok else { return "Couldn't reach GitHub, so nothing was changed" }
+        guard (Int(Git.line(repo, ["rev-list", "--count", "HEAD..@{u}"])) ?? 0) > 0 else { return nil }
+        return Git.run(repo, ["merge", "--ff-only", "--quiet", "@{u}"]).ok ? nil : "GitHub has newer changes that don't go together with yours. Pull them first"
+    }
+    /// Publishes what was just changed. A repository with more in it than that is asked about first.
+    private func send(_ repos: [String], _ earlier: Set<String>, _ done: String) {
+        working = "Publishing"
+        let changed = saved.unpublished
+        DispatchQueue.global(qos: .userInitiated).async {
+            var sent: [String] = [], ask: Publish?, why: String?
+            for r in repos {
+                guard let p = Self.state(r, changed[r] ?? .init()) else { continue }
+                if p.ahead > 0 || earlier.contains(r) { ask = ask ?? p } else if let w = Self.push(p) { why = "\(done). \(p.name): \(w.prefix(1).lowercased() + w.dropFirst())" } else { sent.append(r) }
+            }
+            DispatchQueue.main.async { [self] in
+                working = ""; for r in sent { saved.unpublished[r] = nil }
+                if sent.isEmpty { canUndo = true } else { backup = []; canUndo = false }
+                if let why { tell(why, problem: true) } else { tell(sent.isEmpty ? done : done + " and published it", undo: sent.isEmpty) }
+                asksPublish = ask; look()
+            }
+        }
+    }
+    func removedThere(_ name: String) { saved.gone = gone.filter { $0 != name } }
+    /// The list of projects of the person on LinkedIn, found in the other places.
+    var linkedInPage: URL {
+        let who = places.lazy.compactMap { $0.text.firstMatch(of: #/linkedin\.com/in/([\w%-]+)/#) }.first.map { String($0.1) } ?? "me"
+        return URL(string: "https://www.linkedin.com/in/\(who)/details/projects/")!
+    }
+
     /// All of them or none.
     nonisolated private static func write(_ files: [(String, Data)], _ kept: ([(path: String, old: Data?, new: Data?)]) -> Void) -> String? {
         let fm = FileManager.default, stamp = "\(Day.today) \(Int(Date().timeIntervalSince1970))"
@@ -201,6 +286,7 @@ import SwiftUI
             if let d = k.drafts.first(where: { d in d.applied == nil && saved.drafts.first { $0.id == d.id }?.applied != nil }) { pick = .draft(d.id) }
             saved = k
         }
+        if case .removed = pick { pick = nil }
         backup = []; canUndo = false; kept = nil; tell("Put everything back"); look()
     }
 
@@ -217,9 +303,12 @@ import SwiftUI
         let what = c.what, all = Git.run(repo, ["status", "--porcelain", "--untracked-files=no"]).out.split(separator: "\n").map { String($0.dropFirst(3)).trimmingCharacters(in: CharacterSet(charactersIn: "\"")) }
         let files = all.filter(c.files.contains), ahead = Int(Git.line(repo, ["rev-list", "--count", "@{u}..HEAD"])) ?? 0, behind = Int(Git.line(repo, ["rev-list", "--count", "HEAD..@{u}"])) ?? 0
         guard !files.isEmpty || ahead > 0 else { return nil }
-        let many = what.count > 1 ? what.dropLast().joined(separator: ", ") + " and " + what.last! : what.first ?? "updated profile"
-        return .init(repo: repo, name: (repo as NSString).lastPathComponent == (link as NSString).pathComponents.dropLast().last ? "GitHub profile" : (repo as NSString).lastPathComponent.capitalized, files: files, message: many.replacing(#/(, | and )added /#) { String($0.1) }, behind: behind > 0, ahead: ahead, others: all.count - files.count)
+        // "added a, b and removed c"
+        let short = what.enumerated().map { i, w in i > 0 && w.prefix { $0 != " " } == what[i - 1].prefix { $0 != " " } ? String(w.drop { $0 != " " }.dropFirst()) : w }
+        let many = short.count > 1 ? short.dropLast().joined(separator: ", ") + " and " + short.last! : short.first ?? "updated profile"
+        return .init(repo: repo, name: name(repo, link), files: files, message: many, behind: behind > 0, ahead: ahead, others: all.count - files.count)
     }
+    nonisolated private static func name(_ repo: String, _ link: String) -> String { (repo as NSString).lastPathComponent == (link as NSString).pathComponents.dropLast().last ? "GitHub profile" : (repo as NSString).lastPathComponent.capitalized }
     /// Commits and pushes. A site is built first, so a broken one never goes out.
     func publish(_ p: Publish) {
         guard working.isEmpty else { return }

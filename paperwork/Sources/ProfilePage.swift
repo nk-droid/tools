@@ -37,7 +37,7 @@ struct ProfilePage: View {
 private struct Outgoing: View {
     @ObservedObject var profile: ProfileModel
     var body: some View {
-        if !profile.publish.isEmpty || !profile.toPaste.isEmpty {
+        if !profile.publish.isEmpty || !profile.toPaste.isEmpty || !profile.gone.isEmpty {
             VStack(spacing: 4) {
                 Heading(text: "Not public yet", color: Ink.needs)
                 Card {
@@ -57,6 +57,13 @@ private struct Outgoing: View {
                                 if w.showsLink, !w.link.isEmpty { Button("Link") { profile.copy(w.link, "link") } }
                             } primaryAction: { profile.copy(w.post, "description") }.menuStyle(.borderlessButton).fixedSize().font(.system(size: 12, weight: .semibold))
                             Pill(text: "Done", icon: "checkmark") { profile.pasted(w.id) }
+                        }
+                    }
+                    ForEach(Array(profile.gone.enumerated()), id: \.element) { i, n in
+                        if i > 0 || !profile.publish.isEmpty || !profile.toPaste.isEmpty { Line(inset: 44) }
+                        item("minus.circle.fill", "Remove \(n) on LinkedIn", "LinkedIn doesn't let programs do it") {
+                            LinkText(text: "Open LinkedIn") { NSWorkspace.shared.open(profile.linkedInPage) }
+                            Pill(text: "Done", icon: "checkmark") { profile.removedThere(n) }
                         }
                     }
                 }
@@ -125,8 +132,9 @@ private struct Drafts: View {
 /// Which project is where.
 private struct Grid: View {
     @ObservedObject var profile: ProfileModel
+    @State private var width = 0.0
     var body: some View {
-        let l = profile.places
+        let l = profile.places, column = width == 0 ? 66 : min(66, max(40, (width - 32 - 124) / Double(max(1, l.count))))       // the names need some room
         var seen = Set<String>()
         let names = l.flatMap(\.projects).map(\.title).filter { seen.insert(bare($0)).inserted }
         VStack(spacing: 4) {
@@ -135,24 +143,37 @@ private struct Grid: View {
                 HStack(spacing: 0) {
                     Text("Project").padding(.leading, 14); Spacer()
                     ForEach(l) { p in
-                        VStack(spacing: 1) { Text(short(p)).lineLimit(1).minimumScaleFactor(0.8); if p.kind == .resume { Text("resume").font(.system(size: 9)).opacity(0.7) } }.frame(width: 66).help(p.name + (p.changed.map { ", changed \(Day($0).short())" } ?? "") + "\nClick to open the file").onTapGesture { NSWorkspace.shared.open(URL(fileURLWithPath: p.path)) }
+                        VStack(spacing: 1) { Text(short(p)).lineLimit(1).minimumScaleFactor(0.7); if p.kind == .resume { Text("resume").font(.system(size: 9)).opacity(0.7) } }.padding(.horizontal, 2).frame(width: column).help(p.name + (p.changed.map { ", changed \(Day($0).short())" } ?? "") + "\nClick to open the file").onTapGesture { NSWorkspace.shared.open(URL(fileURLWithPath: p.path)) }
                     }
-                }.font(.system(size: 11, weight: .medium)).foregroundStyle(Ink.quiet).padding(.trailing, 8).frame(height: 36)
+                    Color.clear.frame(width: 26)
+                }.font(.system(size: 11, weight: .medium)).foregroundStyle(Ink.quiet).padding(.trailing, 6).frame(height: 36)
                 ForEach(names, id: \.self) { n in
                     Line(inset: 0)
                     HStack(spacing: 0) {
                         Text(n).font(.system(size: 13)).foregroundStyle(Ink.normal).lineLimit(1).padding(.leading, 14); Spacer()
                         ForEach(l) { p in
-                            let s = p.shows(n)
-                            Image(systemName: s == true ? "checkmark.circle.fill" : s == false ? "eye.slash" : "circle").font(.system(size: s == nil ? 8 : 12, weight: .semibold))
-                                .foregroundStyle(s == true ? Ink.good : Ink.quiet.opacity(s == nil ? 0.35 : 0.8)).frame(width: 66).help(s == true ? "On \(p.name)" : s == false ? "In the file of \(p.name), but hidden" : "Not on \(p.name)").accessibilityLabel(s == true ? "On \(p.name)" : s == false ? "Hidden on \(p.name)" : "Not on \(p.name)")
+                            if let s = p.shows(n) { Mark(shown: s, place: p.name, width: column) { profile.askRemove(n, from: p.id) } }
+                            else { Image(systemName: "circle").font(.system(size: 8, weight: .semibold)).foregroundStyle(Ink.quiet.opacity(0.35)).frame(width: column).help("Not on \(p.name)").accessibilityLabel("Not on \(p.name)") }
                         }
-                    }.padding(.trailing, 8).frame(height: 32)
+                        IconButton(icon: "xmark", name: "Remove \(n)") { profile.askRemove(n) }.frame(width: 26)
+                    }.padding(.trailing, 6).frame(height: 32).background(Color.white.opacity(profile.pick == .remove(n) ? 0.06 : 0))
                 }
-            }
+            }.onGeometryChange(for: Double.self) { $0.size.width } action: { width = $0 }
         }
     }
     private func short(_ p: Place) -> String { p.kind == .resume && p.name.count > 11 ? p.name.split(separator: " ").prefix(p.name.count > 16 ? 1 : 2).joined(separator: " ") : p.name }
+}
+
+/// A project in one place. Under the pointer it offers to remove it.
+private struct Mark: View {
+    let shown: Bool, place: String, width: Double, remove: () -> Void
+    @State private var over = false
+    var body: some View {
+        Button(action: remove) {
+            Image(systemName: over ? "minus.circle.fill" : shown ? "checkmark.circle.fill" : "eye.slash").font(.system(size: over ? 13 : 12, weight: .semibold))
+                .foregroundStyle(over ? Ink.low : shown ? Ink.good : Ink.quiet.opacity(0.8)).frame(width: width, height: 30).contentShape(Rectangle())
+        }.buttonStyle(.plain).onHover { over = $0 }.help((shown ? "On \(place)" : "In the file of \(place), but hidden") + "\nClick to remove it there").accessibilityLabel(shown ? "On \(place), remove" : "Hidden on \(place), remove")
+    }
 }
 
 private struct Fresh: View {
@@ -205,6 +226,8 @@ private struct Side: View {
                     HStack { Spacer(); Pill(text: "Cancel", look: .quiet, large: true) { profile.pick = nil }; Pill(text: "Add it", look: .main, large: true) { profile.fix(m) }.disabled(!profile.working.isEmpty) }
                 }.padding(20)
             } else { empty }
+        case .remove(let n): RemoveView(profile: profile, name: n)
+        case .removed(let n): LeftView(profile: profile, name: n)
         case nil: empty
         }
     }
@@ -293,13 +316,85 @@ private struct DraftView: View {
     }
 }
 
+/// What goes when a project is removed, place by place.
+private struct RemoveView: View {
+    @ObservedObject var profile: ProfileModel
+    let name: String
+    var body: some View {
+        let l = profile.places.filter { $0.shows(name) != nil }, picked = l.filter { profile.removeFrom.contains($0.id) }
+        let place = l.first { $0.id == profile.shownPlace } ?? picked.first ?? l.first, repos = (profile.reach?.repos.values.sorted(by: >) ?? [])
+        VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack { Text("Remove \(name)").font(.system(size: 17, weight: .bold)).foregroundStyle(Ink.strong).lineLimit(1); Spacer(); IconButton(icon: "xmark", name: "Close") { profile.pick = nil } }
+                Text("Choose where. Click a name to see what goes.").font(.system(size: 12.5)).foregroundStyle(Ink.quiet)
+                Flow { ForEach(l) { p in PlaceTab(name: p.name + (p.kind == .resume ? " resume" : ""), on: profile.removeFrom.contains(p.id), shown: p.id == place?.id, mark: "minus.circle.fill", color: Ink.low, says: "removed there") { profile.shownPlace = p.id } toggle: { profile.toggleRemove(p.id) } } }
+            }.padding(20).padding(.bottom, -6).frame(maxWidth: .infinity, alignment: .leading)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    if let p = place {
+                        Heading(text: "What changes in \((p.path as NSString).lastPathComponent)").padding(.horizontal, -4)
+                        if Remove.isOnly(name, p) { Text("It's the only project there, so change this file by hand.").font(.system(size: 12)).foregroundStyle(Ink.needs) }
+                        else if let t = Remove.new(name, p) { ChangeView(old: p.text, new: t, path: p.path) }
+                        else { Text("Couldn't find where it ends in this file. Change it by hand.").font(.system(size: 12)).foregroundStyle(Ink.needs) }
+                        if p.kind == .resume { hint("The PDF is made again, with its copies on your site.") }
+                        if p.kind == .linkedin, p.shows(name) == true { hint("On LinkedIn itself you remove it by hand. You're reminded until it's done.") }
+                    }
+                    if let m = profile.reach?.mentions, !m.isEmpty { Mentions(title: "It will still be named in", files: m).padding(.top, 6) }
+                }.padding(.horizontal, 20).padding(.vertical, 10)
+            }
+            Rectangle().fill(Ink.line).frame(height: 1)
+            VStack(alignment: .leading, spacing: 10) {
+                Text(picked.isEmpty ? "Choose where" : profile.reach == nil ? "Looking" : repos.isEmpty ? "Changes files on this Mac only" : "Publishing pushes \(repos.joined(separator: " and ")) to GitHub").font(.system(size: 12)).foregroundStyle(Ink.quiet).lineLimit(1)
+                HStack(spacing: 8) {
+                    Spacer()
+                    Group {
+                        if repos.isEmpty { Pill(text: "Remove", icon: "minus", look: .main, large: true) { profile.remove(publish: false) } }
+                        else {
+                            Pill(text: "Only on this Mac", large: true) { profile.remove(publish: false) }.help("You can publish it later")
+                            Pill(text: "Remove and publish", icon: "arrow.up", look: .main, large: true) { profile.remove(publish: true) }.help("Also commits and pushes to GitHub, where everyone can see it")
+                        }
+                    }.disabled(picked.isEmpty || profile.reach == nil || !profile.working.isEmpty)
+                }
+            }.padding(.horizontal, 20).padding(.vertical, 14)
+        }
+    }
+    private func hint(_ s: String) -> some View { Text(s).font(.system(size: 12)).foregroundStyle(Ink.quiet) }
+}
+
+/// Files that name a project outside of the lists.
+private struct Mentions: View {
+    let title: String, files: [String]
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Heading(text: title).padding(.horizontal, -4)
+            Flow { ForEach(files, id: \.self) { f in ChipButton(text: (f as NSString).lastPathComponent, icon: "arrow.up.forward") { NSWorkspace.shared.open(URL(fileURLWithPath: f)) }.help(tilde(f)) } }
+            Text("Paperwork doesn't change these. Click one to open it.").font(.system(size: 12)).foregroundStyle(Ink.quiet)
+        }
+    }
+}
+
+/// After it was removed, when there is something left to do by hand.
+private struct LeftView: View {
+    @ObservedObject var profile: ProfileModel
+    let name: String
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Removed \(name)").font(.system(size: 17, weight: .bold)).foregroundStyle(Ink.strong)
+            Mentions(title: "Still named in", files: profile.reach?.mentions ?? [])
+            Spacer()
+            HStack { Spacer(); Pill(text: "Done", icon: "checkmark", large: true) { profile.pick = nil } }
+        }.padding(20).frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
 /// A place in a draft: the circle says whether it goes there, the name shows its words.
 private struct PlaceTab: View {
     let name: String, on: Bool, shown: Bool
+    var mark = "checkmark.circle.fill", color = Ink.good, says = "goes there"
     let show: () -> Void, toggle: () -> Void
     var body: some View {
         HStack(spacing: 5) {
-            Button(action: toggle) { Image(systemName: on ? "checkmark.circle.fill" : "circle").font(.system(size: 12)).foregroundStyle(on ? Ink.good : Ink.quiet) }.buttonStyle(.plain).accessibilityLabel("\(name), \(on ? "goes there" : "doesn't go there")")
+            Button(action: toggle) { Image(systemName: on ? mark : "circle").font(.system(size: 12)).foregroundStyle(on ? color : Ink.quiet) }.buttonStyle(.plain).accessibilityLabel("\(name), \(on ? says : "not \(says)")")
             Button(action: show) { Text(name).font(.system(size: 12, weight: shown ? .semibold : .regular)).foregroundStyle(shown ? Ink.strong : Ink.normal) }.buttonStyle(.plain)
         }.padding(.horizontal, 10).frame(height: 26).background(Capsule().fill(Color.white.opacity(shown ? 0.16 : 0.06)))
     }

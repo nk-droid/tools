@@ -258,6 +258,11 @@ enum Sample {
         p.allFresh = [("ticket-shop", 214, "2026-12-03", "Sells tickets for a small theatre, with family prices"), ("seat-map", 58, "2026-12-10", "Pick a seat in a small theatre"), ("tea-timer", 31, "2026-11-12", "Tells you when the tea is ready")].map { n, c, d, a in .init(path: home + "/work/" + n, name: n, commits: c, first: Day("2026-11-02")!, last: Day(d)!, about: a) }
         if state == "mismatch" { p.pick = .mismatch("missing|github|birdbook") }
         if ["draft", "resume", "linkedin", "github"].contains(state) { let w = writeUp; p.saved.drafts = [w]; p.pick = .draft(w.id); p.shownPlace = state == "resume" ? "resume:Frontend.tex" : state == "draft" ? nil : state }
+        if state.hasPrefix("remove") {
+            p.removeFrom = ["portfolio", "linkedin", "resume:Frontend.tex"]; p.shownPlace = state == "removelinkedin" ? "linkedin" : nil; p.pick = state == "removed" ? .removed("Fernway") : .remove("Fernway")
+            p.reach = .init(repos: ["/sample/site": "Portfolio"], mentions: ["caseStudies.js", "sitemap.xml"].map { "/sample/site/" + $0 } + ["/sample/linkedin/03-featured.md"])
+            if state == "removed" { p.places = p.places.map { x in var x = x; if p.removeFrom.contains(x.id), let t = Remove.new("Fernway", x) { x.text = t; x.projects = Places.projects(t, x.kind) }; return x }; p.saved.gone = ["Fernway"] }
+        }
         if state == "writing" { p.writing[home + "/work/ticket-shop"] = Date().addingTimeInterval(-12) }
         if state == "outgoing" {
             var w = writeUp; w.applied = Date(); w.toPaste = true; p.saved.drafts = [w]
