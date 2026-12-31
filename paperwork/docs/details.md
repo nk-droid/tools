@@ -9,6 +9,7 @@ What each part does exactly. For a quick look, see the [README](../README.md).
 - [How hours are found](#how-hours-are-found)
 - [The page](#the-page)
 - [Sending](#sending)
+- [The money](#the-money)
 - [Old invoices](#old-invoices)
 - [The places of a profile](#the-places-of-a-profile)
 - [Drafts](#drafts)
@@ -118,6 +119,18 @@ Paperwork doesn't send anything. **I sent it** only writes down that you did, an
 - When you have changes that aren't in the PDF, save them first.
 - **Invoice 16 wasn't sent**, in the list of all invoices, takes it back later.
 
+## The money
+
+**It's paid** writes down that the money came. It takes the place of **I sent it**, and can be undone. Paperwork doesn't look at your bank.
+
+- Invoices that were sent and aren't paid are listed above whichever other invoice is open, so you don't have to look for them.
+- One is late 30 days after you sent it. The number of days is in Settings, under **Late after**. Then it turns orange, and you are reminded once.
+- **Copy a reminder** puts a few polite words with the number, amount and day on the clipboard, for a mail to the client. After that you are reminded again in a week.
+- When the money came earlier, choose the day next to **Paid on**.
+- A paid invoice takes no more work. You can still correct it and save it again, and it stays paid.
+- **Invoice 16 wasn't paid**, in the list of all invoices, takes it back later.
+- Invoices that were made before Paperwork aren't followed.
+
 ## Old invoices
 
 They are read by where the words are on the page, so this works for PDFs with the same layout, not for scans. Every amount and the total are checked against hours and rate, and what doesn't add up is said.
@@ -198,6 +211,7 @@ The times are in Settings, under **Jobs** and **Invoices**.
 | A search for jobs or the look at your work found something | One note after it, a number in the menu bar, and a line in Topside. Opening Jobs or Invoices is enough to clear it |
 | A follow-up is due, or an interview is tomorrow | One note during the day, a number in the menu bar, and a line in Topside |
 | A saved invoice has to be sent, or it is the invoice day in the month after the last one | The same |
+| An invoice that was sent is late, and again a week after you asked | The same |
 | A change isn't published, a text is ready to paste, or a project still has to be removed on LinkedIn | The same |
 
 The notes come from Topside, at the notch. When Topside isn't running, macOS shows them as notifications.

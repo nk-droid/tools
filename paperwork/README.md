@@ -5,7 +5,7 @@
 **A Mac app for the paperwork around work: finding jobs and applying, invoices, and a profile that stays in step.**
 
 - **Jobs:** finds new ones every evening, and Claude Code prepares a resume, a letter and answers for the best. You check them, and only you press Submit.
-- **Invoices:** finds what you worked on from your Claude Code and Codex sessions, commits and calendar, puts it on the next invoice with a click, and tells you each evening what is new.
+- **Invoices:** finds what you worked on from your Claude Code and Codex sessions, commits and calendar, puts it on the next invoice with a click, tells you each evening what is new, and reminds you when one isn't paid.
 - **Profile:** when a new project belongs on your portfolio, resumes, LinkedIn and GitHub, Claude Code writes it up. Nothing changes until you approve it.
 
 ![A job is prepared, two questions are answered, the resume and letter are checked, and it moves to Applied](docs/jobs.gif)
@@ -68,6 +68,8 @@ LinkedIn, Naukri, Cutshort, Instahyre, Wellfound and similar sites don't allow p
 | Make one before its date | Choose the date and save it. On that day you're reminded to sync and send it |
 | Change one you saved | Change anything, then **Save again**. **Undo changes** goes back to what is in the PDF |
 | Change one you sent | The same. Then it waits to be sent again |
+| Note that the money came | **It's paid**, on the invoice or in the list above another one. The day can be changed |
+| Ask for the money | After 30 days, or as many as you choose in Settings, an invoice is marked as late. **Copy a reminder** gives you a few words to paste into a mail |
 
 Every evening at 8, or when you choose in Settings, it looks at your work by itself. You are told once when there are hours that aren't on the invoice yet.
 
@@ -102,7 +104,7 @@ LinkedIn doesn't allow programs to change a profile. A new text is only copied f
 
 ## In Topside
 
-When there are new jobs or applications to check, a follow-up is due, an invoice has to be made or sent, or a change isn't published yet, [Topside](../topside/README.md) shows one line about it. A click opens the right page here.
+When there are new jobs or applications to check, a follow-up is due, an invoice has to be made or sent or isn't paid, or a change isn't published yet, [Topside](../topside/README.md) shows one line about it. A click opens the right page here.
 
 The first time, a note also drops out of the notch: **Time to apply** after a search for jobs, or how many hours of new work there are for the invoice. Without Topside, you get a normal notification from macOS.
 
@@ -118,7 +120,7 @@ The first time, a note also drops out of the notch: **Time to apply** after a se
 
 ## What it can't do yet
 
-- Send an invoice by email, or know whether it was paid. You send it, and press **I sent it**.
+- Send an invoice by email, or see in your bank that it was paid. Press **I sent it** and **It's paid** yourself.
 - See work that leaves no trace on this Mac, like calls that aren't in the calendar. Add a row for those.
 - Read old invoices with another layout than the one it draws.
 - See replies from companies. Move a job to Interviews or Past yourself.
