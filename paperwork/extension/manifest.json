@@ -1,0 +1,20 @@
+{
+  "manifest_version": 3,
+  "name": "Paperwork",
+  "version": "1.0",
+  "description": "Fills in job applications with what is in Paperwork on this Mac. You check it and press Submit.",
+  "minimum_chrome_version": "120",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAvYrrmPdVYObHmTASyPKAZBgHbiX33QzC7TvVHHc0T+4zTpMGx0Ro1R7p4aMGCBeqeWyy8NTSvJhCAkXMMm3lld5DXXU3NN5Q5JEXKQNEhoTqJvBMK6hay3a3ZRiAsDer4lHO/Snx9lGfTwOjmgJemCD+ZkWmVm5bYVi0JMDRb2HmKLuu2UurXMF9IuExhBSvzZNdr6xT3PYUw6C8HLiNs/9U2Y/Y6+uijpozCEdeS1RTdelXQ9pH1NAZeGkd1dwU+8T2hveppaw3Tn3Gk+cZ0z1Imuk8Vx0nmPiOUJx/wEVgge2RU8TybVsXAPsIcdBJtO9fAmrfgrV5iS6XsNLhmQIDAQAB",
+  "permissions": ["activeTab", "scripting", "nativeMessaging"],
+  "host_permissions": ["https://*.greenhouse.io/*", "https://jobs.ashbyhq.com/*", "https://jobs.lever.co/*", "https://jobs.eu.lever.co/*", "https://apply.workable.com/*"],
+  "background": { "service_worker": "worker.js" },
+  "content_scripts": [
+    {
+      "matches": ["https://*.greenhouse.io/*", "https://jobs.ashbyhq.com/*", "https://jobs.lever.co/*", "https://jobs.eu.lever.co/*", "https://apply.workable.com/*"],
+      "js": ["form.js", "panel.js"],
+      "all_frames": true
+    }
+  ],
+  "action": { "default_title": "Paperwork: fill in this form" },
+  "icons": { "16": "icon16.png", "32": "icon32.png", "48": "icon48.png", "128": "icon128.png" }
+}
