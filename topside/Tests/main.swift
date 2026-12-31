@@ -30,6 +30,18 @@ check(Paper.line(Paper.due(papers, on: "2027-01-10")) == "Site changes aren't pu
 check(Paper.line(Paper.due(papers, on: "2027-01-18")) == "Invoice 16 is due, and 1 more", "two things are still one line")
 check(Paper.link([Paper(text: "3 new jobs", page: "jobs", from: "")])?.absoluteString == "paperwork://jobs", "a line about jobs opens Jobs")
 check(Paper.due(nil).isEmpty && Paper.due(Data("{".utf8)).isEmpty && Paper.link([Paper(text: "x", page: "../x", from: "")])?.absoluteString == "paperwork://invoices", "a missing or odd file doesn't matter")
+do {
+    func at(_ h: Int) -> Date { Calendar.current.date(bySettingHour: h, minute: 5, second: 0, of: Date(timeIntervalSince1970: 1_800_000_000))! }
+    let iso = ISO8601DateFormatter(), search = Paper(text: "3 applications to check", page: "jobs", from: "", title: "Time to apply", at: iso.string(from: at(22))), due = Paper(text: "Invoice 16 is due", page: "invoices", from: ""), other = Paper(text: "Follow up with Acme", page: "jobs", from: "")
+    check(Paper.news([due, search, other], told: [], now: at(22)) == [search], "the end of a search comes first, and alone")
+    check(Paper.news([due, search, other], told: [search.key], now: at(22)) == [due, other] && Paper.news([due, search], told: [search.key, due.key], now: at(22)).isEmpty, "then the rest together, and each only once")
+    check(Paper.news([search, due], told: [], now: at(22).addingTimeInterval(4 * 3600)) == [search], "it waits until someone is back that night, and nothing else comes then")
+    check(Paper.news([search, due], told: [], now: at(22).addingTimeInterval(8 * 3600)).isEmpty && Paper.news([search, due], told: [], now: at(22).addingTimeInterval(12 * 3600)) == [due], "but not until the next day")
+    var next = search; next.at = iso.string(from: at(18)); check(Paper.news([next], told: [search.key], now: at(18)) == [next], "the same words from another search are new")
+    check(Paper.note([search]) == ("Time to apply", "3 applications to check") && Paper.note([due]) == ("Invoice 16 is due", "Open Paperwork to finish it"), "the note of one")
+    check(Paper.note([Paper(text: "2 h of new work for invoice 16", page: "invoices", from: "", detail: "Ticket Shop")]) == ("2 h of new work for invoice 16", "Ticket Shop") && Paper.note([due, other]).title == "2 things need you in Paperwork", "with what it is about, or of several")
+    check(Paper.due(Data(#"[{"at":"2026-12-31T16:32:00Z","from":"2026-12-31","page":"jobs","text":"x","title":"Time to apply"}]"#.utf8), on: "2026-12-31").first?.title == "Time to apply", "read from Paperwork's file")
+}
 check(Paper.day(Date(timeIntervalSince1970: 1_800_000_000)).hasPrefix("2027-01-1"), "the day of a date")
 
 check(estimate(elapsed: 10, past: [1, 2, 3]) == nil, "no estimate from too little history")

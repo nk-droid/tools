@@ -268,6 +268,11 @@ final class SessionStore: ObservableObject {
         let l = Paper.due(FileManager.default.contents(atPath: Paper.path), on: now.day)
         if l != papers { papers = l }
     }
+    var paperSoon: () -> Void = {}
+    private static let toldPapersKey = "toldPapers"
+    private var toldPapers: [String] { UserDefaults.standard.stringArray(forKey: Self.toldPapersKey) ?? [] }
+    func newPapers() -> [Paper] { Paper.news(papers, told: toldPapers) }
+    func told(_ l: [Paper]) { UserDefaults.standard.set(Array((toldPapers + l.map(\.key)).suffix(60)), forKey: Self.toldPapersKey) }
     func readSubscriptions() {
         let at = (try? FileManager.default.attributesOfItem(atPath: SubscriptionList.path))?[.modificationDate] as? Date
         guard at != listRead else { return }
@@ -350,6 +355,7 @@ final class SessionStore: ObservableObject {
         if now.timeIntervalSince(diskAt) > (onScreen && tab == .mac ? 8 : 60) {
             diskAt = now
             if !dueCharges().isEmpty || dueBill() != nil { chargeSoon() }
+            if !newPapers().isEmpty { paperSoon() }
             DispatchQueue.global(qos: .utility).async {      // macOS can take a tenth of a second to answer
                 guard let d = Disk.now() else { return }
                 DispatchQueue.main.async {

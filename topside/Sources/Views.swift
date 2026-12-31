@@ -669,16 +669,17 @@ struct SessionList: View {
 
 /// Something worth telling: sessions are done, or can go on after a limit.
 struct Notice {
-    enum Kind { case ask, done, usage, snooze, disk, charge, bill, review }
+    enum Kind { case ask, done, usage, snooze, disk, charge, bill, review, paper }
     let kind: Kind
     let sessions: [Session]
-    var disk: Disk?, ask: Ask?, charges: [Subscription] = [], bill: (title: String, text: String)?, review: Review?
+    var disk: Disk?, ask: Ask?, charges: [Subscription] = [], bill: (title: String, text: String)?, review: Review?, papers: [Paper] = []
 
-    var state: SessionState { if let review { return review.findings.isEmpty ? .finished : .needsYou }; return kind == .bill || kind == .disk || kind == .ask || kind == .charge || kind == .snooze ? .needsYou : kind == .done && sessions.contains { $0.state == .needsYou } ? .needsYou : .finished }
-    var icon: String { kind == .review ? "eyeglasses" : kind == .bill ? "cloud.fill" : kind == .disk ? "internaldrive.fill" : kind == .charge ? "creditcard.fill" : kind == .usage ? "arrow.clockwise" : kind == .snooze ? "alarm.fill" : state == .needsYou ? "exclamationmark.bubble.fill" : "checkmark" }
+    var state: SessionState { if let review { return review.findings.isEmpty ? .finished : .needsYou }; return kind == .bill || kind == .paper || kind == .disk || kind == .ask || kind == .charge || kind == .snooze ? .needsYou : kind == .done && sessions.contains { $0.state == .needsYou } ? .needsYou : .finished }
+    var icon: String { kind == .paper ? papers.first?.icon ?? "doc.text.fill" : kind == .review ? "eyeglasses" : kind == .bill ? "cloud.fill" : kind == .disk ? "internaldrive.fill" : kind == .charge ? "creditcard.fill" : kind == .usage ? "arrow.clockwise" : kind == .snooze ? "alarm.fill" : state == .needsYou ? "exclamationmark.bubble.fill" : "checkmark" }
     var title: String {
         if let disk { return disk.level == 2 ? "The disk is nearly full" : "Disk space is getting low" }
         if let bill { return bill.title }
+        if kind == .paper { return Paper.note(papers).title }
         if let review { if case .failed = review.state { return "No review of \(review.project)" }; return "\(review.title) in \(review.project)" }
         if kind == .charge {
             guard charges.count == 1, let t = charges.first else { return "\(charges.count) subscriptions need a look" }
@@ -702,6 +703,7 @@ struct Notice {
         }
         if let disk { return "\(gigabytes(disk.free)) free of \(gigabytes(disk.total))" }
         if let bill { return bill.text }
+        if kind == .paper { return Paper.note(papers).text }
         if let review { return review.findings.first?.title ?? (review.state == .done([]) ? "It read \(review.files) changed file\(review.files == 1 ? "" : "s")" : review.title) }
         guard sessions.count == 1 else {
             return (kind == .usage ? "\(sessions.count) sessions can continue: " : "") + sessions.map(\.project).joined(separator: ", ")
@@ -727,7 +729,7 @@ struct NoticeView: View {
                     }
                     .lineLimit(1)
                     Spacer(minLength: 6)
-                    Text(notice.sessions.count == 1 && notice.review == nil ? "Open" : "Show").font(.system(size: 12, weight: .semibold)).foregroundStyle(Ink.strong)
+                    Text(notice.kind == .paper || notice.sessions.count == 1 && notice.review == nil ? "Open" : "Show").font(.system(size: 12, weight: .semibold)).foregroundStyle(Ink.strong)
                         .padding(.horizontal, 11).frame(height: 23).background(Capsule().fill(Color.white.opacity(0.14)))
                 }
                 .contentShape(Rectangle())
@@ -821,6 +823,9 @@ final class BoardModel: ObservableObject {
     }
     @Published var chargeAlerts = UserDefaults.standard.object(forKey: "chargeAlerts") as? Bool ?? true {
         didSet { UserDefaults.standard.set(chargeAlerts, forKey: "chargeAlerts") }
+    }
+    @Published var paperAlerts = UserDefaults.standard.object(forKey: "paperAlerts") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(paperAlerts, forKey: "paperAlerts") }
     }
     var openNotice: () -> Void = {}
     var closeNotice: () -> Void = {}
@@ -1017,6 +1022,7 @@ struct BoardView: View {
                     Toggle("Alert when usage is back", isOn: $model.alerts)
                     Toggle("Alert when the disk gets low", isOn: $model.diskAlerts)
                     Toggle("Alert before a trial or long plan charges", isOn: $model.chargeAlerts)
+                    if FileManager.default.fileExists(atPath: Paper.path) { Toggle("Alert when Paperwork has something", isOn: $model.paperAlerts) }
                     Divider()
                     Text("\(Shortcut.label) opens and closes")
                     Text("Up, down: choose. Return: open")

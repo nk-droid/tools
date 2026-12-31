@@ -138,6 +138,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if notice.kind == .bill { self.expand(); self.model.tab = .subscriptions; if let id = self.store.cloud?.id { self.model.openedProjects.insert(id) }; return }
             if notice.kind == .review { self.expand(); self.model.selected = notice.sessions.first?.id; return }
             if notice.kind == .charge { self.expand(); self.model.tab = .subscriptions; self.model.openedProjects.formUnion(notice.charges.prefix(1).map(\.id)); return }
+            if notice.kind == .paper { self.morph { self.model.notice = nil }; if let u = Paper.link(notice.papers) { if sample == nil { if !NSWorkspace.shared.open(u) { NSSound.beep() } } else { self.openedPaper = u } }; return }
             if notice.ask != nil, let s = notice.sessions.first { self.morph { self.model.notice = nil }; Opener.open(s); return }
             let list = notice.sessions
             guard let first = list.first else { return }
@@ -149,6 +150,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         store.snoozeOver = { [weak self] in self?.tell(.snooze, $0) }
         store.reviewed = { [weak self] s, r in self?.doneReviews.append((s, r)); self?.startNotices() }
         store.chargeSoon = { [weak self] in self?.startNotices() }
+        store.paperSoon = { [weak self] in self?.startNotices() }
         store.diskLow = { [weak self] in self?.lowDisk = $0; self?.startNotices() }
         model.tabChanged = { [weak self] in
             guard let self else { return }
@@ -576,6 +578,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let b = store.dueBill(), model.chargeAlerts, !model.expanded {
             store.toldBill(b.keys); show(Notice(kind: .bill, sessions: [], bill: (b.title, b.text))); return
         }
+        let papers = store.newPapers()
+        if !papers.isEmpty, model.paperAlerts, !model.expanded {
+            store.told(papers); show(Notice(kind: .paper, sessions: [], papers: papers)); return
+        }
         if model.expanded { doneReviews = [] } else if !doneReviews.isEmpty {
             let (s, r) = doneReviews.removeFirst()
             show(Notice(kind: .review, sessions: [s], review: r)); return
@@ -593,7 +599,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func show(_ n: Notice) {
         morph(to: Board.noticeSize(n, notch: model.notch)) { model.notice = n }
         shown += 1
-        hideNotice(shown, after: n.ask == nil && n.kind != .charge && n.kind != .bill ? 12 : 30)
+        hideNotice(shown, after: n.ask == nil && n.kind != .charge && n.kind != .bill && n.kind != .paper ? 12 : 30)
     }
 
     private var shown = 0
@@ -888,6 +894,7 @@ if let i = args.firstIndex(of: "--render"), i + 1 < args.count {
         else if args.contains("--notice"), args.contains("--review") { let id = args.contains("--clean") ? "notes" : "storefront"; model.expanded = false; model.notice = Notice(kind: .review, sessions: [store.sessions.first { $0.id == id }!], review: store.reviews[id]) }
         else if args.contains("--notice"), args.contains("--cloud") { model.expanded = false; model.notice = Notice(kind: .bill, sessions: [], bill: BillAlert.due(store.cloud!, store.bill!, told: []).map { ($0.title, $0.text) }) }
         else if args.contains("--notice"), args.contains("--subscriptions") { model.expanded = false; model.notice = Notice(kind: .charge, sessions: [], charges: [store.subscriptions![args.contains("--yearly") ? 5 : 0]]) }
+        else if args.contains("--notice"), args.contains("--paper") { model.expanded = false; model.notice = Notice(kind: .paper, sessions: [], papers: args.contains("--work") ? [Paper(text: "4.5 h of new work for invoice 09", page: "invoices", from: "", detail: "Ticket Shop, Seat Map")] : [Paper(text: "3 applications to check, and 2 new jobs fit you", page: "jobs", from: "", title: "Time to apply")]) }
         else if args.contains("--notice"), args.contains("--away") { model.expanded = false; model.notice = Notice(kind: .snooze, sessions: [store.sessions.first { $0.id == "blog" }!]) }
         else if args.contains("--notice") { model.expanded = false; model.notice = Notice(kind: args.contains("--done") ? .done : .usage, sessions: [store.sessions[args.contains("--done") ? 5 : 1]]) }
         let plain = args.contains("--plain")       // only the board, for the README
