@@ -100,7 +100,7 @@ enum Sample {
         m.isSample = true
         if state == "nojobs" { return }
         m.about = about; m.rules = JobRules(on: true, minimum: 20, maxYears: 5, roles: "Frontend or map work, remote first. No agencies.", avoid: ["Old Employer"]); m.helperOn = state != "nohelper"
-        m.last = .init(searched: Date().addingTimeInterval(-3600), new: 9, read: 20_914, looked: Date()); m.resumeFolder = { "~/work/resumes" }
+        m.last = .init(searched: Date().addingTimeInterval(-3600), new: 9, read: 20_914); m.resumeFolder = { "~/work/resumes" }
         let l = [job(1, "Lumenfjord", "Frontend Engineer, Maps", "Remote, India", 3, 2, "INR 2400000 to 3200000 annual", years: 3), job(2, "Otterwick Labs", "Design Systems Engineer", "Remote, India", 3, 1, "INR 3000000 to 4500000 annual"), job(3, "Brindlemoor", "Web Engineer, Accessibility", "Pune, India", 2, 1), job(4, "Tarnstone", "Mobile Engineer", "Remote, worldwide", 2, 3, "USD 60000 to 80000 annual"),
                  job(5, "Pellucid Maps", "Map Tools Engineer", "Remote, India", 3, 4), job(6, "Quandry Foods", "Web Developer", "Bengaluru", 0, 2, "INR 1000000 to 1400000 annual"), job(7, "Vellichor Press", "Senior Frontend Engineer", "Remote, India", 3, 5, years: 8), job(8, "Sundry Kites", "Creative Developer", "Hyderabad, India", 2, 6),
                  job(9, "Mossgate", "Frontend Developer", "Remote, India", 3, 9), job(10, "Fennel & Ash", "Web Engineer, Shop", "Remote, India", 3, 12), job(11, "Cobblewren", "Product Engineer", "Remote, India", 3, 13), job(12, "Halcyon Tiles", "UI Engineer", "Chennai, India", 2, 8)]

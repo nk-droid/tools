@@ -3,7 +3,7 @@ import SwiftUI
 
 /// Jobs that were found, what became of them, and what is being written.
 @MainActor final class JobsModel: ObservableObject {
-    struct Last: Codable, Equatable { var searched: Date?, new = 0, read = 0, problems: [String] = [], looked: Date?, prepared: [String: Int] = [:], first: [String: Day] = [:], auto: Set<String> = [] }
+    struct Last: Codable, Equatable { var searched: Date?, new = 0, read = 0, problems: [String] = [], prepared: [String: Int] = [:], auto: Set<String> = [], fresh: Set<String>?, alone: Date?, told: Date? }
     enum Work: Equatable { case search, read(Int), add }
 
     @Published var rules = JobRules() { didSet { if rules != oldValue { save("rules.json", rules) } } }
@@ -27,6 +27,7 @@ import SwiftUI
     @Published var helperOn = false
     var isSample = false
     var resumeFolder: () -> String = { "" }
+    var isSeen: () -> Bool = { false }              // the page is in front of someone
     /// Asks where a file goes. The panel starts where the last one went, and asks before it replaces one.
     var place: (String) -> URL? = { name in
         let p = NSSavePanel(), last = UserDefaults.standard.string(forKey: "letters"); p.allowedContentTypes = [.pdf]; p.nameFieldStringValue = name; p.canCreateDirectories = true
@@ -34,7 +35,7 @@ import SwiftUI
         guard p.runModal() == .OK, let u = p.url else { return nil }
         UserDefaults.standard.set(u.deletingLastPathComponent().path, forKey: "letters"); return u
     }
-    private var running: Process?, reader: Process?, noteTimer: Timer?, before: (String, Track?)?, builds: [String: Timer] = [:], tried = Date.distantPast
+    private var running: Process?, reader: Process?, noteTimer: Timer?, before: (String, Track?)?, builds: [String: Timer] = [:], tried = Date.distantPast, telling = false
 
     // MARK: Files
 
@@ -92,8 +93,11 @@ import SwiftUI
 
     // MARK: What needs you
 
-    private func isFresh(_ j: Job) -> Bool { last.first[j.id].map { $0 >= (last.looked.map { Day($0) } ?? .today) } ?? false }
-    /// Good ones and finished drafts since you last looked, and who to write to.
+    /// New ones that fit, since you last looked.
+    private var good: Int { let f = last.fresh ?? []; return (shelves[.new] ?? []).filter { j in let t = track(j.id); return f.contains(j.id) && t.verdict?.fit == .good && !t.closed && rules.outside(j, t.verdict) == nil }.count }
+    private var ready: [Job] { (shelves[.ready] ?? []).filter { !track($0.id).closed } }
+    private var appliedToday: Int { tracks.values.filter { $0.applied == .today }.count }
+    /// What there is to apply to, after a search in the evening, and who to write to.
     var needs: [Model.Need] {
         guard rules.on else { return [] }
         var l: [Model.Need] = []
@@ -102,13 +106,27 @@ import SwiftUI
             if t.stage == .interview, let d = t.interview, d >= .today { l.append(.init(text: "Interview with \(j.company) on \(d.short())", page: "jobs", from: d.adding(-1))) }
             if t.stage == .applied, let d = t.followUp { l.append(.init(text: t.asked == 0 ? "Follow up with \(j.company)" : "Still no reply from \(j.company)", page: "jobs", from: d)) }
         }
-        let drafts = (shelves[.ready] ?? []).filter { j in track(j.id).application?.made.map { $0 > last.looked ?? .distantPast } == true && last.auto.contains(j.id) }.count
-        let good = (shelves[.new] ?? []).filter { track($0.id).verdict?.fit == .good && rules.outside($0, track($0.id).verdict) == nil && isFresh($0) && last.looked.map { Day($0) } != .today }.count
-        if drafts > 0 { l.insert(.init(text: "\(count(drafts, "application")) to check", page: "jobs", from: .today), at: 0) } else if good > 0 { l.insert(.init(text: "\(count(good, "new job")) \(good == 1 ? "fits" : "fit") you", page: "jobs", from: .today), at: 0) }
+        if let at = last.told {
+            let g = good, r = ready.count, s = [r > 0 ? "\(count(r, "application")) to check" : "", g > 0 ? "\(count(g, "new job")) \(g == 1 ? "fits" : "fit") you" : ""].filter { !$0.isEmpty }.joined(separator: ", and ")
+            if !s.isEmpty { l.insert(.init(text: s, page: "jobs", from: Day(at), title: "Time to apply", at: at), at: 0) }
+        }
         return l
     }
     /// Seeing the page is enough.
-    func looked() { if needs.contains(where: { $0.text.hasSuffix("to check") || $0.text.contains("new job") }) || last.looked == nil { var l = last; l.auto = []; l.looked = .whole; last = l } }
+    func looked() {
+        var l = last; l.auto = []; l.told = nil; l.fresh = l.fresh?.filter { track($0).verdict == nil }; last = l       // what Claude hasn't read yet is still new
+    }
+    /// From Topside: to where the work is.
+    func showNews() { if last.told != nil { show(ready.isEmpty ? .new : .ready) } }
+    /// The end of a search that ran by itself. It tells once, when there is something new or when you haven't applied to anything today.
+    private func finish() {
+        guard telling, work == nil, queue.isEmpty else { return }
+        telling = false
+        let new = good + ready.filter { last.auto.contains($0.id) }.count
+        if isSeen() { return looked() }
+        guard new > 0 || !ready.isEmpty && appliedToday == 0, appliedToday < 5 else { return }
+        last.told = .whole
+    }
 
     // MARK: Searching
 
@@ -120,16 +138,15 @@ import SwiftUI
         guard let r = Tool.run(p, ["-I", "-B", finder, folder] + a, seconds: seconds), r.status == 0 else { return nil }
         return r.out
     }
-    /// Every morning, or when the Mac wakes up after that.
+    /// Twice every evening, or when the Mac wakes up after that. Asked every minute.
     func look(_ now: Date = Date()) {
-        takeEvents()
-        guard rules.on, !isSample, work == nil, queue.isEmpty, Calendar.current.component(.hour, from: now) >= rules.hour, last.searched.map({ Day($0) < Day(now) }) ?? true, now.timeIntervalSince(tried) > 3000 else { return }
-        tried = now; search(alone: true)
+        guard rules.on, !isSample, work == nil, queue.isEmpty, Clock.isDue(rules.searches, last: last.alone ?? last.searched, now), now.timeIntervalSince(tried) > 3000 else { return }
+        takeEvents(); tried = now; search(alone: true)
     }
     /// `alone` also reads what is new and prepares the best.
     func search(alone: Bool = false) {
         guard work == nil, !isSample else { return }
-        work = .search; since = Date(); trouble = ""
+        work = .search; since = Date(); trouble = ""; telling = alone
         var r = rules; r.watch = tracks.filter { $0.value.job != nil && [.ready, .applied].contains(Self.shelf($0.value)) }.map(\.key).sorted()
         if r != rules { rules = r }
         let finder = Self.finder
@@ -140,12 +157,13 @@ import SwiftUI
                 struct Result: Decodable { var jobs = 0, new = 0, closed: [String] = [], problems: [String] = [] }
                 guard let d, let x = try? JSONDecoder().decode(Result.self, from: d), x.jobs > 0 else { return tell("The search didn't work. Is the Mac online?", problem: true) }
                 let old = Set(inbox.map(\.id)); readInbox()
-                var l = last; l.searched = .whole; l.new = x.new; l.read = x.jobs; l.problems = x.problems
-                l.first = l.first.filter { p in inbox.contains { $0.id == p.key } }; for j in inbox where !old.contains(j.id) { l.first[j.id] = .today }
+                var l = last; l.searched = .whole; l.new = x.new; l.read = x.jobs; l.problems = x.problems; if alone { l.alone = .whole }
+                let now = Set(inbox.map(\.id)); l.fresh = (l.fresh ?? []).intersection(now).union(now.subtracting(old))
                 last = l
                 var t = tracks; for id in x.closed { t[id]?.closed = true }; t = t.filter { k, v in v.job != nil || inbox.contains { $0.id == k } }; tracks = t
                 if !alone { tell(x.new == 0 ? "Nothing new" : "Found \(count(x.new, "new job"))") }
                 if !unread.isEmpty { read(alone: alone) } else if alone { prepareBest() }
+                finish()
             }
         }
     }
@@ -164,6 +182,7 @@ import SwiftUI
                 case .success(let j): var t = tracks; for (id, v) in JobWriter.verdicts(j, l) { t[id, default: Track()].verdict = v }; tracks = t; if alone { prepareBest() }
                 case .failure(let e): if since != .distantPast { trouble = e.text }
                 }
+                finish()
             }
         }
     }
@@ -171,11 +190,11 @@ import SwiftUI
     static let enough = 10
     /// The best new ones, up to the number you chose for a day, and not while many wait for you already.
     private func prepareBest() {
-        let left = min(rules.perDay - (last.prepared[Day.today.text] ?? 0), Self.enough - (shelves[.ready] ?? []).filter { !track($0.id).closed }.count)
+        let day = Day(working: Date()).text, left = min(rules.perDay - (last.prepared[day] ?? 0), Self.enough - (shelves[.ready] ?? []).filter { !track($0.id).closed }.count)
         guard left > 0 else { return }
         let l = (shelves[.new] ?? []).filter { j in track(j.id).verdict?.fit == .good && !track(j.id).closed && rules.outside(j, track(j.id).verdict) == nil && (j.posted.map { $0.days(to: .today) } ?? 0) <= 21 }.prefix(left).map(\.id)
         guard !l.isEmpty else { return }
-        last.prepared = [Day.today.text: (last.prepared[Day.today.text] ?? 0) + l.count]; last.auto.formUnion(l); prepare(Array(l))
+        last.prepared = [day: (last.prepared[day] ?? 0) + l.count]; last.auto.formUnion(l); prepare(Array(l))
     }
 
     // MARK: Adding one yourself
@@ -242,7 +261,7 @@ import SwiftUI
                     if !last.auto.contains(id) { tell("\(j.company) is ready to check") }
                 case .failure(let e): last.auto.remove(id); trouble = "\(j.company): \(e.text.prefix(1).lowercased() + e.text.dropFirst())"; if e.isLimit { queue = []; trouble = e.text }
                 }
-                if !queue.isEmpty { next() }
+                if !queue.isEmpty { next() } else { finish() }
             }
         }
     }
@@ -321,7 +340,7 @@ import SwiftUI
         }
         // The next one takes its place, so a list can be worked through.
         if pick == id, [.new, .ready].contains(old), Self.shelf(track(id)) != old { let n = inSight; pick = n.isEmpty ? nil : n[min(at ?? 0, n.count - 1)]; if let p = pick { show(p) } }
-        let today = tracks.values.filter { $0.applied == .today }.count
+        let today = appliedToday
         show(Note(text: s == .applied && today >= 5 ? "That makes \(today) today. Sites notice when someone applies in bulk, so leave the rest for tomorrow" : s == .open ? "Put \(j.company) back" : "\(j.company): \(s.name.lowercased())", canUndo: true))
     }
     func star(_ id: String) { edit(id) { $0.star = $0.star == true ? nil : true } }

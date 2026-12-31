@@ -9,7 +9,7 @@ struct JobsPage: View {
             VStack(spacing: 14) {
                 Image(systemName: "briefcase").font(.system(size: 34)).foregroundStyle(Ink.quiet)
                 Text("Find jobs that fit you").font(.system(size: 18, weight: .semibold)).foregroundStyle(Ink.strong)
-                Text("Every morning about 200 job boards are searched, and Claude prepares the best ones.\nYou check everything, and press Submit yourself.").font(.system(size: 13)).foregroundStyle(Ink.quiet).multilineTextAlignment(.center)
+                Text("Every evening about 200 job boards are searched, and Claude prepares the best ones.\nYou check everything, and press Submit yourself.").font(.system(size: 13)).foregroundStyle(Ink.quiet).multilineTextAlignment(.center)
                 HStack { Pill(text: "Set your rules", large: true) { settings(.jobs) }; Pill(text: "Start", look: .main, large: true) { if jobs.resumeFolder().isEmpty { settings(.profile); jobs.tell("Choose the folder with your resumes first", problem: true) } else { jobs.rules.on = true; jobs.search(alone: true) } } }.padding(.top, 6)
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
@@ -54,7 +54,7 @@ private struct List: View {
             }
         }.padding(.horizontal, 18).padding(.top, 28)
     }
-    private var empty: String { switch jobs.shelf { case .new: return "Nothing new. The next search is in the morning"; case .ready: return "Prepare a job, and it waits here"; case .applied: return "Nothing sent yet"; case .talks: return "No interviews yet"; case .past: return "Nothing here" } }
+    private var empty: String { switch jobs.shelf { case .new: return "Nothing new. The next search is at \(Clock.text(Clock.next(jobs.rules.searches)))"; case .ready: return "Prepare a job, and it waits here"; case .applied: return "Nothing sent yet"; case .talks: return "No interviews yet"; case .past: return "Nothing here" } }
     private func tile(_ s: Shelf) -> some View {
         let n = jobs.number(s), on = jobs.shelf == s
         return Button { jobs.show(s) } label: {
@@ -380,7 +380,7 @@ struct JobSettings: View {
     @State private var company = ""
     var body: some View {
         section("What to look for") {
-            row("Search") { LinkText(text: jobs.rules.on ? "Every day" : "Off", color: jobs.rules.on ? Ink.good : Ink.link) { jobs.rules.on.toggle() }; if jobs.rules.on { Text("from").foregroundStyle(Ink.quiet); number(jobs.rules.hour) { if let v = $0 { jobs.rules.hour = min(23, v) } }; Text("o'clock, while the Mac is awake").foregroundStyle(Ink.quiet) }; Spacer() }
+            row("Search") { LinkText(text: jobs.rules.on ? "Every day" : "Off", color: jobs.rules.on ? Ink.good : Ink.link) { jobs.rules.on.toggle() }; if jobs.rules.on { Text("at").foregroundStyle(Ink.quiet); time(0); Text("and").foregroundStyle(Ink.quiet); time(1); Text("Then Topside tells you to apply").foregroundStyle(Ink.quiet) }; Spacer() }
             row("Prepare") { number(jobs.rules.perDay) { jobs.rules.perDay = min(5, $0 ?? 0) }; Text("of the best ones each day, while fewer than \(JobsModel.enough) wait. This uses your Claude limits").foregroundStyle(Ink.quiet); Spacer() }
             row("Least pay") { number(jobs.rules.minimum) { jobs.rules.minimum = $0 }; Text("LPA, when a post says what it pays").foregroundStyle(Ink.quiet); Spacer() }
             row("Most years") { number(jobs.rules.maxYears) { jobs.rules.maxYears = $0 }; Text("of experience asked for").foregroundStyle(Ink.quiet); Spacer() }
@@ -410,5 +410,6 @@ struct JobSettings: View {
     private func add() { jobs.addCompany(company); company = "" }
     private func bind(_ id: UUID, _ k: WritableKeyPath<About.Standard, String>) -> Binding<String> { Binding(get: { jobs.about.answers.first { $0.id == id }?[keyPath: k] ?? "" }, set: { v in if let i = jobs.about.answers.firstIndex(where: { $0.id == id }) { jobs.about.answers[i][keyPath: k] = v } }) }
     private func field(_ name: String, _ k: WritableKeyPath<About, String>) -> some View { row(name) { TextField("", text: Binding(get: { jobs.about[keyPath: k] }, set: { jobs.about[keyPath: k] = $0 })).foregroundStyle(Ink.strong).modifier(TallBox()).accessibilityLabel(name) } }
+    private func time(_ i: Int) -> some View { TimePick(minutes: jobs.rules.searches[i], name: i == 0 ? "First search" : "Second search") { var l = jobs.rules.searches; l[i] = $0; jobs.rules.searches = l } }
     private func number(_ v: Int?, _ set: @escaping (Int?) -> Void) -> some View { TextField("Any", text: Binding(get: { v.map(String.init) ?? "" }, set: { t in if let n = Int(t), n >= 0 { set(n) } else if t.isEmpty { set(nil) } })).foregroundStyle(Ink.strong).box(always: true).frame(width: 60) }
 }

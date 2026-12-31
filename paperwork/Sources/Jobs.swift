@@ -71,10 +71,11 @@ struct Track: Codable, Equatable {
 }
 
 struct JobRules: Codable, Equatable {
-    var on = false, hour = 8, perDay = 3
+    var on = false, times: [Int]?, perDay = 3      // two times a day, as minutes after midnight
     var minimum: Int?, maxYears: Int?       // lakhs a year, and years of experience
     var roles = "", avoid: [String] = [], browser = ""
     var watch: [String] = []                // for the search: tell when these close
+    var searches: [Int] { get { let l = times ?? []; return l.count == 2 ? l : [18 * 60, 22 * 60] } set { times = newValue } }
 
     /// Why a job isn't worth reading, going by what is known without reading it.
     func outside(_ j: Job, _ v: Verdict? = nil) -> String? {
