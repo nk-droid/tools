@@ -12,7 +12,7 @@ struct CodexLog: LineFed {
     mutating func feed(_ line: Data, history: Bool) {
         let head = line.prefix(400)
         let task = head.has("\"type\":\"task_started\"") || head.has("\"type\":\"task_complete\"") || head.has("\"type\":\"turn_aborted\"")
-        let other = !history && (head.has("\"type\":\"agent_message\"") || head.has("\"type\":\"token_count\"") || head.has("\"type\":\"function_call"))
+        let other = !history && (head.has("\"type\":\"agent_message\"") || head.has("\"type\":\"AgentMessage\"") || head.has("\"type\":\"token_count\"") || head.has("\"type\":\"function_call"))
         guard task || other, let d = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any],
               let p = d["payload"] as? [String: Any], let type = p["type"] as? String else { return }
         func time(_ key: String) -> Date? { (p[key] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue) } }
@@ -32,6 +32,8 @@ struct CodexLog: LineFed {
             } else if type == "task_complete", let ms = (p["duration_ms"] as? NSNumber)?.doubleValue { facts.runs.append(ms / 1000) }
         case "agent_message":
             facts.activity = firstLine(p["message"] as? String ?? "")
+        case "item_completed":          // newer versions
+            if let i = p["item"] as? [String: Any], i["type"] as? String == "AgentMessage" { facts.activity = firstLine((i["content"] as? [[String: Any]] ?? []).compactMap { $0["text"] as? String }.joined()) }
         case "token_count":
             if let r = p["rate_limits"] as? [String: Any], let t = (d["timestamp"] as? String).flatMap(Transcript.date),
                let l = parseCodexLimits(r, asOf: t) { limits = l }
