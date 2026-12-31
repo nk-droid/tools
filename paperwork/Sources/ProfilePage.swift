@@ -417,20 +417,29 @@ private struct ChangeView: View {
 /// In the settings.
 struct ProfileFolders: View {
     @ObservedObject var profile: ProfileModel
-    var body: some View {
-        let s = profile.saved
-        columns {
-            section("Where your profile is") {
-                place("globe", "Portfolio", \.portfolio, "A site with src/data/projects.json"); place("doc.text", "Resumes", \.resumes, "A folder with .tex files"); place("text.bubble", "LinkedIn texts", \.linkedin, "A folder with 05-projects.md"); place("person.crop.square", "GitHub profile", \.github, "The repository with your profile README")
+    let wide: Bool
+    var body: some View { if wide { columns { places } _: { projects } _: { hidden } } else { columns { places } _: { projects; hidden } } }
+    private var places: some View {
+        section("Where your profile is") {
+            place("globe", "Portfolio", \.portfolio, "A site with src/data/projects.json"); place("doc.text", "Resumes", \.resumes, "A folder with .tex files"); place("text.bubble", "LinkedIn texts", \.linkedin, "A folder with 05-projects.md"); place("person.crop.square", "GitHub profile", \.github, "The repository with your profile README")
+        }
+    }
+    private var projects: some View {
+        section("Where your projects are") {
+            let l = profile.saved.paths.projects
+            if l.isEmpty { Text("No folder yet").font(.system(size: 13)).foregroundStyle(Ink.quiet).frame(maxWidth: .infinity, minHeight: 44) }
+            ForEach(l, id: \.self) { f in Setting(icon: "folder", name: f) { IconButton(icon: "xmark", name: "Remove \(f)") { profile.saved.paths.projects.removeAll { $0 == f }; profile.look() }.padding(.trailing, -6) } }
+        } trailing: { LinkText(text: "Add a folder") { folder { let t = tilde($0); if !profile.saved.paths.projects.contains(t) { profile.saved.paths.projects.append(t) }; profile.look() } } }
+    }
+    private var hidden: some View {
+        section("Not suggested any more") {
+            let s = profile.saved
+            Tags(icon: "eye.slash", name: "Projects", info: "Those you left out. Click the cross to have one suggested again.") {
+                if s.leftOut.isEmpty { Text("None").foregroundStyle(Ink.quiet).frame(height: 24) }
+                ForEach(s.leftOut, id: \.self) { r in Tag(text: (r as NSString).lastPathComponent) { profile.saved.leftOut.removeAll { $0 == r } } }
             }
-        } _: {
-            section("Your projects") {
-                Tags(icon: "folder", name: "Folders", info: "Folders with your repositories in them.") {
-                    ForEach(s.paths.projects, id: \.self) { f in Tag(text: f) { profile.saved.paths.projects.removeAll { $0 == f }; profile.look() } }
-                    ChipButton(text: "Add a folder") { folder { let t = tilde($0); if !profile.saved.paths.projects.contains(t) { profile.saved.paths.projects.append(t) }; profile.look() } }
-                }
-                if !s.leftOut.isEmpty { Tags(icon: "eye.slash", name: "Left out", info: "Click the cross to have it suggested again.") { ForEach(s.leftOut, id: \.self) { r in Tag(text: (r as NSString).lastPathComponent) { profile.saved.leftOut.removeAll { $0 == r } } } } }
-                if !s.fine.isEmpty { Setting(icon: "checkmark.circle", name: "Marked as fine") { Text("\(s.fine.count)").foregroundStyle(Ink.quiet); LinkText(text: "Show again") { profile.saved.fine = [] } } }
+            Setting(icon: "checkmark.circle", name: "Differences", info: "Those you marked as fine, between your portfolio, resumes and other places.") {
+                Text(s.fine.isEmpty ? "None" : "\(s.fine.count)").foregroundStyle(Ink.quiet); if !s.fine.isEmpty { LinkText(text: "Show again") { profile.saved.fine = [] } }
             }
         }
     }

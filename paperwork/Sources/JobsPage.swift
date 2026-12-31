@@ -387,50 +387,66 @@ private struct AddJob: View {
 
 struct JobSettings: View {
     @ObservedObject var jobs: JobsModel
+    let wide: Bool
     @State private var company = ""
     @State private var never = ""
     @State private var open = UserDefaults.standard.string(forKey: "open")
     var body: some View {
-        let r = jobs.rules, a = jobs.about
-        columns {
-            section("Search") {
-                Setting(icon: "magnifyingglass", name: "Every day", info: "Afterwards Topside tells you to apply, when there is something new.") { onOff("Search every day", r.on) { jobs.rules.on = $0 } }
-                if r.on { Setting(icon: "clock", name: "At") { time(0); time(1) } }
-                Setting(icon: "wand.and.stars", name: "Prepare", info: "Claude writes drafts for the best new jobs, while fewer than \(JobsModel.enough) wait for you. This uses your Claude limits.") { NumberBox(value: r.perDay, name: "Prepare", unit: "a day", none: "0", least: 0) { jobs.rules.perDay = min(5, $0 ?? 0) } }
-                Setting(icon: "indianrupeesign", name: "Least pay", info: "Only counts when a post says what it pays.") { NumberBox(value: r.minimum, name: "Least pay", unit: "LPA", least: 0) { jobs.rules.minimum = $0 } }
-                Setting(icon: "chart.bar", name: "Most experience") { NumberBox(value: r.maxYears, name: "Most experience", unit: "years", least: 0) { jobs.rules.maxYears = $0 } }
-            }
-            section("Chrome helper") {
-                Setting(icon: "puzzlepiece.extension", name: "Fill in forms", info: "It puts your details and answers in a form when you press its button. You press Submit.") { onOff("Fill in forms", jobs.helperOn) { if $0 { jobs.connect(); if jobs.helperOn { open = "Add it to Chrome" } } else { jobs.disconnect() } } }
-                if jobs.helperOn {
-                    Fold(icon: "plus.app", name: "Add it to Chrome", says: "3 steps", open: $open) {
-                        VStack(alignment: .leading, spacing: 8) { step(1, "Open chrome://extensions, in the profile you apply from"); step(2, "Switch on Developer mode"); step(3, "Drag the folder \"Chrome helper\" onto that page"); Pill(text: "Show the folder", icon: "folder") { jobs.showHelper() }.padding(.leading, 26) }.frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }
-                Setting(icon: "globe", name: "Open forms in") { Menu(jobs.browsers.first { $0.folder == r.browser }?.name ?? "Your usual browser") { Button("Your usual browser") { jobs.rules.browser = "" }; ForEach(jobs.browsers, id: \.folder) { b in Button("Chrome, \(b.name)") { jobs.rules.browser = b.folder } } }.menuStyle(.borderlessButton).fixedSize() }
-            }
-        } _: {
-            section("What you want") {
-                LongText(hint: "Roles, places and what to leave out", name: "What you want", text: $jobs.rules.roles).padding(12)
-                Tags(icon: "eye.slash", name: "Never show") {
-                    ForEach(r.avoid, id: \.self) { c in Tag(text: c) { jobs.rules.avoid.removeAll { $0 == c } } }
-                    AddBox(hint: "Add a company", name: "Never show", text: $never, add: avoid)
-                }
-                Setting(icon: "building.2", name: "Also search", info: "The job board of a company. It is added when it has a job you could do from India.") {
-                    if jobs.work == .add { ProgressView().controlSize(.small) } else if !company.isEmpty { LinkText(text: "Add", action: add) }
-                    AddBox(hint: "Add a company", name: "Also search", text: $company, add: add)
+        if wide { columns { search } _: { wishes } _: { about; helper } } else { columns { search; helper } _: { wishes; about } }
+        answers
+    }
+    private var r: JobRules { jobs.rules }
+    private var a: About { jobs.about }
+    private var search: some View {
+        section("Search") {
+            Setting(icon: "magnifyingglass", name: "Every day", info: "Afterwards Topside tells you to apply, when there is something new.") { onOff("Search every day", r.on) { jobs.rules.on = $0 } }
+            if r.on { Setting(icon: "clock", name: "At") { time(0); time(1) } }
+            Setting(icon: "wand.and.stars", name: "Prepare", info: "Claude writes drafts for the best new jobs, while fewer than \(JobsModel.enough) wait for you. This uses your Claude limits.") { NumberBox(value: r.perDay, name: "Prepare", unit: "a day", none: "0", least: 0) { jobs.rules.perDay = min(5, $0 ?? 0) } }
+            Setting(icon: "indianrupeesign", name: "Least pay", info: "Only counts when a post says what it pays.") { NumberBox(value: r.minimum, name: "Least pay", unit: "LPA", least: 0) { jobs.rules.minimum = $0 } }
+            Setting(icon: "chart.bar", name: "Most experience") { NumberBox(value: r.maxYears, name: "Most experience", unit: "years", least: 0) { jobs.rules.maxYears = $0 } }
+        }
+    }
+    private var helper: some View {
+        section("Chrome helper") {
+            Setting(icon: "puzzlepiece.extension", name: "Fill in forms", info: "It puts your details and answers in a form when you press its button. You press Submit.") { onOff("Fill in forms", jobs.helperOn) { if $0 { jobs.connect(); if jobs.helperOn { open = "Add it to Chrome" } } else { jobs.disconnect() } } }
+            if jobs.helperOn {
+                Fold(icon: "plus.app", name: "Add it to Chrome", says: "3 steps", open: $open) {
+                    VStack(alignment: .leading, spacing: 8) { step(1, "Open chrome://extensions, in the profile you apply from"); step(2, "Switch on Developer mode"); step(3, "Drag the folder \"Chrome helper\" onto that page"); Pill(text: "Show the folder", icon: "folder") { jobs.showHelper() }.padding(.leading, 26) }.frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
-            section("On every application") {
-                Fold(icon: "person", name: "You", says: [a.first, a.last].filter { !$0.isEmpty }.joined(separator: " "), isMissing: [a.first, a.last, a.email, a.phone].contains(""), open: $open) { field("First name", \.first); field("Last name", \.last); field("Email", \.email); field("Phone", \.phone) }
-                Fold(icon: "mappin", name: "Place", says: [a.city, a.country].filter { !$0.isEmpty }.joined(separator: ", "), isMissing: a.city.isEmpty || a.country.isEmpty, open: $open) { field("City", \.city); field("Country", \.country) }
-                Fold(icon: "link", name: "Links", says: [("LinkedIn", a.linkedin), ("GitHub", a.github), ("Website", a.website)].filter { !$0.1.isEmpty }.map(\.0).joined(separator: ", "), open: $open) { field("LinkedIn", \.linkedin); field("GitHub", \.github); field("Website", \.website) }
+            Setting(icon: "globe", name: "Open forms in") { Menu(jobs.browsers.first { $0.folder == r.browser }?.name ?? "Your usual browser") { Button("Your usual browser") { jobs.rules.browser = "" }; ForEach(jobs.browsers, id: \.folder) { b in Button("Chrome, \(b.name)") { jobs.rules.browser = b.folder } } }.menuStyle(.borderlessButton).fixedSize() }
+        }
+    }
+    private var wishes: some View {
+        section("What you want") {
+            LongText(hint: "Roles, places and what to leave out", name: "What you want", text: $jobs.rules.roles, lines: wide ? 6 : 3).padding(12)
+            Tags(icon: "eye.slash", name: "Never show") {
+                ForEach(r.avoid, id: \.self) { c in Tag(text: c) { jobs.rules.avoid.removeAll { $0 == c } } }
+                AddBox(hint: "Add a company", name: "Never show", text: $never, add: avoid)
+            }
+            Setting(icon: "building.2", name: "Also search", info: "The job board of a company. It is added when it has a job you could do from India.") {
+                if jobs.work == .add { ProgressView().controlSize(.small) } else if !company.isEmpty { LinkText(text: "Add", action: add) }
+                AddBox(hint: "Add a company", name: "Also search", text: $company, add: add)
             }
         }
+    }
+    private var about: some View {
+        section("On every application") {
+            Fold(icon: "person", name: "You", says: [a.first, a.last].filter { !$0.isEmpty }.joined(separator: " "), isMissing: [a.first, a.last, a.email, a.phone].contains(""), open: $open) { field("First name", \.first); field("Last name", \.last); field("Email", \.email); field("Phone", \.phone) }
+            Fold(icon: "mappin", name: "Place", says: [a.city, a.country].filter { !$0.isEmpty }.joined(separator: ", "), isMissing: a.city.isEmpty || a.country.isEmpty, open: $open) { field("City", \.city); field("Country", \.country) }
+            Fold(icon: "link", name: "Links", says: [("LinkedIn", a.linkedin), ("GitHub", a.github), ("Website", a.website)].filter { !$0.1.isEmpty }.map(\.0).joined(separator: ", "), open: $open) { field("LinkedIn", \.linkedin); field("GitHub", \.github); field("Website", \.website) }
+        }
+    }
+    /// In two halves when there is room, to be read down and then on the right.
+    private var answers: some View {
         section("Your answers", note: "Only on this Mac, not sent to Claude") {
             if a.answers.isEmpty { Text("Nothing yet").font(.system(size: 13)).foregroundStyle(Ink.quiet).frame(maxWidth: .infinity, minHeight: 44) }
-            ForEach(Array(a.answers.enumerated()), id: \.element.id) { i, s in if i > 0 { Line() }; AnswerRow(question: bind(s.id, \.question), answer: bind(s.id, \.answer)) { jobs.about.answers.removeAll { $0.id == s.id } } }
+            let half = wide && a.answers.count > 1 ? (a.answers.count + 1) / 2 : a.answers.count
+            HStack(alignment: .top, spacing: 18) { list(a.answers.prefix(half)); if half < a.answers.count { list(a.answers.dropFirst(half)) } }
         } trailing: { LinkText(text: "Add") { jobs.about.answers.append(.init()) } }
+    }
+    private func list(_ l: ArraySlice<About.Standard>) -> some View {
+        VStack(spacing: 0) { ForEach(Array(l.enumerated()), id: \.element.id) { i, s in if i > 0 { Line() }; AnswerRow(question: bind(s.id, \.question), answer: bind(s.id, \.answer)) { jobs.about.answers.removeAll { $0.id == s.id } } } }.frame(maxWidth: .infinity)
     }
     private func add() { jobs.addCompany(company); company = "" }
     private func avoid() { let n = never.trimmingCharacters(in: .whitespaces); if !n.isEmpty, !jobs.rules.avoid.contains(n) { jobs.rules.avoid.append(n) }; never = "" }

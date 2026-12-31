@@ -6,10 +6,10 @@ func section<C: View>(_ name: String, note: String = "", @ViewBuilder _ content:
 func section<C: View, T: View>(_ name: String, note: String = "", @ViewBuilder _ content: @escaping () -> C, @ViewBuilder trailing: @escaping () -> T) -> some View {
     VStack(spacing: 2) { Heading(text: name, note: note, trailing: trailing); Card(content: content) }
 }
-/// Two columns, each as high as it needs to be.
-func columns<A: View, B: View>(@ViewBuilder _ a: () -> A, @ViewBuilder _ b: () -> B) -> some View {
-    HStack(alignment: .top, spacing: 18) { VStack(spacing: 18, content: a).frame(maxWidth: .infinity); VStack(spacing: 18, content: b).frame(maxWidth: .infinity) }
-}
+/// Next to each other over the whole width, each as high as it needs to be.
+func columns<A: View, B: View>(@ViewBuilder _ a: () -> A, @ViewBuilder _ b: () -> B) -> some View { HStack(alignment: .top, spacing: 18) { column(a); column(b) } }
+func columns<A: View, B: View, C: View>(@ViewBuilder _ a: () -> A, @ViewBuilder _ b: () -> B, @ViewBuilder _ c: () -> C) -> some View { HStack(alignment: .top, spacing: 18) { column(a); column(b); column(c) } }
+private func column<C: View>(@ViewBuilder _ c: () -> C) -> some View { VStack(spacing: 18, content: c).frame(maxWidth: .infinity) }
 private extension View {
     /// A line above. The card cuts off the one above its first row.
     func ruled() -> some View { overlay(alignment: .top) { Line(inset: 42).offset(y: -1) } }
@@ -30,7 +30,7 @@ struct Setting<C: View>: View {
 }
 private struct Name: View {
     let icon: String, name: String
-    var body: some View { Image(systemName: icon).font(.system(size: 12.5)).foregroundStyle(Ink.quiet).frame(width: 20); Text(name).foregroundStyle(Ink.strong).lineLimit(1).fixedSize() }
+    var body: some View { Image(systemName: icon).font(.system(size: 12.5)).foregroundStyle(Ink.quiet).frame(width: 20); Text(name).foregroundStyle(Ink.strong).lineLimit(1).truncationMode(.middle).layoutPriority(1) }
 }
 
 /// Something you fill in once: one line that says what is in it, and opens to change it.
@@ -74,20 +74,20 @@ struct Field: View {
 
 /// The first lines of a longer text. A click opens all of it to change it, and it closes with Done, Escape or when you go on.
 struct LongText: View {
-    let hint: String, name: String
+    let hint: String, name: String, lines: Int
     @Binding var text: String
     @State private var isOpen: Bool
     @FocusState private var typing: Bool
-    init(hint: String, name: String, text: Binding<String>) { self.hint = hint; self.name = name; _text = text; _isOpen = State(initialValue: UserDefaults.standard.string(forKey: "open") == name) }
+    init(hint: String, name: String, text: Binding<String>, lines: Int) { self.hint = hint; self.name = name; self.lines = lines; _text = text; _isOpen = State(initialValue: UserDefaults.standard.string(forKey: "open") == name) }
     var body: some View {
         Group {
             if isOpen {
-                VStack(alignment: .trailing, spacing: 8) { TextField("", text: $text, prompt: Text(hint).foregroundColor(Ink.quiet), axis: .vertical).lineLimit(3...30).foregroundStyle(Ink.strong).textFieldStyle(.plain).focused($typing).padding(.horizontal, 8).padding(.vertical, 6)
+                VStack(alignment: .trailing, spacing: 8) { TextField("", text: $text, prompt: Text(hint).foregroundColor(Ink.quiet), axis: .vertical).lineLimit(lines...30).foregroundStyle(Ink.strong).textFieldStyle(.plain).focused($typing).padding(.horizontal, 8).padding(.vertical, 6)
                     .background(RoundedRectangle(cornerRadius: 7).fill(Color.white.opacity(0.1))).overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Ink.link.opacity(0.8), lineWidth: 1)).accessibilityLabel(name)
                     .onAppear(perform: start).onChange(of: typing) { _, on in if !on { isOpen = false } }.onExitCommand { isOpen = false }
                     LinkText(text: "Done") { isOpen = false } }
             } else {
-                Button { isOpen = true } label: { Text(text.isEmpty ? hint : text).foregroundStyle(text.isEmpty ? Ink.quiet : Ink.normal).lineSpacing(2).lineLimit(3).multilineTextAlignment(.leading).frame(maxWidth: .infinity, minHeight: 34, alignment: .topLeading).padding(.horizontal, 8).padding(.vertical, 6).background(RoundedRectangle(cornerRadius: 7).fill(Color.white.opacity(0.05))).contentShape(Rectangle()) }
+                Button { isOpen = true } label: { Text(text.isEmpty ? hint : text).foregroundStyle(text.isEmpty ? Ink.quiet : Ink.normal).lineSpacing(2).lineLimit(lines).multilineTextAlignment(.leading).frame(maxWidth: .infinity, minHeight: 34, alignment: .topLeading).padding(.horizontal, 8).padding(.vertical, 6).background(RoundedRectangle(cornerRadius: 7).fill(Color.white.opacity(0.05))).contentShape(Rectangle()) }
                     .buttonStyle(.plain).help("Click to read all of it or to change it").accessibilityLabel("\(name), \(text)").accessibilityHint("Opens it to change it")
             }
         }.font(.system(size: 13))

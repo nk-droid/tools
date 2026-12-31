@@ -4,7 +4,8 @@ import UniformTypeIdentifiers
 struct SettingsPage: View {
     @ObservedObject var model: Model
     var body: some View {
-        ScrollView {
+        GeometryReader { g in ScrollView {
+            let wide = g.size.width > 1290          // room for three columns
             VStack(spacing: 18) {
                 HStack(spacing: 6) {
                     Text("Settings").font(.system(size: 22, weight: .bold)).foregroundStyle(Ink.strong).padding(.trailing, 14)
@@ -17,49 +18,59 @@ struct SettingsPage: View {
                     Info(text: "Reminders, the search for jobs and the work log only work while Paperwork is open.").padding(.leading, -4)
                     onOff("Open at login", model.opensAtLogin) { _ in model.toggleLogin() }
                 }.frame(height: 34)
-                switch model.settings { case .profile: ProfileFolders(profile: model.profile); case .invoices: InvoiceSettings(model: model); default: JobSettings(jobs: model.jobs) }
-            }.frame(maxWidth: 880).padding(.horizontal, 24).padding(.top, 28).padding(.bottom, 30).frame(maxWidth: .infinity)
-        }
+                switch model.settings { case .profile: ProfileFolders(profile: model.profile, wide: wide); case .invoices: InvoiceSettings(model: model, wide: wide); default: JobSettings(jobs: model.jobs, wide: wide) }
+            }.padding(.horizontal, 24).padding(.top, 28).padding(.bottom, 30)
+        } }
     }
 }
 
 private struct InvoiceSettings: View {
     @ObservedObject var model: Model
+    let wide: Bool
     @State private var open = UserDefaults.standard.string(forKey: "open")      // "-open Bank" for a picture of it
     var body: some View {
-        let d = model.details
-        columns {
-            section("On every invoice") {
-                Fold(icon: "person", name: "You", says: d.name, isMissing: blank(d.name), open: $open) { Field("Name", text(\.name)); Field("Phone", text(\.phone)); Field("Email", text(\.email)); Field("PAN", text(\.pan)); Field("Address", text(\.address), lines: 2) }
-                Fold(icon: "building.2", name: "Bill to", says: first(d.billTo), isMissing: blank(d.billTo), open: $open) { Field(only: "Bill to", text(\.billTo), lines: 5) }
-                Fold(icon: "building.columns", name: "Bank", says: bank(d.bank), isMissing: blank(d.bank), open: $open) { Field(only: "Bank details", text(\.bank), lines: 5) }
-                Fold(icon: "text.quote", name: "Declaration", says: first(d.declaration), open: $open) { Field(only: "Declaration", text(\.declaration), lines: 3) }
-                Setting(icon: "signature", name: "Signature") {
-                    if let s = model.signature {
-                        Image(decorative: s, scale: 1).resizable().interpolation(.high).scaledToFit().frame(maxWidth: 110, maxHeight: 22).padding(.horizontal, 8).padding(.vertical, 3).background(RoundedRectangle(cornerRadius: 6).fill(.white))
-                        HStack(spacing: 0) { IconButton(icon: "photo", name: "Choose another picture") { pick() }; IconButton(icon: "xmark", name: "Remove") { model.setSignature(nil) } }.padding(.trailing, -6)
-                    } else { LinkText(text: "Choose a picture") { pick() } }
-                }
-            }
-            section("PDFs") {
-                FolderSetting(icon: "square.and.arrow.down", name: "Save in", path: d.folder) { model.details.folder = $0 }
-                Setting(icon: "doc", name: "File name", info: "{number} becomes the number of the invoice.") { TextField("", text: text(\.file)).foregroundStyle(Ink.strong).box(always: true).frame(width: 210).accessibilityLabel("File name") }
-            }
-        } _: {
-            section("Billing") {
-                Setting(icon: "indianrupeesign", name: "Rate") { NumberBox(value: d.rate, name: "Rate", unit: "an hour") { if let n = $0 { model.details.rate = n } } }
-                Setting(icon: "hourglass", name: "Usual hours", info: "Only a guide. An invoice shows how much of it you have, and when you are over it.") { NumberBox(value: d.usualHours.map { Int($0) }, name: "Usual hours", unit: "a month", none: "None") { model.details.usualHours = $0.map(Double.init) } }
-            }
-            section("Reminders") {
-                Setting(icon: "calendar", name: "Next invoice", info: "On this day of the month it is time to make the next invoice.") { NumberBox(value: d.dueDay, name: "Next invoice", before: "day", width: 78) { if let n = $0 { model.details.dueDay = min(31, n) } } }
-                Setting(icon: "bell", name: "Last one not paid", info: "Every month on this day, if the last invoice you sent isn't paid by then. Leave the day empty for no reminder.") {
-                    NumberBox(value: d.remindDay, name: "Last one not paid", before: "day", none: "None", width: 78) { model.remind(on: $0, at: d.remindAt) }
-                    TimePick(minutes: d.remindAt, name: "Remind me at") { model.remind(on: d.remindDay, at: $0) }.disabled(d.remindDay == nil).opacity(d.remindDay == nil ? 0.4 : 1)
-                }
-                Setting(icon: "exclamationmark.circle", name: "Late after", info: "When an invoice isn't paid this long after you sent it, it is late and you are reminded.") { NumberBox(value: d.payIn, name: "Late after", unit: "days", width: 78) { if let n = $0 { model.details.payIn = min(365, n) } } }
-                Setting(icon: "sparkles", name: "New work", info: "Every evening it looks for hours that aren't on an invoice yet, and Topside tells you.") { TimePick(minutes: d.lookAt, name: "Look for work at") { model.details.lookAt = $0 } }
+        if wide { columns { details } _: { billing; files } _: { reminders } } else { columns { details; files } _: { billing; reminders } }
+        work
+    }
+    private var d: Details { model.details }
+    private var details: some View {
+        section("On every invoice") {
+            Fold(icon: "person", name: "You", says: d.name, isMissing: blank(d.name), open: $open) { Field("Name", text(\.name)); Field("Phone", text(\.phone)); Field("Email", text(\.email)); Field("PAN", text(\.pan)); Field("Address", text(\.address), lines: 2) }
+            Fold(icon: "building.2", name: "Bill to", says: first(d.billTo), isMissing: blank(d.billTo), open: $open) { Field(only: "Bill to", text(\.billTo), lines: 5) }
+            Fold(icon: "building.columns", name: "Bank", says: bank(d.bank), isMissing: blank(d.bank), open: $open) { Field(only: "Bank details", text(\.bank), lines: 5) }
+            Fold(icon: "text.quote", name: "Declaration", says: first(d.declaration), open: $open) { Field(only: "Declaration", text(\.declaration), lines: 3) }
+            Setting(icon: "signature", name: "Signature") {
+                if let s = model.signature {
+                    Image(decorative: s, scale: 1).resizable().interpolation(.high).scaledToFit().frame(maxWidth: 110, maxHeight: 22).padding(.horizontal, 8).padding(.vertical, 3).background(RoundedRectangle(cornerRadius: 6).fill(.white))
+                    HStack(spacing: 0) { IconButton(icon: "photo", name: "Choose another picture") { pick() }; IconButton(icon: "xmark", name: "Remove") { model.setSignature(nil) } }.padding(.trailing, -6)
+                } else { LinkText(text: "Choose a picture") { pick() } }
             }
         }
+    }
+    private var files: some View {
+        section("PDFs") {
+            FolderSetting(icon: "square.and.arrow.down", name: "Save in", path: d.folder) { model.details.folder = $0 }
+            Setting(icon: "doc", name: "File name", info: "{number} becomes the number of the invoice.") { TextField("", text: text(\.file)).foregroundStyle(Ink.strong).box(always: true).frame(width: 210).accessibilityLabel("File name") }
+        }
+    }
+    private var billing: some View {
+        section("Billing") {
+            Setting(icon: "indianrupeesign", name: "Rate") { NumberBox(value: d.rate, name: "Rate", unit: "an hour") { if let n = $0 { model.details.rate = n } } }
+            Setting(icon: "hourglass", name: "Usual hours", info: "Only a guide. An invoice shows how much of it you have, and when you are over it.") { NumberBox(value: d.usualHours.map { Int($0) }, name: "Usual hours", unit: "a month", none: "None") { model.details.usualHours = $0.map(Double.init) } }
+        }
+    }
+    private var reminders: some View {
+        section("Reminders") {
+            Setting(icon: "calendar", name: "Next invoice", info: "On this day of the month it is time to make the next invoice.") { NumberBox(value: d.dueDay, name: "Next invoice", before: "day", width: 78) { if let n = $0 { model.details.dueDay = min(31, n) } } }
+            Setting(icon: "bell", name: "Last one not paid", info: "Every month on this day, if the last invoice you sent isn't paid by then. Leave the day empty for no reminder.") {
+                NumberBox(value: d.remindDay, name: "Last one not paid", before: "day", none: "None", width: 78) { model.remind(on: $0, at: d.remindAt) }
+                TimePick(minutes: d.remindAt, name: "Remind me at") { model.remind(on: d.remindDay, at: $0) }.disabled(d.remindDay == nil).opacity(d.remindDay == nil ? 0.4 : 1)
+            }
+            Setting(icon: "exclamationmark.circle", name: "Late after", info: "When an invoice isn't paid this long after you sent it, it is late and you are reminded.") { NumberBox(value: d.payIn, name: "Late after", unit: "days", width: 78) { if let n = $0 { model.details.payIn = min(365, n) } } }
+            Setting(icon: "sparkles", name: "New work", info: "Every evening it looks for hours that aren't on an invoice yet, and Topside tells you.") { TimePick(minutes: d.lookAt, name: "Look for work at") { model.details.lookAt = $0 } }
+        }
+    }
+    private var work: some View {
         section("Where your work is") {
             Tags(icon: "folder", name: "Work folders", wide: true) {
                 ForEach(d.workFolders, id: \.self) { f in Tag(text: f) { model.details.workFolders.removeAll { $0 == f } } }
