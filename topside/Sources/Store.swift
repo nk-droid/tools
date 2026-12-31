@@ -94,7 +94,7 @@ final class SessionStore: ObservableObject {
     private var useAt = Date.distantPast, readingUse = false, cleanAt: Date?
     @Published var looking = false
     @Published var papers: [Paper] = []               // what Paperwork is waiting for
-    private var papersRead: (at: Date?, day: String)?
+    private var papersRead: (at: Date?, list: [Paper])?
     @Published var subscriptions: [Subscription]?     // nil until there is a list
     @Published var listBroken = false
     @Published var bill = UserDefaults.standard.data(forKey: "bill").flatMap { try? JSONDecoder().decode(CloudBill.self, from: $0) }
@@ -324,14 +324,14 @@ final class SessionStore: ObservableObject {
         if !desk.listen() { NSLog("Topside can't take prompts") }
     }
 
-    /// Reads the list again when the file changed.
-    /// Again when the file changes, and on a new day.
+    /// Reads the list again when the file changed, and looks every time which of it is due by now.
     private func readPapers() {
-        let now = (at: (try? FileManager.default.attributesOfItem(atPath: Paper.path))?[.modificationDate] as? Date, day: Paper.day())
-        if let r = papersRead, r == now { return }
-        papersRead = now
-        let l = Paper.due(FileManager.default.contents(atPath: Paper.path), on: now.day)
-        if l != papers { papers = l }
+        let at = (try? FileManager.default.attributesOfItem(atPath: Paper.path))?[.modificationDate] as? Date
+        if papersRead == nil || papersRead!.at != at { papersRead = (at, Paper.read(FileManager.default.contents(atPath: Paper.path))) }
+        let l = Paper.due(papersRead!.list)
+        guard l != papers else { return }
+        papers = l
+        if newPapers().contains(where: { $0.time != nil }) { paperSoon() }      // at its time, and not up to a minute later
     }
     var paperSoon: () -> Void = {}
     private static let toldPapersKey = "toldPapers"

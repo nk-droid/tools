@@ -40,6 +40,12 @@ do {
     var next = search; next.at = iso.string(from: at(18)); check(Paper.news([next], told: [search.key], now: at(18)) == [next], "the same words from another search are new")
     check(Paper.note([search]) == ("Time to apply", "3 applications to check") && Paper.note([due]) == ("Invoice 16 is due", "Open Paperwork to finish it"), "the note of one")
     check(Paper.note([Paper(text: "2 h of new work for invoice 16", page: "invoices", from: "", detail: "Ticket Shop")]) == ("2 h of new work for invoice 16", "Ticket Shop") && Paper.note([due, other]).title == "2 things need you in Paperwork", "with what it is about, or of several")
+    let own = Paper(text: "Invoice 16 isn't paid yet", page: "invoices", from: Paper.day(at(7)), detail: "Sent 20 Dec", time: iso.string(from: at(7)))
+    check(Paper.due([own, due], on: Paper.day(at(7)), now: at(7).addingTimeInterval(-1)) == [due] && Paper.due([own, due], on: Paper.day(at(7)), now: at(7)) == [own, due], "a time that was chosen in Paperwork is kept to the second")
+    check(Paper.news([due, own], told: [], now: at(7)) == [own] && Paper.news([own], told: [], now: at(23)) == [own], "it comes at that time, also early or late in the day")
+    check(Paper.news([own], told: [], now: at(3).addingTimeInterval(3 * 86400)) == [own] && Paper.news([own], told: [own.key], now: at(12)).isEmpty, "or days later when nobody was there, and once")
+    var moved = own; moved.time = iso.string(from: at(9)); check(Paper.news([moved], told: [own.key], now: at(9)) == [moved], "another time is told again")
+    check(Paper.due(Data(#"[{"from":"2027-01-05","page":"invoices","text":"x","time":"2027-01-05T04:30:00Z"}]"#.utf8), on: "2027-01-05", now: iso.date(from: "2027-01-05T04:29:59Z")!).isEmpty, "read from Paperwork's file, with its time")
     check(Paper.due(Data(#"[{"at":"2026-12-31T16:32:00Z","from":"2026-12-31","page":"jobs","text":"x","title":"Time to apply"}]"#.utf8), on: "2026-12-31").first?.title == "Time to apply", "read from Paperwork's file")
 }
 check(Paper.day(Date(timeIntervalSince1970: 1_800_000_000)).hasPrefix("2027-01-1"), "the day of a date")

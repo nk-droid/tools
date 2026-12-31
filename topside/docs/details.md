@@ -60,7 +60,7 @@ Free trials, paid plans and cancelled ones in one list, with the last safe day t
 - **Claude asks something:** see [Answering from the notch](#answering-from-the-notch).
 - **A trial or long plan is about to charge:** see [Subscriptions](#subscriptions).
 - **Google Cloud costs money:** see [Google Cloud bill](#google-cloud-bill). It goes with the alert for trials and plans in the gear menu.
-- **Paperwork has something:** once for each thing. What its searches in the evening found comes right after them, or when you are back that night, until 5 in the morning. The rest comes from 9 in the morning, together. **Open** goes to the right page.
+- **Paperwork has something:** once for each thing. What its searches in the evening found comes right after them, or when you are back that night, until 5 in the morning. A reminder with a time you chose comes at that time. The rest comes from 9 in the morning, together. **Open** goes to the right page.
 
 Alerts make no sound, show for 12 seconds (30 for prompts, subscriptions and Paperwork), and wait until someone is at the Mac. The gear menu turns each kind off, except for a snooze or a review. An alert is skipped if the board is open at that moment.
 
