@@ -126,22 +126,22 @@ Paperwork doesn't send anything. **I sent it** only writes down that you did, an
 - Invoices that were sent and aren't paid are listed above whichever other invoice is open, so you don't have to look for them.
 - One is late 30 days after you sent it. The number of days is in Settings, under **Late after**. Then it turns orange, and you are reminded once.
 - **Copy a reminder** puts a few polite words with the number, amount and day on the clipboard, for a mail to the client. After that you are reminded again in a week.
-- For a reminder at another moment, choose a day and time next to **Remind me** in the settings for invoices. See [below](#a-reminder-at-a-time-you-choose).
+- For a reminder on the same day of every month, see [below](#a-reminder-every-month).
 - When the money came earlier, choose the day next to **Paid on**.
 - A paid invoice takes no more work. You can still correct it and save it again, and it stays paid.
 - **Invoice 16 wasn't paid**, in the list of all invoices, takes it back later.
-- Invoices that were made before Paperwork aren't followed, unless you want a reminder for the last one.
+- Invoices that were made before Paperwork aren't followed, except the last one when you want a reminder every month.
 
-### A reminder at a time you choose
+### A reminder every month
 
-**Remind me**, in the settings for invoices, is about the last invoice that went out and isn't paid. It starts with tomorrow at 10 in the morning, and you change the day and the time, in steps of half an hour.
+Next to **Remind me on**, in the settings for invoices, type a day of the month and choose a time, in steps of half an hour. When the last invoice isn't paid by then, you are told. An empty box turns it off.
 
-- It comes once, at that time, also early in the morning or late at night. When the Mac was asleep, it comes when you are back.
-- It takes the place of the reminder after 30 days for that invoice. After **Remove**, that one counts again.
-- When the money comes earlier, **It's paid** takes the reminder away.
-- After it came, **Copy a reminder** is next to the invoice, and you are told again in a week. Or choose another day.
-- When a newer invoice is sent, the settings offer that one. An earlier one that still has a reminder keeps its own line.
-- The last invoice can be one from before Paperwork. With a reminder it is in the list of unpaid ones too, until you say it is paid or remove the reminder.
+- It is always about the last invoice that went out, whichever that is by then. When that one is paid, nothing comes.
+- It comes at that time, also early in the morning or late at night. When the Mac was asleep, it comes when you are back.
+- It doesn't count on the day an invoice is sent, or in the week after **Copy a reminder**.
+- For the 29th to the 31st, a shorter month uses its last day.
+- The reminder after 30 days stays as it is, and is the one for earlier invoices.
+- The last invoice can be one from before Paperwork. With this on, it is in the list of unpaid ones too, so you can say it is paid.
 
 ## Old invoices
 
@@ -224,12 +224,12 @@ The times are in Settings, under **Jobs** and **Invoices**.
 | A follow-up is due, or an interview is tomorrow | One note during the day, a number in the menu bar, and a line in Topside |
 | A saved invoice has to be sent, or it is the invoice day in the month after the last one | The same |
 | An invoice that was sent is late, and again a week after you asked | The same |
-| The day and time you chose for an invoice that isn't paid | The same, but at that time |
+| The day and time of the month you chose, when the last invoice isn't paid | The same, but at that time |
 | A change isn't published, a text is ready to paste, or a project still has to be removed on LinkedIn | The same |
 
 The notes come from Topside, at the notch. When Topside isn't running, macOS shows them as notifications.
 
-Topside reads `needs.json` in the data folder. Each entry has a text, the page to open, and the first day it counts. Some also have a title, more details, when a search ended, or the time you chose. `paperwork://jobs`, `paperwork://invoices` and `paperwork://profile` open a page.
+Topside reads `needs.json` in the data folder. Each entry has a text, the page to open, and the first day it counts. Some also have a title, more details, when a search ended, or the exact time to tell you. `paperwork://jobs`, `paperwork://invoices` and `paperwork://profile` open a page.
 
 ## The data folder
 

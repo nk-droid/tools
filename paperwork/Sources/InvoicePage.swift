@@ -86,13 +86,14 @@ private struct Unpaid: View {
     @State private var paidAt = Date.distantPast
     var body: some View {
         // The open one has its button at the bottom, so it is only here to ask for the money.
-        let l = model.unpaid.filter { $0.id != v.id || v.imported || $0.isLate(after: model.details.payIn) || $0.isToAsk(after: model.details.payIn) }
+        let l = model.unpaid.filter { $0.id != v.id || v.imported || $0.isLate(after: model.details.payIn) || isDue($0) }
         if !l.isEmpty {
             Card { ForEach(Array(l.enumerated()), id: \.element.id) { i, u in if i > 0 { Line(inset: 44) }; one(u) } }
         }
     }
+    private func isDue(_ u: Invoice) -> Bool { model.toAsk(u).map { $0.at <= Date() } ?? false }
     private func one(_ u: Invoice) -> some View {
-        let late = u.isLate(after: model.details.payIn), ask = u.isToAsk(after: model.details.payIn), days = u.went!.days(to: .today), told = u.remind.flatMap { $0 > Date() ? "Reminder on \(Day($0).short()) at \(Clock.text(Clock.minutes($0)))" : nil }
+        let late = u.isLate(after: model.details.payIn), ask = isDue(u), days = u.went!.days(to: .today), told = model.toAsk(u)?.time.flatMap { $0 > Date() ? "Reminder on \(Day($0).short()) at \(Clock.text(model.details.remindAt))" : nil }
         return HStack(spacing: 10) {
             Button { model.show(u.id) } label: { HStack(spacing: 10) {
                 Image(systemName: ask ? "exclamationmark.circle.fill" : told != nil ? "bell" : "clock").font(.system(size: 13)).foregroundStyle(ask ? Ink.needs : Ink.quiet).frame(width: 20)
@@ -140,7 +141,6 @@ private struct NumberField: View {
 /// A day that opens a calendar when it is clicked.
 struct DayField: View {
     let day: Day, name: String
-    var from: Day?                          // nothing earlier can be chosen
     let set: (Day) -> Void
     @State private var shown = false
     @State private var on = false
@@ -154,7 +154,7 @@ struct DayField: View {
         }.buttonStyle(.plain).padding(.leading, -6).onHover { on = $0 }.accessibilityLabel("\(name), \(day.short())")
         .popover(isPresented: $shown, arrowEdge: .bottom) {
             VStack(spacing: 8) {
-                DatePicker(name, selection: Binding(get: { day.date }, set: { set(Day($0)); shown = false }), in: (from?.date ?? .distantPast)..., displayedComponents: .date).datePickerStyle(.graphical).labelsHidden()
+                DatePicker(name, selection: Binding(get: { day.date }, set: { set(Day($0)); shown = false }), displayedComponents: .date).datePickerStyle(.graphical).labelsHidden()
                 if day != .today { LinkText(text: "Today") { set(.today); shown = false } }
             }.padding(12)
         }

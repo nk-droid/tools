@@ -234,7 +234,7 @@ struct Note: Equatable { var text: String, canUndo = false, isProblem = false; l
             // With another number it gets another name, and the one before would be left over.
             if let old = v.saved.map({ full($0.file) }), old != path, fm.fileExists(atPath: old), !invoices.contains(where: { $0.id != v.id && $0.saved.map { full($0.file) } == old }) { discard(old) }
         } catch { return tell("Couldn't save the PDF in \(tilde(dir))", problem: true) }
-        if v.paid == nil, v.saved == nil || v.isChanged { v.sent = nil; v.asked = nil; v.remind = nil }       // this PDF is another one than what was sent
+        if v.paid == nil, v.saved == nil || v.isChanged { v.sent = nil; v.asked = nil }       // this PDF is another one than what was sent
         v.saved = .init(at: .whole, file: tilde(path), number: v.number, date: v.date, rows: v.rows)
         edit { $0 = v }
         tell("Saved \((path as NSString).lastPathComponent)")
@@ -244,37 +244,37 @@ struct Note: Equatable { var text: String, canUndo = false, isProblem = false; l
         if v.isChanged { return tell("Save it again first, so the PDF has your changes", problem: true) }
         undoable("Invoice \(padded(v.number)) is sent") { edit { $0.sent = .today } }
     }
-    func markUnsent() { edit { $0.sent = nil; $0.paid = nil; $0.asked = nil; $0.remind = nil }; tell("Invoice \(padded(open?.number ?? 0)) is waiting to be sent") }
+    func markUnsent() { edit { $0.sent = nil; $0.paid = nil; $0.asked = nil }; tell("Invoice \(padded(open?.number ?? 0)) is waiting to be sent") }
 
     // MARK: The money
 
-    /// Sent and not paid yet, the oldest first.
-    var unpaid: [Invoice] { invoices.filter(\.isWaiting).sorted { ($0.went!, $0.number) < ($1.went!, $1.number) } }
+    /// Sent and not paid yet, the oldest first. The last one is always there when you want a reminder every month.
+    var unpaid: [Invoice] { let last = details.remindDay == nil ? nil : lastUnpaid?.id; return invoices.filter { $0.isWaiting || $0.id == last }.sorted { ($0.went!, $0.number) < ($1.went!, $1.number) } }
     /// The last one that went out, while its money isn't here. It can be one from before Paperwork.
-    var lastUnpaid: Invoice? { (unpaid + sorted.filter { $0.went != nil }.prefix(1).filter { $0.paid == nil }).max { $0.number < $1.number } }
-    /// Those the settings have a line for: the last one, and earlier ones that still have a reminder.
-    var reminders: [Invoice] { lastUnpaid.map { l in [l] + unpaid.reversed().filter { $0.remind != nil && $0.id != l.id } } ?? [] }
-    /// Once, at a time you choose. It takes the place of the reminder when it is late. Nil takes it away.
-    func remind(_ id: UUID, _ at: Date?) {
-        if let at, at <= Date() { return tell("That time has passed. Choose a later one", problem: true) }
-        change(id, money: true) { $0.remind = at; if at == nil, $0.imported { $0.asked = nil } }
-    }
-    /// Another day at the same time. When that has passed today, it is soon.
-    func remind(_ id: UUID, on day: Day) {
-        guard let r = invoices.first(where: { $0.id == id })?.remind else { return }
-        let d = Clock.at(day, Clock.minutes(r)); remind(id, day == .today && d <= Date() ? Clock.soon() : d)
+    var lastUnpaid: Invoice? { (invoices.filter(\.isWaiting) + sorted.filter { $0.went != nil }.prefix(1).filter { $0.paid == nil }).max { $0.number < $1.number } }
+    /// The reminder of every month. It starts from now on, so typing a day that has passed doesn't set it off.
+    func remind(on day: Int?, at: Int) { var d = details; d.remindDay = day.map { min(31, max(1, $0)) }; d.remindAt = at; d.remindSince = .whole; details = d }
+    /// When to ask for the money of this one: the last moment that has passed, or else the next one. `time` is set for the reminder of every month.
+    func toAsk(_ v: Invoice, _ now: Date = Date()) -> (at: Date, time: Date?)? {
+        guard let went = v.went, v.paid == nil else { return nil }
+        var l: [(at: Date, time: Date?)] = v.toAsk(after: details.payIn).map { [($0.date, nil)] } ?? []
+        if let day = details.remindDay, v.id == lastUnpaid?.id {
+            let m = Clock.monthly(day, details.remindAt, now)
+            // Not on the day it was sent, and not in the week after you asked.
+            for t in [m.last, m.next] where t > details.remindSince && Day(t) > went && (v.asked.map { Day(t) >= $0.adding(7) } ?? true) { l.append((t, t)) }
+        }
+        return l.filter { $0.at <= now }.max { $0.at < $1.at } ?? l.min { $0.at < $1.at }
     }
     func markPaid(_ id: UUID) {
-        guard let v = invoices.first(where: { $0.id == id }), v.isWaiting else { return }
-        undoable("Invoice \(padded(v.number)) is paid") { change(id, money: true) { $0.paid = .today; $0.remind = nil } }
+        guard let v = invoices.first(where: { $0.id == id }), v.went != nil, v.paid == nil else { return }
+        undoable("Invoice \(padded(v.number)) is paid") { change(id, money: true) { $0.paid = .today } }
     }
     func markUnpaid() { if let id = openID { change(id, money: true) { $0.paid = nil } }; tell("Invoice \(padded(open?.number ?? 0)) is waiting for the money") }
     /// A few words for the client, to paste into a mail. After that it is quiet for a week.
     func copyReminder(_ id: UUID) {
-        guard let v = invoices.first(where: { $0.id == id }), let s = v.went, v.isWaiting else { return }
-        let later = v.remind.flatMap { $0 > Date() ? $0 : nil }       // one that is still to come stays
+        guard let v = invoices.first(where: { $0.id == id }), let s = v.went, v.paid == nil else { return }
         copy("Hello,\n\nInvoice \(padded(v.number)) for \(money(v.total)), \(v.imported ? "dated" : "which I sent on") \(s.short()), doesn't seem to be paid yet. Could you check when it will be? I can send it again if you need it.\n\nThank you,\n\(details.name)")
-        undoable("Copied. If it isn't paid by \((later.map { Day($0) } ?? Day.today.adding(7)).short()), you are told again") { change(id, money: true) { $0.asked = .today; $0.remind = later } }
+        undoable("Copied. If it isn't paid by \(Day.today.adding(7).short()), you are told again") { change(id, money: true) { $0.asked = .today } }
     }
     func reveal(_ v: Invoice) {
         guard let f = v.saved?.file, FileManager.default.fileExists(atPath: full(f)) else { return tell("The PDF isn't there any more. Save it again", problem: true) }
@@ -287,7 +287,7 @@ struct Note: Equatable { var text: String, canUndo = false, isProblem = false; l
         var all = invoices, new = Set<Int>()
         for (_, o) in read {
             if let i = all.firstIndex(where: { $0.number == o.invoice.number }) {
-                if all[i].imported, o.invoice.total > all[i].total { let v = all[i]; all[i] = o.invoice; all[i].paid = v.paid; all[i].asked = v.asked; all[i].remind = v.remind; new.insert(o.invoice.number) }
+                if all[i].imported, o.invoice.total > all[i].total { let v = all[i]; all[i] = o.invoice; all[i].paid = v.paid; all[i].asked = v.asked; new.insert(o.invoice.number) }
             } else { all.append(o.invoice); new.insert(o.invoice.number) }
         }
         let l = all.filter(\.imported).sorted { $0.number < $1.number }
@@ -320,20 +320,21 @@ struct Note: Equatable { var text: String, canUndo = false, isProblem = false; l
     // MARK: What needs you
 
     /// Also read by Topside. `from` is the first day it counts.
-    /// `title` and `detail` are for a notification, `at` is when a search in the evening ended, and `time` is when you want to be told, if you chose that.
+    /// `title` and `detail` are for a notification, `at` is when a search in the evening ended, and `time` is when you want to be told, for the reminder of every month.
     struct Need: Codable, Equatable {
         var text: String, page: String, from: Day
         var title: String?, detail: String?, at: Date?, time: Date?
         var key: String { (time ?? at).map { "\(text) \($0.timeIntervalSince1970)" } ?? text }
     }
-    var needs: [Need] {
+    var needs: [Need] { needs(Date()) }
+    func needs(_ now: Date) -> [Need] {
         var l: [Need] = []
         if let at = evening.told { l.append(Need(text: evening.text, page: "invoices", from: Day(at), detail: evening.detail, at: at)) }
         // Earlier ones went out before the last one was made.
         if let v = sorted.first(where: { !$0.isDraft }), let d = v.toSend { l.append(Need(text: "\(Day(v.saved!.at) < v.date ? "Sync and send" : "Send") invoice \(padded(v.number))", page: "invoices", from: d)) }
         if let d = due { l.append(Need(text: "Invoice \(padded(draft?.number ?? (newest?.number ?? 0) + 1)) is due", page: "invoices", from: d)) }
-        for v in unpaid { l.append(Need(text: "Invoice \(padded(v.number)) \(v.asked == nil ? "isn't paid yet" : "still isn't paid")", page: "invoices", from: v.toAsk(after: details.payIn)!, detail: v.remind.map { _ in "\(v.imported ? "Dated" : "Sent") \(v.went!.short()). Copy a reminder in Paperwork" }, time: v.remind)) }
+        for v in unpaid { if let a = toAsk(v, now) { l.append(Need(text: "Invoice \(padded(v.number)) \(v.asked == nil ? "isn't paid yet" : "still isn't paid")", page: "invoices", from: Day(a.at), detail: a.time.map { _ in "\(v.imported ? "Dated" : "Sent") \(v.went!.short()). Copy a reminder in Paperwork" }, time: a.time)) } }
         return jobs.needs + l + profile.needs
     }
-    func current(_ day: Day = .today, now: Date = Date()) -> [Need] { needs.filter { $0.from <= day && ($0.time ?? now) <= now } }
+    func current(_ day: Day = .today, now: Date = Date()) -> [Need] { needs(now).filter { $0.from <= day && ($0.time ?? now) <= now } }
 }

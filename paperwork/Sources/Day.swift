@@ -30,6 +30,11 @@ struct Day: Hashable, Comparable, Codable, CustomStringConvertible {
     var description: String { text }
     var date: Date { let p = text.split(separator: "-").map { Int($0)! }; return Day.calendar.date(from: DateComponents(year: p[0], month: p[1], day: p[2]))! }
     func adding(_ n: Int, _ unit: Calendar.Component = .day) -> Day { Day(Day.calendar.date(byAdding: unit, value: n, to: date)!) }
+    /// That day of its month, or of one after it. A shorter month uses its last day.
+    func inMonth(_ day: Int, adding n: Int = 0) -> Day {
+        let first = Day(String(text.prefix(8)) + "01")!.adding(n, .month), length = Day.calendar.range(of: .day, in: .month, for: first.date)!.count
+        return Day(String(first.text.prefix(8)) + String(format: "%02d", min(max(day, 1), length)))!
+    }
     func days(to d: Day) -> Int { Day.calendar.dateComponents([.day], from: date, to: d.date).day! }
 
     /// As on the invoice: 20.12.2026
@@ -61,10 +66,11 @@ enum Clock {
     }
     static func isDue(_ times: [Int], last: Date?, _ now: Date = Date()) -> Bool { passed(times, now).map { s in last.map { $0 < s } ?? true } ?? false }
     static func next(_ times: [Int], _ now: Date = Date()) -> Int { let c = Calendar.current.dateComponents([.hour, .minute], from: now), m = c.hour! * 60 + c.minute!, l = times.sorted(); return l.first { $0 > m } ?? l.first ?? 0 }
-    /// A time on one day, and back.
     static func at(_ day: Day, _ t: Int) -> Date { Calendar.current.date(bySettingHour: t / 60, minute: t % 60, second: 0, of: day.date)! }
-    static func minutes(_ d: Date) -> Int { let c = Calendar.current.dateComponents([.hour, .minute], from: d); return c.hour! * 60 + c.minute! }
-    /// The next full or half hour.
-    static func soon(_ now: Date = Date()) -> Date { Date(timeIntervalSince1970: (now.timeIntervalSince1970 / 1800).rounded(.down) * 1800 + 1800) }
+    /// A day and time of every month: when it was last, and when it is next.
+    static func monthly(_ day: Int, _ t: Int, _ now: Date = Date()) -> (last: Date, next: Date) {
+        let l = [-1, 0, 1].map { at(Day(now).inMonth(day, adding: $0), t) }
+        return (l.last { $0 <= now }!, l.first { $0 > now }!)
+    }
     static func text(_ t: Int) -> String { Calendar.current.date(bySettingHour: t / 60, minute: t % 60, second: 0, of: Date())!.formatted(date: .omitted, time: .shortened) }
 }

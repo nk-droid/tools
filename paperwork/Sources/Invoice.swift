@@ -22,7 +22,6 @@ struct Invoice: Codable, Identifiable, Equatable {
     var sent: Day?                          // when you sent its PDF
     var paid: Day?                          // when the money came
     var asked: Day?                         // when you last asked for it
-    var remind: Date?                       // when you want to be reminded that it isn't paid
 
     /// What the last PDF said, to know when it is out of date.
     struct Saved: Codable, Equatable { var at: Date, file: String, number: Int, date: Day, rows: [Row] }
@@ -36,11 +35,10 @@ struct Invoice: Codable, Identifiable, Equatable {
     var takesWork: Bool { !imported && paid == nil && (sent == nil || isChanged) }
     /// One that was made before went out on its date, as far as anyone knows.
     var went: Day? { sent ?? (imported ? date : nil) }
-    /// Those from before are only followed when you want to be reminded.
-    var isWaiting: Bool { went != nil && paid == nil && (!imported || remind != nil || asked != nil) }
-    /// When it is time to ask for the money: when you chose to, or else a week after you did, or when it is late.
-    func toAsk(after days: Int) -> Day? { isWaiting ? remind.map { Day($0) } ?? asked?.adding(7) ?? went!.adding(days) : nil }
-    func isToAsk(after days: Int, _ now: Date = Date()) -> Bool { toAsk(after: days).map { $0 <= Day(now) && (remind ?? now) <= now } ?? false }
+    /// Those from before aren't followed until you asked for the money.
+    var isWaiting: Bool { went != nil && paid == nil && (!imported || asked != nil) }
+    /// When it is time to ask for the money: when it is late, and a week after each time you did.
+    func toAsk(after days: Int) -> Day? { isWaiting ? asked?.adding(7) ?? went!.adding(days) : nil }
     func isLate(after days: Int, _ now: Day = .today) -> Bool { isWaiting && went!.adding(days) <= now }
     /// Until it is sent: on its date when it was made ahead, or else the day after it was saved.
     var toSend: Day? { guard let s = saved, sent == nil else { return nil }; let d = Day(s.at); return d < date ? date : d.adding(1) }
@@ -84,6 +82,7 @@ struct Details: Codable, Equatable {
     var name = "", address = "", phone = "", email = "", pan = ""
     var billTo = "", bank = "", declaration = ""
     var rate = 500, usualHours: Double?, dueDay = 18, payIn = 30     // payIn: days until one that was sent is late
+    var remindDay: Int?, remindAt = 10 * 60, remindSince = Date.distantPast      // a day and time of every month, for the last invoice that isn't paid
     var folder = "~/Documents/Invoices", file = "Invoice {number}"
     var workFolders: [String] = []          // work in these can go on an invoice
     var lookAt = 20 * 60                    // when it looks for work every evening, as minutes after midnight
@@ -97,6 +96,7 @@ struct Details: Codable, Equatable {
         read(.name, &name); read(.address, &address); read(.phone, &phone); read(.email, &email); read(.pan, &pan)
         read(.billTo, &billTo); read(.bank, &bank); read(.declaration, &declaration)
         read(.rate, &rate); usualHours = try? c.decode(Double.self, forKey: .usualHours); read(.dueDay, &dueDay); read(.payIn, &payIn)
+        remindDay = try? c.decode(Int.self, forKey: .remindDay); read(.remindAt, &remindAt); read(.remindSince, &remindSince)
         read(.folder, &folder); read(.file, &file); read(.workFolders, &workFolders); read(.lookAt, &lookAt)
     }
     func fileName(_ n: Int) -> String {
@@ -109,8 +109,4 @@ func full(_ path: String) -> String { path == "~" ? home : path.hasPrefix("~/") 
 func tilde(_ path: String) -> String { path == home ? "~" : path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path }
 
 /// When the next invoice is due: the usual day in the month after the last one.
-func nextDue(after last: Day, on day: Int) -> Day {
-    let next = Day.calendar.date(byAdding: .month, value: 1, to: Day(String(last.text.prefix(7)) + "-01")!.date)!
-    let length = Day.calendar.range(of: .day, in: .month, for: next)!.count
-    return Day(String(Day(next).text.prefix(8)) + String(format: "%02d", min(max(day, 1), length)))!
-}
+func nextDue(after last: Day, on day: Int) -> Day { last.inMonth(day, adding: 1) }

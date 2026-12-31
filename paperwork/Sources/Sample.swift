@@ -51,7 +51,7 @@ enum Sample {
         // Two of the older ones as if they were made here, one of them late.
         if ["unpaid", "late", "remind", "reminded"].contains(state) {
             for (i, ago) in [(0, 41), (1, 12)] { let o = m.invoices[i], s = Day.today.adding(-ago); m.invoices[i].imported = false; m.invoices[i].saved = .init(at: s.date, file: "~/Documents/Invoices/Marigold Invoice \(padded(o.number)).pdf", number: o.number, date: o.date, rows: o.rows); m.invoices[i].sent = s }
-            if state == "late" { m.openID = m.invoices[0].id }; if state.hasPrefix("remind") { m.invoices[1].remind = Clock.at(Day.today.adding(state == "remind" ? 4 : -1), 10 * 60) }; m.refresh()
+            if state == "late" { m.openID = m.invoices[0].id }; if state.hasPrefix("remind") { m.remind(on: Int(Day.today.adding(state == "remind" ? 4 : -1).text.suffix(2)), at: 10 * 60); m.details.remindSince = .distantPast }; m.refresh()
         }
         if state == "old" { m.openID = m.invoices[1].id; m.refresh() }
         if state == "opened" { m.openedFind = m.finds.first?.id }
