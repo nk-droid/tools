@@ -9,13 +9,14 @@ struct Root: View {
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 3) {
                 Text("Paperwork").font(.system(size: 14, weight: .bold)).foregroundStyle(Ink.strong).padding(.horizontal, 10).padding(.top, 44).padding(.bottom, 12)
-                ForEach([Tab.invoices, .profile], id: \.self) { side($0) }
+                ForEach([Tab.jobs, .invoices, .profile], id: \.self) { side($0) }
                 Spacer()
                 side(.settings)
             }.padding(10).frame(width: 180).background(Ink.side)
             Rectangle().fill(Ink.line).frame(width: 1)
             Group {
                 switch model.tab {
+                case .jobs: JobsPage(jobs: model.jobs) { model.tab = .settings; model.settings = $0 }
                 case .invoices: InvoicePage(model: model)
                 case .profile: ProfilePage(profile: model.profile) { model.tab = .settings }
                 case .settings: SettingsPage(model: model)
@@ -24,10 +25,10 @@ struct Root: View {
         }
         .background(Ink.back).ignoresSafeArea().preferredColorScheme(.dark).tint(Ink.link)
         .overlay(alignment: .bottom) { notes.padding(.bottom, 78) }
-        .animation(.easeOut(duration: 0.18), value: model.note).animation(.easeOut(duration: 0.18), value: model.profile.note)
+        .animation(.easeOut(duration: 0.18), value: model.note).animation(.easeOut(duration: 0.18), value: model.profile.note).animation(.easeOut(duration: 0.18), value: model.jobs.note)
     }
     private func side(_ t: Tab) -> some View {
-        let n = t == .invoices ? model.current().filter { $0.page == "invoices" }.count : t == .profile ? model.profile.waiting : 0
+        let n = t == .jobs || t == .invoices ? model.current().filter { $0.page == t.rawValue.lowercased() }.count : t == .profile ? model.profile.waiting : 0
         return Button { model.tab = t } label: {
             HStack(spacing: 9) {
                 Image(systemName: t.icon).font(.system(size: 13)).frame(width: 18)
@@ -40,6 +41,7 @@ struct Root: View {
     @ViewBuilder private var notes: some View {
         if let n = model.note { bubble(n) { model.undo() } }
         else if let n = model.profile.note { bubble(n) { model.profile.undo() } }
+        else if let n = model.jobs.note { bubble(n) { model.jobs.undo() } }
     }
     private func bubble(_ n: Note, undo: @escaping () -> Void) -> some View {
         HStack(spacing: 10) {
@@ -63,15 +65,18 @@ struct Root: View {
         // Started by the Mac itself, it stays in the menu bar.
         let quiet = CommandLine.arguments.contains("--quiet") || (NSAppleEventManager.shared().currentAppleEvent?.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem)
         if !quiet { open() }
+        if model.jobs.helperOn { Helper.copy(Bundle.main.resourceURL!.appendingPathComponent("extension")) }
+        DistributedNotificationCenter.default().addObserver(forName: Helper.changed, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.model.jobs.takeEvents() } }
         look()
         timer = .scheduledTimer(withTimeInterval: 1800, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.look() } }
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in DispatchQueue.main.asyncAfter(deadline: .now() + 20) { self?.look() } }
     }
-    private func look() { model.readWork { [weak self] in self?.refresh(); self?.remind() } }
+    private func look() { model.jobs.look(); model.readWork { [weak self] in self?.refresh(); self?.remind() } }
 
     // MARK: Window
 
     func open(_ page: String? = nil) {
+        if window == nil, page == nil, model.jobs.rules.on { model.tab = .jobs }
         if let page, let t = Tab.allCases.first(where: { $0.rawValue.lowercased() == page }) { model.tab = t }
         NSApp.setActivationPolicy(.regular)
         if window == nil {
@@ -83,7 +88,7 @@ struct Root: View {
         window?.makeKeyAndOrderFront(nil); NSApp.activate()
     }
     func windowWillClose(_ n: Notification) { NSApp.setActivationPolicy(.accessory) }
-    func windowDidBecomeKey(_ n: Notification) { model.readWork() }
+    func windowDidBecomeKey(_ n: Notification) { model.readWork(); model.jobs.takeEvents(); if model.tab == .jobs { model.jobs.looked() } }
     func applicationShouldHandleReopen(_ s: NSApplication, hasVisibleWindows: Bool) -> Bool { open(); return true }
     func applicationShouldTerminateAfterLastWindowClosed(_ s: NSApplication) -> Bool { false }
     /// paperwork://invoices, from Topside.
@@ -119,10 +124,11 @@ struct Root: View {
         add("Paperwork", [std("About Paperwork", "orderFrontStandardAboutPanel:", ""), .separator(), entry("Settings…", #selector(settings), ","), .separator(), std("Hide Paperwork", "hide:", "h"), std("Quit Paperwork", "terminate:", "q")])
         add("File", [entry("New Invoice", #selector(newInvoice), "n"), entry("Add Row", #selector(newRow), "\r"), entry("Save PDF", #selector(savePDF), "s"), .separator(), std("Close Window", "performClose:", "w")])
         add("Edit", [std("Undo", "undo:", "z"), std("Redo", "redo:", "z", [.command, .shift]), .separator(), std("Cut", "cut:", "x"), std("Copy", "copy:", "c"), std("Paste", "paste:", "v"), std("Select All", "selectAll:", "a")])
-        add("View", [entry("Invoices", #selector(goInvoices), "1"), entry("Profile", #selector(goProfile), "2")])
+        add("View", [entry("Jobs", #selector(goJobs), "1"), entry("Invoices", #selector(goInvoices), "2"), entry("Profile", #selector(goProfile), "3")])
         NSApp.mainMenu = main
     }
     @objc private func settings() { open("settings") }
+    @objc private func goJobs() { open("jobs") }
     @objc private func goInvoices() { open("invoices") }
     @objc private func goProfile() { open("profile") }
     @objc private func newInvoice() { open("invoices"); model.create() }

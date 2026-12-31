@@ -53,7 +53,74 @@ enum Sample {
         if state == "many" { m.edit { v in v.rows += (1...16).map { Row(name: "Another piece of work that was done, number \($0)", hours: Double($0)) } } }
         if state == "saved" { v = m.open!; m.edit { $0.saved = .init(at: today.date, file: "~/Documents/Invoices/Northwind Invoice 09.pdf", number: 9, date: v.date, rows: v.rows) } }
         if state == "wrong" { m.addRow("Question Paper Review"); m.savePDF() }
-        profile(m.profile, state)
+        profile(m.profile, state); jobs(m.jobs, state)
+    }
+
+    // MARK: Jobs
+
+    static var about: About {
+        var a = About(first: "Asha", last: "Rao", email: "asha@example.com", phone: "+91 90000 00000", city: "Mysuru", country: "India", linkedin: "https://www.linkedin.com/in/example", github: "https://github.com/example", website: "https://asha.example.com")
+        a.answers = [("Notice period", "30 days"), ("Expected salary", "24 to 28 LPA"), ("Authorised to work in India without sponsorship", "Yes"), ("Willing to relocate", "Yes, within India")].map { .init(question: $0.0, answer: $0.1) }
+        return a
+    }
+    static let post = """
+    # About us
+    Lumenfjord makes software that finds leaks in city water networks. We are 40 people in six countries, and all of us work from home.
+    # What you'll do
+    • Build the services that take in readings from 200,000 sensors
+    • Turn a trained model into something an operator can rely on at night
+    • Own what you build, from the first design to the alerts
+    # What we look for
+    • Three years or more with Python in production
+    • Experience with PostgreSQL and job queues
+    • Clear writing, because most of our decisions are written down
+    # Nice to have
+    • Kafka, or another stream processor
+    # What we offer
+    • A budget for your desk, and 30 days off
+    # Equal opportunity
+    We hire people of every background.
+    """
+    static func job(_ n: Int, _ company: String, _ title: String, _ place: String, _ rank: Int, _ days: Int, _ pay: String = "", years: Int? = nil) -> Job { Job(id: "greenhouse:sample:\(n)", company: company, title: title, url: "https://job-boards.greenhouse.io/sample/jobs/\(10_000 + n)", place: place, rank: rank, pay: pay, posted: Day.today.adding(-days), years: years, text: post) }
+    static var application: Application {
+        var a = Application(); a.base = "AI Engineer"; a.headline = ["Python Engineer", "Data Services", "LLM Evaluation"]
+        a.summary = "Engineer with two years of Python services in production, from job queues to the models behind them. Built a queue that hands work over when a machine stops."
+        a.projects = ["Tidepool", "Harbor"]; a.lead = []; a.skills = []; a.form = "https://job-boards.greenhouse.io/sample/jobs/10001"
+        a.letter = "I'm applying for the Python Engineer role on your sensor team. I build services that have to keep working when nobody is watching them.\n\nMy own project Tidepool is a job queue on PostgreSQL. It runs jobs on several workers and hands them over when one stops, which is close to what your readings need.\n\nI haven't used Kafka yet. I live in Mysuru, and I'm used to working from home with people in other time zones."
+        a.questions = [Question("First name", required: true), Question("Email", required: true), Question("Resume/CV", .file, required: true), Question("Cover letter", .file), Question("What is your notice period?", required: true), Question("Why do you want to work on water networks?", .long, required: true),
+                       Question("Have you run a service that people depend on at night?", .choice, options: ["Yes", "No"], required: true), Question("Which hours can you overlap with Oslo?", required: true), Question("How did you hear about us?")]
+        a.answers = [plain("Why do you want to work on water networks?"): "The hard part is a service that stays right when readings arrive late or twice. That is what I like working on, and it's what Tidepool is about."]
+        a.hints = [plain("Have you run a service that people depend on at night?"): "Your resume says Tidepool ran jobs on several workers, but not who depended on it.", plain("Which hours can you overlap with Oslo?"): "Your resume says you work from home, without hours."]
+        a.checks = ["Kafka is nice to have, and isn't on your resumes.", "They ask for three years. Your resume shows two years and three months."]; a.made = Date(); a.pdf = "Asha_Rao_Lumenfjord.pdf"
+        return a
+    }
+    @MainActor static func jobs(_ m: JobsModel, _ state: String) {
+        m.isSample = true
+        if state == "nojobs" { return }
+        m.about = about; m.rules = JobRules(on: true, minimum: 20, maxYears: 5, roles: "Python or data services, remote first. No consulting.", avoid: ["Old Employer"]); m.helperOn = state != "nohelper"
+        m.last = .init(searched: Date().addingTimeInterval(-3600), new: 9, read: 20_914, looked: Date()); m.resumeFolder = { "~/work/resumes" }
+        let l = [job(1, "Lumenfjord", "Python Engineer, Sensor Data", "Remote, India", 3, 2, "INR 2400000 to 3200000 annual", years: 3), job(2, "Otterwick Labs", "Applied AI Engineer", "Remote, India", 3, 1, "INR 3000000 to 4500000 annual"), job(3, "Brindlemoor", "Backend Engineer, Evaluation", "Pune, India", 2, 1), job(4, "Tarnstone", "Machine Learning Engineer", "Remote, worldwide", 2, 3, "USD 60000 to 80000 annual"),
+                 job(5, "Pellucid Maps", "Data Services Engineer", "Remote, India", 3, 4), job(6, "Quandry Foods", "AI Engineer", "Bengaluru", 0, 2, "INR 1000000 to 1400000 annual"), job(7, "Vellichor Press", "Senior Platform Engineer", "Remote, India", 3, 5, years: 8), job(8, "Sundry Kites", "LLM Engineer", "Hyderabad, India", 2, 6),
+                 job(9, "Mossgate", "Python Developer", "Remote, India", 3, 9), job(10, "Fennel & Ash", "AI Engineer, Search", "Remote, India", 3, 12), job(11, "Cobblewren", "Founding Engineer", "Remote, India", 3, 13), job(12, "Halcyon Tiles", "Agent Engineer", "Chennai, India", 2, 8)]
+        func t(_ s: Stage, _ v: Verdict.Fit, _ why: String, _ watch: String = "") -> Track { var t = Track(); t.stage = s; t.verdict = Verdict(fit: v, why: why, watch: watch); return t }
+        var a = t(.open, .good, "You've built what they need: Python services, job queues and PostgreSQL.", "They ask for three years, and you have a little over two."); a.application = application; a.job = l[0]
+        var b = t(.applied, .good, "Agents and evaluation in Python, which is your last job."); b.application = application; b.application!.pdf = "Asha_Rao_Mossgate.pdf"; b.job = l[8]; b.applied = Day.today.adding(-8); b.followUp = Day.today.adding(-1); b.changed = b.applied
+        var c = t(.applied, .maybe, "Search over notes, like Lantern."); c.application = application; c.job = l[9]; c.applied = Day.today.adding(-2); c.followUp = Day.today.adding(5); c.changed = c.applied
+        var d = t(.interview, .good, "The first engineer after the founders, on a queue much like yours."); d.application = application; d.job = l[10]; d.interview = Day.today.adding(4)
+        var e = t(.skipped, .maybe, "Agents in Python."); e.job = l[11]; e.changed = .today
+        m.tracks = [l[0].id: a, l[8].id: b, l[9].id: c, l[10].id: d, l[11].id: e, l[1].id: t(.open, .good, "Agents with tools and evaluation in Python, close to your last two projects."), l[2].id: t(.open, .good, "Test sets and scoring for models, which you did at your last job.", "Three office days a week in Pune."), l[3].id: t(.open, .maybe, "Python and fine-tuning fit.", "Most of the work is in PyTorch, which isn't on your resume.")]
+        m.fill(l)
+        switch state {
+        case "ready", "jobresume", "jobletter", "jobpost": m.show(l[0].id); m.part = state == "ready" ? "answers" : String(state.dropFirst(3))
+        case "applied": m.show(l[8].id)
+        case "interview": m.show(l[10].id)
+        case "past": m.show(l[11].id)
+        case "preparing": m.queue = [l[1].id, l[2].id]; m.startedAt = Date().addingTimeInterval(-38); m.show(l[1].id)
+        case "searching": m.work = .search; m.since = Date().addingTimeInterval(-21); m.show(l[1].id)
+        case "trouble": m.trouble = "Claude has no usage left"; m.show(.new)
+        case "add": m.adds = true; m.show(.new)
+        default: m.show(.new)
+        }
     }
 
     static let portfolio = """

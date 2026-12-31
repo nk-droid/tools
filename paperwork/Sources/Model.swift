@@ -2,15 +2,16 @@ import AppKit
 import SwiftUI
 import Combine
 
-enum Tab: String, CaseIterable { case invoices = "Invoices", profile = "Profile", settings = "Settings"
-    var icon: String { self == .invoices ? "doc.text" : self == .profile ? "person.text.rectangle" : "gearshape" }
+enum Tab: String, CaseIterable { case jobs = "Jobs", invoices = "Invoices", profile = "Profile", settings = "Settings"
+    var icon: String { switch self { case .jobs: return "briefcase"; case .invoices: return "doc.text"; case .profile: return "person.text.rectangle"; case .settings: return "gearshape" } }
 }
 
 /// What was just done, with a way back.
 struct Note: Equatable { var text: String, canUndo = false, isProblem = false; let id = UUID() }
 
 @MainActor final class Model: ObservableObject {
-    @Published var tab = Tab.invoices
+    @Published var tab = Tab.invoices { didSet { if tab == .settings, oldValue != .settings { settings = oldValue } } }
+    @Published var settings = Tab.jobs              // which of the settings, at first those of the page you came from
     @Published var details = Details() { didSet { if details != oldValue { save("details.json", details); refresh() } } }
     @Published var invoices: [Invoice] = [] { didSet { if invoices != oldValue { save("invoices.json", invoices); refresh() } } }
     @Published var names: [String: String] = [:] { didSet { if names != oldValue { save("names.json", names); refresh() } } }
@@ -28,12 +29,15 @@ struct Note: Equatable { var text: String, canUndo = false, isProblem = false; l
     @Published var signature: CGImage?
     @Published var askDelete: UUID?
     @Published var opensAtLogin = false
-    let profile = ProfileModel()
+    let profile = ProfileModel(), jobs = JobsModel()
     var isSample = false
     var toggleLogin: () -> Void = {}
     private var before: [Invoice]?, noteTimer: Timer?, readAt = Date.distantPast, links = Set<AnyCancellable>()
 
-    init() { profile.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &links) }
+    init() {
+        for p in [profile.objectWillChange, jobs.objectWillChange] { p.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &links) }
+        jobs.resumeFolder = { [weak self] in self?.profile.saved.paths.resumes ?? "" }
+    }
 
     // MARK: Files
 
@@ -46,7 +50,7 @@ struct Note: Equatable { var text: String, canUndo = false, isProblem = false; l
         log = Files.read("work.json", WorkLog.self) ?? WorkLog()
         signature = (try? Data(contentsOf: Files.url("signature.png"))).flatMap(picture)
         openID = (invoices.filter(\.isDraft).max { $0.number < $1.number } ?? newest)?.id
-        profile.load(); keepToday()
+        profile.load(); jobs.load(); keepToday()
         refresh()
     }
     private func save<T: Encodable>(_ name: String, _ v: T) {
@@ -220,7 +224,7 @@ struct Note: Equatable { var text: String, canUndo = false, isProblem = false; l
     var needs: [Need] {
         var l: [Need] = []
         if let d = due { l.append(Need(text: "Invoice \(padded(draft?.number ?? (newest?.number ?? 0) + 1)) is due", page: "invoices", from: d)) }
-        return l + profile.needs
+        return jobs.needs + l + profile.needs
     }
     func current(_ now: Day = .today) -> [Need] { needs.filter { $0.from <= now } }
 }

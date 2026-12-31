@@ -5,6 +5,8 @@ import ServiceManagement
 let args = Array(CommandLine.arguments.dropFirst())
 func value(_ name: String) -> String? { args.firstIndex(of: name).flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil } }
 
+// Started by Chrome, for the extension.
+if args.first?.hasPrefix("chrome-extension://") == true { Helper.run(); exit(0) }
 // paperwork --import old1.pdf old2.pdf: takes over invoices that were made before.
 if let i = args.firstIndex(of: "--import") {
     MainActor.assumeIsolated { let m = Model(); m.load(); print(m.importOld(Array(args[(i + 1)...]))) }
@@ -30,14 +32,16 @@ if let out = value("--render") {
         _ = NSApplication.shared
         NSApp.appearance = NSAppearance(named: .darkAqua)
         let m = Model(), size = NSSize(width: Double(value("--width") ?? "") ?? 1240, height: Double(value("--height") ?? "") ?? 800)
-        if args.contains("--real") { m.isSample = false; m.load(); m.isSample = true; m.profile.isSample = true; let p = m.profile.saved.paths; m.profile.places = Places.read(p); m.profile.allMismatches = Places.mismatches(m.profile.places, p); m.profile.allFresh = Places.fresh(p, places: m.profile.places) }
+        if args.contains("--real") { m.isSample = false; m.load(); m.isSample = true; m.profile.isSample = true; m.jobs.isSample = true; if let s = value("--state"), let f = Shelf.allCases.first(where: { $0.rawValue.lowercased() == s }) { m.jobs.show(f) }; if let s = value("--part") { m.jobs.part = s }; let p = m.profile.saved.paths; m.profile.places = Places.read(p); m.profile.allMismatches = Places.mismatches(m.profile.places, p); m.profile.allFresh = Places.fresh(p, places: m.profile.places) }
         else { Sample.fill(m, value("--state") ?? "") }
-        if let t = value("--tab") { m.tab = Tab.allCases.first { $0.rawValue.lowercased() == t } ?? .invoices }
+        if let t = value("--tab") { m.tab = Tab.allCases.first { $0.rawValue.lowercased() == t } ?? .invoices; if let s = Tab.allCases.first(where: { $0.rawValue.lowercased() == value("--part") }) { m.settings = s } }
         let w = NSWindow(contentRect: NSRect(origin: NSPoint(x: -20000, y: -20000), size: size), styleMask: [.borderless], backing: .buffered, defer: false)
-        let v = NSHostingView(rootView: Root(model: m)); w.appearance = NSApp.appearance; w.contentView = v; w.orderFrontRegardless()
-        RunLoop.main.run(until: Date().addingTimeInterval(0.6)); v.layoutSubtreeIfNeeded()
-        let r = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * 2), pixelsHigh: Int(size.height * 2), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
-        r.size = size; v.cacheDisplay(in: v.bounds, to: r)
+        let v: NSView = NSHostingView(rootView: Root(model: m)); w.appearance = NSApp.appearance; w.contentView = v; w.orderFrontRegardless()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.6))
+        // A sheet is a window of its own, so that is drawn when there is one.
+        let shown = w.attachedSheet?.contentView ?? v, b = shown.bounds.size; shown.layoutSubtreeIfNeeded()
+        let r = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(b.width * 2), pixelsHigh: Int(b.height * 2), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        r.size = b; shown.cacheDisplay(in: shown.bounds, to: r)
         try? r.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: out))
     }
     exit(0)
