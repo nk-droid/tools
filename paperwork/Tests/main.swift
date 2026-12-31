@@ -1,0 +1,288 @@
+import AppKit
+import SwiftUI
+
+// Run as: tests <part> <folder with the fonts>. Everything happens in a temporary folder.
+setvbuf(stdout, nil, _IOLBF, 0)
+let fm = FileManager.default, part = CommandLine.arguments[1]
+let tmp = NSHomeDirectory() + "/Library/Caches/paperwork-tests-" + UUID().uuidString     // work in the usual temporary folders doesn't count
+// Asks the real Claude Code to write about a repository, to look at by hand: tests claude <fonts> <repository> <portfolio>
+if part == "claude" {
+    let r = CommandLine.arguments[3], t = Date(), x = Places.Repo(path: r, name: (r as NSString).lastPathComponent, commits: 1, first: Day("2026-12-01")!, last: .today, about: "")
+    print(Writer.write(x, places: Places.read(ProfilePaths(portfolio: CommandLine.arguments[4])), icons: ["package", "phone"], started: { _ in }), "\(Int(-t.timeIntervalSinceNow)) seconds"); exit(0)
+}
+try! fm.createDirectory(atPath: tmp + "/home/.local/bin", withIntermediateDirectories: true)
+setenv("PAPERWORK_USER", tmp + "/home", 1); setenv("PAPERWORK_HOME", tmp + "/data", 1)
+Page.fontFolder = URL(fileURLWithPath: CommandLine.arguments[2])
+
+var failed = 0, passed = 0
+func check(_ ok: Bool, _ name: String) { print((ok ? "ok    " : "FAIL  ") + name); if ok { passed += 1 } else { failed += 1 } }
+func equal<T: Equatable>(_ a: T, _ b: T, _ name: String) { check(a == b, a == b ? name : "\(name): \(a) isn't \(b)") }
+func write(_ path: String, _ s: String) { try! fm.createDirectory(atPath: (path as NSString).deletingLastPathComponent, withIntermediateDirectories: true); try! s.write(toFile: path, atomically: true, encoding: .utf8) }
+func text(_ path: String) -> String { (try? String(contentsOfFile: path, encoding: .utf8)) ?? "" }
+func wait(_ seconds: Double = 20, _ done: () -> Bool) -> Bool { let end = Date().addingTimeInterval(seconds); while !done(), Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }; return done() }
+func at(_ s: String) -> Double { SessionFile.time(s)! }
+/// A repository with someone's name in it.
+func repo(_ path: String, _ commits: [(String, String)] = []) {
+    try! fm.createDirectory(atPath: path, withIntermediateDirectories: true)
+    for a in [["init", "-q", "-b", "main"], ["config", "user.name", "asha"], ["config", "user.email", "asha@example.com"], ["config", "commit.gpgsign", "false"]] { _ = Git.run(path, a) }
+    for (when, title) in commits { commit(path, when, title) }
+}
+func commit(_ path: String, _ when: String, _ title: String, by: String = "asha <asha@example.com>") {
+    let p = Process(); p.executableURL = URL(fileURLWithPath: Tool.path("git")!)
+    p.arguments = ["-C", path, "commit", "-q", "--allow-empty", "--author", by, "--date", when, "-m", title]; p.environment = ["GIT_COMMITTER_DATE": when, "PATH": "/usr/bin:/bin", "HOME": tmp]
+    try! p.run(); p.waitUntilExit()
+}
+
+final class Quiet: NSWindow { override var canBecomeKey: Bool { true } }
+
+@MainActor enum Parts {
+    static func invoice() {
+        equal(money(35000), "₹35000", "Whole amounts have no decimals"); equal(money(2250.5), "₹2250.50", "Half amounts have two decimals")
+        equal(hoursText(4.5), "4.5", "Half hours"); equal(hoursText(4.25), "4.25", "Quarter hours"); equal(hoursText(8), "8", "Whole hours")
+        for (t, v) in [("4.5", 4.5), ("4:30", 4.5), ("4h 30m", 4.5), ("4h", 4), ("45m", 0.75), ("4,5", 4.5), (" 7 ", 7), ("0", 0), ("1.5h", 1.5)] as [(String, Double)] { equal(readHours(t), v, "Hours from \(t)") }
+        for t in ["", "abc", "-3", "4:75", "1000", "3..4", "four"] { equal(readHours(t), nil, "No hours in \"\(t)\"") }
+        equal(nextDue(after: Day("2026-12-18")!, on: 18).text, "2027-01-18", "Due on the same day of the next month"); equal(nextDue(after: Day("2027-01-31")!, on: 31).text, "2027-02-28", "Due on the last day of a short month")
+        equal(nextDue(after: Day("2026-11-25")!, on: 18).text, "2026-12-18", "A late invoice doesn't move the next one")
+        equal(Day("2026-12-18")!.dotted, "18.12.2026", "The date as it is on the page"); equal(Day(dotted: "18.12.2026"), Day("2026-12-18"), "The date from the page"); equal(Day("2026-02-30"), nil, "There is no 30 February")
+        var v = Invoice(number: 9, date: Day("2026-12-18")!, start: Day("2026-11-18")!)
+        equal(v.problem(others: []), "Add a row first", "An empty invoice can't be saved")
+        v.rows = [Row(name: "Meetings", hours: 4.5), Row(name: "Portal", hours: 7.25, rate: 600), Row()]
+        equal(v.total, 6600, "Rows add up"); equal(v.hours, 11.75, "Hours add up"); equal(v.problem(others: []), nil, "A blank row doesn't matter")
+        equal(v.problem(others: [Invoice(number: 9, date: v.date, start: v.start)]), "Invoice 09 already exists", "A number is used once")
+        v.rows[2].name = "Live"; equal(v.problem(others: []), "One row has no hours", "A row needs hours"); v.rows[2] = Row(hours: 2); equal(v.problem(others: []), "One row has no name", "A row needs a name")
+        v.rows.removeLast(); v.saved = .init(at: Date(), file: "", number: 9, date: v.date, rows: v.rows); check(!v.isChanged && !v.isDraft, "Saved is not changed")
+        v.rows[0].guess = true; check(!v.isChanged, "What isn't on the page doesn't count as a change"); v.rows[0].hours = 5; check(v.isChanged, "Other hours are a change")
+        var d = Details(); d.file = "Northwind Invoice {number}"; equal(d.fileName(16), "Northwind Invoice 16.pdf", "The name of the file"); d.file = "a/b {number}"; equal(d.fileName(3), "a-b 03.pdf", "No folders in the name of the file"); d.file = " "; equal(d.fileName(3), "Invoice 03.pdf", "A file always has a name")
+        let old = try? Files.decoder.decode(Details.self, from: Data(#"{"name":"Asha","rate":450,"new":1}"#.utf8)); equal(old?.name, "Asha", "Details from another version"); equal(old?.rate, 450, "The rate from another version"); equal(old?.dueDay, 18, "What is missing has a default")
+        equal(full("~/a"), home + "/a", "A path from the home folder"); equal(tilde(home + "/a"), "~/a", "A path with a tilde"); equal(tilde(home + "x/a"), home + "x/a", "Another folder that starts the same")
+        equal(Day("2026-12-28")!.short(Day("2027-01-05")!), "28 Dec", "No year for last week"); equal(Day("2026-01-28")!.short(Day("2027-01-05")!), "28 Jan 2026", "The year when it is long ago")
+    }
+
+    static func page() {
+        func rows(_ n: Int, long: Bool = false) -> [Row] { (0..<n).map { Row(name: long ? "A longer piece of work that needs two lines on the page, \($0)" : "Work \($0)", hours: 1) } }
+        for (n, long) in [(0, false), (1, false), (5, false), (10, false), (11, false), (12, false), (13, false), (19, false), (40, false), (90, false), (6, true), (9, true), (10, true), (30, true)] {
+            let p = Page.layout(rows(n, long: long)), all = p.flatMap { $0 }
+            check(all.map(\.row.name) == rows(n, long: long).map(\.name), "\(n)\(long ? " long" : "") rows are all on the page, in order")
+            check(p.allSatisfy { l in zip(l, l.dropFirst()).allSatisfy { a, b in b.y - a.y >= 15 + Double(a.lines.count - 1) * 11 } }, "\(n)\(long ? " long" : "") rows don't touch")
+            check(p.dropLast().allSatisfy { $0.last.map { $0.y + Double($0.lines.count - 1) * 11.25 <= 770 } ?? false } && (p.last?.last.map { $0.y + Double($0.lines.count - 1) * 11.25 <= 575 } ?? true), "\(n)\(long ? " long" : "") rows stay above the total")
+            check(p.count == 1 || p.last!.count > 0, "The page with the total has a row")
+        }
+        equal(Page.layout(rows(11)).count, 1, "Eleven rows fit on one page"); check(Page.layout(rows(20)).count == 2, "Twenty rows go on two pages")
+        equal(Page.wrap("one two", .regular, width: 500), ["one two"], "Short text stays on one line"); check(Page.wrap(String(repeating: "w", count: 200), .regular, width: 200).count > 3, "A long word is broken"); equal(Page.wrap("a\n\nb", .regular, width: 200), ["a", "", "b"], "Empty lines stay")
+
+        // Written, and read back from the page.
+        var v = Invoice(number: 16, date: Day("2027-01-18")!, start: Day("2026-12-18")!)
+        v.rows = [Row(name: "Course Meetings", hours: 9), Row(name: "Worked on Grading Portal", hours: 26.5), Row(name: "Live Session (x2)", hours: 4, rate: 650), Row(name: "Emails, small tasks & fixes", hours: 7.25)]
+        let d = Sample.details, file = tmp + "/16.pdf"
+        try! Page.pdf(v, d, signature: Sample.signature).write(to: URL(fileURLWithPath: file))
+        guard let o = OldInvoice.read(file) else { return check(false, "The PDF can be read back") }
+        equal(o.invoice.number, 16, "Number read back"); equal(o.invoice.date, v.date, "Date read back"); equal(o.invoice.rows.map(\.name), v.rows.map(\.name), "Names read back"); equal(o.invoice.rows.map(\.hours), v.rows.map(\.hours), "Hours read back"); equal(o.invoice.rows.map(\.rate), v.rows.map(\.rate), "Rates read back"); equal(o.total, v.total, "Total read back"); equal(o.warnings, [], "Amounts agree")
+        equal(o.details.name, d.name, "Name read back"); equal(o.details.address, d.address, "Address read back"); equal(o.details.phone, d.phone, "Phone read back"); equal(o.details.email, d.email, "Email read back"); equal(o.details.pan, d.pan, "PAN read back"); equal(o.details.billTo, d.billTo, "Bill to read back"); equal(o.details.bank, d.bank, "Bank details read back"); equal(o.details.declaration, d.declaration, "Declaration read back")
+        let s = OldInvoice.signature(file); check(s.map { Double($0.width) / Double($0.height) > 2 && $0.width > 300 } ?? false, "Signature taken from the page")
+        check(s.flatMap(pngData).flatMap(picture)?.width == s?.width, "The signature can be saved"); equal(OldInvoice.signature(tmp + "/none.pdf")?.width, nil, "No signature without a file")
+        v.rows = rows(40); let many = Page.pdf(v, d); equal(Resume.pages(many), Page.layout(v.rows).count, "The PDF has as many pages as planned")
+        write(tmp + "/x.pdf", "not a pdf"); check(OldInvoice.read(tmp + "/x.pdf") == nil, "A broken file isn't an invoice")
+        v.rows = [Row(name: "", hours: 1), Row(name: "ünïcode and ₹ and 日本", hours: 1)]; check(!Page.pdf(v, Details()).isEmpty, "Without any details it still draws")
+    }
+
+    static func log() {
+        func m(_ s: Double, _ f: String) -> WorkLog.Moment { .init(at: s * 60, folder: f) }
+        let s = WorkLog.spent([m(0, "a"), m(10, "b"), m(12, "a"), m(40, "a"), m(100, "b")])
+        equal(s.map { $0.seconds / 60 }, [10, 2, 28, 10, 10], "Time goes to the folder that was asked in, and breaks don't count"); check(s.map(\.seconds).reduce(0, +) / 60 <= 110, "Two sessions at once aren't counted twice")
+        let none: (String) -> String? = { _ in nil }
+        equal(WorkLog.project("/w/portal/src/x", roots: ["/w"], repo: none), "/w/portal", "The project below a work folder"); equal(WorkLog.project("/w", roots: ["/w"], repo: none), "/w", "The work folder itself"); equal(WorkLog.project("/other/x/y", roots: ["/w"], repo: { _ in "/other/x" }), "/other/x", "A repository elsewhere"); equal(WorkLog.project("/wx/y", roots: ["/w"], repo: none), "/wx/y", "Another folder that starts the same")
+        var l = WorkLog(); l.merge(["2026-12-01": ["/w/a": DayWork(minutes: 60, commits: ["one"])]]); l.merge(["2026-12-01": ["/w/a": DayWork(minutes: 20, commits: ["one", "two"])]]); equal(l.days["2026-12-01"]?["/w/a"], DayWork(minutes: 60, commits: ["one", "two"]), "A day never gets shorter")
+        equal(SessionFile.time("2026-12-24T14:14:38.123Z"), ISO8601DateFormatter().date(from: "2026-12-24T14:14:38Z")!.timeIntervalSince1970, "Time read right"); equal(SessionFile.time("2028-02-29T00:00:00Z"), ISO8601DateFormatter().date(from: "2028-02-29T00:00:00Z")!.timeIntervalSince1970, "Leap day read right"); equal(SessionFile.time("yesterday"), nil, "Not a time")
+
+        // Sessions in files, as Claude Code and Codex write them.
+        let now = Date(), t0 = (now.timeIntervalSince1970 - 5 * 86400).rounded(), f = ISO8601DateFormatter(); func stamp(_ min: Double) -> String { f.string(from: Date(timeIntervalSince1970: t0 + min * 60)) }
+        func asked(_ min: Double, _ folder: String, _ text: String = "do it", _ more: String = "") -> String { #"{"type":"user","cwd":"\#(folder)","timestamp":"\#(stamp(min))",\#(more)"message":{"role":"user","content":"\#(text)"}}"# + "\n" }
+        let work = tmp + "/work", a = work + "/portal", c = tmp + "/claude", x = tmp + "/codex"
+        repo(a)
+        write(c + "/p/1.jsonl", asked(0, a) + asked(5, "/private/tmp/x") + #"{"type":"user","cwd":"\#(a)","timestamp":"\#(stamp(6))","message":{"content":[{"type":"tool_result","content":"x"}]}}"# + "\n" + asked(12, a, "<task-notification> done") + asked(20, a) + asked(21, a, "x", #""isSidechain":true,"#))
+        write(c + "/q/2.jsonl", asked(3, "/private/tmp/test") + asked(9, "/private/tmp/test"))
+        write(x + "/2026/12/r.jsonl", #"{"type":"session_meta","payload":{"cwd":"\#(work)/booking","source":"cli"}}"# + "\n" + #"{"timestamp":"\#(stamp(25))","type":"event_msg","payload":{"type":"task_started"}}"# + "\n")
+        commit(a, "@\(Int(t0) + 600) +0000", "added a page"); commit(a, "@\(Int(t0) + 700) +0000", "not mine", by: "Someone <x@example.com>")
+        var w = WorkLog(); w.update(roots: [work], now: now, claude: c, codex: x)
+        let d = w.days.values.reduce(into: [String: DayWork]()) { $0.merge($1) { DayWork(minutes: $0.minutes + $1.minutes, commits: $0.commits + $1.commits) } }
+        equal(w.moments.count, 4, "Only what a person asked counts"); equal(d[a], DayWork(minutes: 25, commits: ["added a page"]), "Time in temporary folders goes to the project, with only my commits"); equal(d[work + "/booking"]?.minutes, 10, "Codex counts too"); check(!w.days.values.contains { $0.keys.contains { $0.hasPrefix("/private/tmp/test") } }, "Tests in temporary folders don't count")
+        let same = w; w.update(roots: [work], now: now, claude: c, codex: x); equal(w, same, "Reading twice changes nothing")
+        let h = FileHandle(forWritingAtPath: c + "/p/1.jsonl")!; h.seekToEndOfFile(); h.write(Data(asked(28, a).utf8)); h.write(Data(#"{"type":"user","cwd":"\#(a)","#.utf8)); try? h.close()
+        w.update(roots: [work], now: now, claude: c, codex: x); equal(w.moments.count, 5, "New lines are read, half a line is left for later")
+        try! fm.removeItem(atPath: c); w.update(roots: [work], now: now, claude: c, codex: x); check(w.days.values.compactMap { $0[a]?.minutes }.reduce(0, +) >= 25, "Work stays when the history is gone")
+        repo(work + "/quiet", [("@\(Int(t0) + 100_000) +0000", "one"), ("@\(Int(t0) + 100_900) +0000", "two")]); w.update(roots: [work], now: now, claude: c, codex: x)
+        equal(w.days.values.compactMap { $0[work + "/quiet"]?.minutes }.reduce(0, +), 25, "Without a session, the commits say how long it took")
+        check(Git.isMine(name: "x", email: "12+asha@users.noreply.github.com", me: ("asha", "a@b.c")) && !Git.isMine(name: "x", email: "", me: ("", "")) && !Git.isMine(name: "Bo", email: "bo@b.c", me: ("asha", "a@b.c")), "Whose commit it is")
+        equal(Day(working: Date(timeIntervalSince1970: Day("2026-12-10")!.date.timeIntervalSince1970 + 3 * 3600)).text, "2026-12-09", "Three at night is still the day before")
+    }
+
+    static func finds() {
+        var v = Invoice(number: 9, date: Sample.today, start: Day("2026-11-18")!), log = Sample.log
+        let roots = [home + "/work"], names = [home + "/work/grading-portal": "Grading Portal"]
+        log.days["2026-11-10"] = [home + "/work/grading-portal": DayWork(minutes: 600)]; log.days["2026-12-01"] = [home + "/own/thing": DayWork(minutes: 600), home + "/work/tiny": DayWork(minutes: 5)]
+        func all(_ v: Invoice, _ o: [Invoice] = [], hidden: Set<String> = []) -> [Find] { Finds.all(v, others: o, log: log, meetings: Sample.meetings, roots: roots, names: names, hidden: hidden) }
+        let f = all(v)
+        equal(f.map(\.title), ["Grading Portal", "Worked on slot-booking", "Course Meetings (x4)", "Live Session (x2)"], "What was found, and nothing from other folders or times")
+        equal(f[0].hours, 13, "Work in half hours"); check(abs(f[0].exact - 790 / 60) < 0.001, "Exact time is kept"); equal(f[2].hours, 5, "Meetings as long as they were"); check(f[0].about.hasPrefix("3 days, last 3 Dec") && f[0].about.hasSuffix(", 6 commits"), "What it says about work")
+        _ = Finds.add(f[0], to: &v, rate: 500); check(v.rows.count == 1 && v.rows[0].guess && v.rows[0].hours == 13, "Added as an estimate"); equal(all(v).map(\.name), ["Worked on slot-booking", "Course Meetings", "Live Session"], "What is added isn't found again")
+        log.days["2026-12-15"] = [home + "/work/grading-portal": DayWork(minutes: 90)]; let more = all(v).first { $0.name == "Grading Portal" }
+        equal(more?.hours, 1.5, "Later work is found, without what is counted"); if let more { _ = Finds.add(more, to: &v, rate: 500) }; check(v.rows.count == 1 && v.rows[0].hours == 14.5, "It goes into the same row")
+        for x in all(v) { _ = Finds.add(x, to: &v, rate: 500) }; equal(all(v), [], "Nothing left"); equal(v.rows.count, 4, "One row for each"); check(!v.rows[2].guess, "Meetings aren't an estimate")
+        equal(Finds.project(of: v.rows[0]), home + "/work/grading-portal", "A row knows its project"); equal(Finds.project(of: Row(name: "x", hours: 1)), nil, "A typed row has none")
+        let next = Invoice(number: 10, date: Day("2027-01-18")!, start: Day("2026-12-11")!); equal(all(next, [v]), [], "What is on another invoice isn't found again")
+        equal(all(Invoice(number: 11, date: Sample.today, start: Day("2026-11-18")!), hidden: [home + "/work/slot-booking", "meeting|live session"]).map(\.name), ["Grading Portal", "Course Meetings"], "What is never suggested")
+        var b = Invoice(number: 12, date: Sample.today, start: Day("2026-11-18")!); b.rows = [Row()]; _ = Finds.add(f[1], to: &b, rate: 700); check(b.rows.count == 1 && b.rows[0].rate == 700, "A blank row is used first")
+        equal(Finds.usedNames(Sample.old(), without: nil), ["Course Meetings", "Grading Portal", "Live Session", "Question Paper Review", "Emails and small tasks"], "Names used before, without the times")
+    }
+
+    static func model() {
+        let m = Model(); m.load(); check(m.invoices.isEmpty && m.needs.isEmpty, "Starts empty")
+        let dir = tmp + "/made"; var d = Sample.details; d.folder = tmp + "/old"
+        for v in Sample.old() + [Invoice(number: 8, date: Day("2026-11-18")!, start: Day("2026-10-18")!, rows: [Row(name: "First version", hours: 1)])] { write(dir + "/\(v.number)-\(v.rows.count).pdf", ""); try! Page.pdf(v, d, signature: Sample.signature).write(to: URL(fileURLWithPath: dir + "/\(v.number)-\(v.rows.count).pdf")) }
+        write(dir + "/notes.pdf", "x")
+        equal(m.importOld(try! fm.contentsOfDirectory(atPath: dir).map { dir + "/" + $0 }), "Read 2 invoices, couldn't read 1", "Reads old invoices"); equal(m.invoices.map(\.number).sorted(), [7, 8], "One of each number"); equal(m.invoices.first { $0.number == 8 }?.total, 27750, "The higher version wins"); equal(m.invoices.first { $0.number == 8 }?.start, Day("2026-10-18"), "It starts where the last one ended"); equal(m.details.name, "Asha Rao", "Takes over the details"); check(m.signature != nil, "Takes over the signature"); equal(m.details.dueDay, 18, "Takes over the day")
+        equal(m.importOld([dir + "/7-4.pdf"]), "Those invoices are here already", "Doesn't read them twice")
+        equal(m.needs, [.init(text: "Invoice 09 is due", page: "invoices", from: Day("2026-12-18")!)], "The next one is due a month later"); equal(m.current(Day("2026-12-17")!), [], "Not due the day before"); equal(m.current(Day("2026-12-18")!).count, 1, "Due on the day")
+        m.details.folder = tmp + "/out"; m.details.file = "Test Invoice {number}"
+        m.create(); equal(m.open?.number, 9, "The next number"); equal(m.open?.start, Day("2026-11-18"), "Work since the last one"); m.create(); equal(m.invoices.count, 3, "One draft at a time")
+        m.savePDF(); check(m.note?.isProblem == true && !fm.fileExists(atPath: tmp + "/out"), "An empty invoice isn't saved")
+        m.addRow("Meetings"); m.edit { $0.rows[0].hours = 4 }; m.addRow(); m.edit { $0.date = Day("2026-12-20")! }
+        m.savePDF(); let file = tmp + "/out/Test Invoice 09.pdf"; check(fm.fileExists(atPath: file), "Saved with its name"); equal(OldInvoice.read(file)?.invoice.date, Day("2026-12-20"), "With the date that was chosen"); equal(m.open?.rows.count, 1, "Blank rows are dropped"); check(m.draft == nil && m.open?.isChanged == false, "No longer a draft"); equal(m.needs.first?.from, Day("2027-01-18"), "The next one is due in a month")
+        m.copyRows(m.invoices.first { $0.number == 7 }!); equal(m.open?.rows.count, 5, "Rows copied"); check(m.open?.rows.dropFirst().allSatisfy { $0.hours == nil } == true, "Without their hours"); m.undo(); equal(m.open?.rows.count, 1, "Copy undone")
+        m.move(m.open!.rows[0].id, by: 1); m.addRow("Second"); m.move(m.open!.rows[1].id, by: -1); equal(m.open?.rows.map(\.name), ["Second", "Meetings"], "Rows moved"); m.removeRow(m.open!.rows[0].id); equal(m.open?.rows.map(\.name), ["Meetings"], "Row removed"); m.undo(); equal(m.open?.rows.count, 2, "Row back"); m.removeRow(m.open!.rows[0].id)
+        m.edit { $0.rows[0].hours = 6 }; check(m.open?.isChanged == true, "Changed after saving"); m.savePDF(); equal(OldInvoice.read(file)?.total, 3000, "Saved again over its own file")
+        let first = m.openID!; m.create(); m.addRow("X"); m.edit { $0.rows[0].hours = 1 }; write(tmp + "/out/Test Invoice 10.pdf", "someone else's"); m.savePDF(); equal(text(tmp + "/out/Test Invoice 10.pdf"), "someone else's", "A file from elsewhere is left alone"); check(m.note?.isProblem == true, "And it says so")
+        m.edit { $0.number = 9 }; m.savePDF(); equal(m.note?.text, "Invoice 09 already exists", "No number twice")
+        m.delete(m.openID!); equal(m.invoices.count, 3, "Draft removed"); m.undo(); equal(m.invoices.count, 4, "Draft back"); m.delete(first); check(fm.fileExists(atPath: file), "Removing an invoice keeps its PDF")
+        let old = m.invoices.first(where: \.imported)!; m.show(old.id); m.edit { $0.number = 99 }; check(!m.invoices.contains { $0.number == 99 }, "Old invoices can't be changed")
+        let again = Model(); again.load(); equal(again.invoices, m.invoices, "The same after a restart"); equal(again.details, m.details, "Details too"); check(again.signature?.width == m.signature?.width, "Signature too")
+        equal((try! fm.attributesOfItem(atPath: tmp + "/data/details.json"))[.posixPermissions] as? Int, 0o600, "Only you can read the details"); equal((try! fm.attributesOfItem(atPath: tmp + "/data"))[.posixPermissions] as? Int, 0o700, "Only you can open the folder")
+        write(tmp + "/data/invoices.json", "{broken"); let bad = Model(); bad.load(); check(bad.invoices.isEmpty && (try! fm.contentsOfDirectory(atPath: tmp + "/data")).contains { $0.hasPrefix("invoices unreadable") }, "A broken file is kept aside")
+        m.invoices = [Invoice(number: 5, date: Day.today.adding(-9), start: Day.today.adding(-30)), Invoice(number: 6, date: Day.today.adding(-9), start: Day.today.adding(-30), picked: true), Invoice(number: 4, date: Day.today.adding(-9), start: Day.today.adding(-30), imported: true)]
+        let later = Model(); later.load(); equal(later.invoices.map(\.date), [.today, Day.today.adding(-9), Day.today.adding(-9)], "A draft has today's date until one is chosen")
+        m.log = Sample.log; m.details.workFolders = ["~/work"]; m.invoices = []; let v = Invoice(number: 9, date: Sample.today, start: Day("2026-11-18")!, picked: true); m.invoices = [v]; m.show(v.id); equal(m.finds.count, 2, "Finds work for the open invoice"); m.addAll(); equal(m.open?.rows.count, 2, "Adds all of it")
+        m.edit { $0.rows[0].name = "Grading Portal, new pages" }; m.renamed(m.open!.rows[0].id); equal(m.names[home + "/work/grading-portal"], "Grading Portal, new pages", "A project keeps the name it was given"); m.undo()
+        m.edit { $0.end = Day("2026-11-30")! }; m.edit { $0.rows = [] }; equal(m.finds.map(\.hours), [7.5], "Only work in the chosen time")
+    }
+
+    static let places = Sample.places
+    static func place(_ id: String) -> Place { places.first { $0.id == id }! }
+    static func placesPart() {
+        equal(place("portfolio").projects.map(\.title), ["Tidepool", "Lantern"], "Projects in the portfolio"); equal(place("resume:AI.tex").projects, [.init(title: "Compass", hidden: true), .init(title: "Tidepool"), .init(title: "Harbor")], "Projects on a resume, and one that is hidden"); equal(place("linkedin").projects, [.init(title: "Tidepool"), .init(title: "Lantern"), .init(title: "Compass", hidden: true)], "Projects in the LinkedIn text"); equal(place("github").projects.map(\.title), ["Tidepool"], "Projects on the GitHub profile, and nothing from the other lists")
+        check(same("Modular RAG", "modular-rag") && !same("Orbit", "Orbits"), "The same name, written in another way")
+        let now: Set<String> = ["2024-10 to now"]; for t in ["Oct 2024 -- Present", "October 2024 – Present", "since Oct 2024 to present", "- **Start date:** `October 2024`\n- **End date:** `Present`"] { equal(Places.periods(t), now, "Dates in \(t.prefix(24))") }; equal(Places.periods("May 2023 – Oct 2024"), ["2023-05 to 2024-10"], "From one month to another")
+        let l = Places.mismatches(places, ProfilePaths()).filter { !$0.id.hasPrefix("pdf") }; equal(l.map(\.title), ["Lantern is missing on GitHub", "Harbor isn't in your portfolio"].sorted { a, b in places.firstIndex { $0.kind == .github }! < places.firstIndex { $0.kind == .resume }! ? a > b : a < b }, "What doesn't agree, and nothing about hidden ones")
+
+        var w = Sample.writeUp; w.about = "Uses \"quotes\", a \\ and 50% & more_things #1"; w.resumePoints[0] = "Cut 50% of A&B_c #1 {x} ~2 → 3"
+        let p = Insert.portfolio(Sample.portfolio, w)!, items = ((try? JSONSerialization.jsonObject(with: Data(p.utf8))) as? [String: Any])?["items"] as? [[String: Any]]
+        equal(items?.count, 3, "Added to the portfolio"); equal(items?.last?["description"] as? String, w.about, "Every character is as it was"); check(p.hasPrefix(String(Sample.portfolio.dropLast(12))), "Nothing else in the file moved"); check(items?.last?["repository"] == nil, "No link unless it was chosen"); w.showsLink = true; check(Insert.portfolio(Sample.portfolio, w)!.contains("\"repository\": \"https://github.com/example/slot-booking\""), "The link when it was chosen")
+        equal(Insert.portfolio("{\"items\": []}", w).map { Places.projects($0, .portfolio).map(\.title) }, ["Slot Booking"], "The first project of a portfolio"); check(Insert.portfolio("{\"items\": [{\"a\": \"]\"}]}", w) != nil, "A bracket in a text isn't the end"); check(Insert.portfolio("[]", w) == nil && Insert.portfolio("{\"items\": [", w) == nil, "Not a portfolio")
+        let r = Insert.resume(Sample.resume, w)!; equal(Places.projects(r, .resume).filter { !$0.hidden }.map(\.title), ["Tidepool", "Harbor", "Slot Booking"], "Added at the end of the projects"); check(r.contains("Cut 50\\% of A\\&B\\_c \\#1 \\{x\\} $\\sim$2 $\\rightarrow$ 3"), "Characters that mean something in LaTeX are escaped"); check(r.components(separatedBy: "\\section{Education}")[1] == Sample.resume.components(separatedBy: "\\section{Education}")[1] && r.components(separatedBy: "Slot Booking").count == 2, "What comes after the projects is the same")
+        let i = Insert.resume(Sample.resume, w, instead: "Harbor")!; equal(Places.projects(i, .resume).filter { !$0.hidden }.map(\.title), ["Tidepool", "Slot Booking"], "In place of another one"); check(Places.projects(i, .resume).contains(.init(title: "Harbor", hidden: true)), "The other one is hidden, not lost"); check(Insert.resume(Sample.resume, w, instead: "Nothing like it") == nil, "Not in place of one that isn't there"); check(Insert.resume(Sample.resume, w, instead: "Compass") == nil, "Not in place of a hidden one"); check(Insert.resume("\\section{Education}", w) == nil, "A resume without projects")
+        let n = Insert.linkedin(Sample.linkedin, w)!; equal(Places.projects(n, .linkedin), [.init(title: "Tidepool"), .init(title: "Lantern"), .init(title: "Slot Booking"), .init(title: "Compass", hidden: true)], "Added to the LinkedIn text, before what is hidden"); check(n.contains("## 3. Slot Booking"), "With the next number")
+        let g = Insert.github(Sample.github, w)!; equal(Places.projects(g, .github).map(\.title), ["Tidepool", "Slot Booking"], "Added to the GitHub profile"); check(g.contains("- **[Slot Booking](https://github.com/example/slot-booking):** Interview"), "As a link"); check(Insert.github("# Hi\n- a", w) == nil, "A profile without projects")
+        let c = Insert.changes("a\nb\nc", "a\nx\nc"); equal(c.map { ($0.added ? "+" : "-") + $0.text }, ["-b", "+x"], "What changes"); equal(Insert.changes("a", "a"), [], "Nothing changes")
+
+        equal(Writer.parse(Data(#"{"structured_output":{"name":"X","about":"Y","points":[" a ",""],"icon":"rocket","stack":["Go"]}}"#.utf8), icons: ["package", "mail"]).map { "\($0.name) \($0.points) \($0.icon)" }, #"X ["a"] package"#, "An answer from Claude"); check(Writer.parse(Data("no".utf8), icons: []) == nil && Writer.parse(Data(#"{"structured_output":{"name":""}}"#.utf8), icons: []) == nil, "Not an answer")
+        var u = WriteUp(); u.about = "Handles 1,200 jobs with 99.9% success"; u.points = ["Uses 3 workers"]; equal(Writer.unproven(u, in: "It ran 1200 jobs on 3 workers"), ["99.9"], "A number that isn't in the project is pointed out")
+        u.post = String(repeating: "x", count: 2001); equal(u.problem(.linkedin), "1 characters too long for LinkedIn", "Too long for LinkedIn")
+        repo(tmp + "/r"); for (a, b) in [("git@github.com:me/x.git", "https://github.com/me/x"), ("https://github.com/me/x", "https://github.com/me/x"), ("git@github-personal:me/x.git", "https://github.com/me/x"), ("https://token@github.com/me/x.git", "https://github.com/me/x")] { _ = Git.run(tmp + "/r", ["remote", "remove", "origin"]); _ = Git.run(tmp + "/r", ["remote", "add", "origin", a]); equal(Git.link(tmp + "/r"), b, "The page of \(a)") }
+        write(tmp + "/r/README.md", "# X\n\n![a](b)\n\nShows **every** job in [one place](http://x). And more.\n"); equal(Places.about(tmp + "/r"), "Shows every job in one place", "What a project is, from its README")
+    }
+
+    /// A portfolio and a GitHub profile in real repositories, with a remote on this disk.
+    static func setUp() -> ProfileModel {
+        let w = tmp + "/w", now = Int(Date().timeIntervalSince1970)
+        for (n, f) in [("site", [("src/data/projects.json", Sample.portfolio), ("src/data/experience.json", #"{"roles":[{"role":"Engineer","period":"Oct 2024 – Present"}]}"#), ("notes.txt", "mine\n")]), ("asha", [("README.md", Sample.github)])] {
+            repo(w + "/" + n); for (p, t) in f { write(w + "/" + n + "/" + p, t) }
+            _ = Git.run(w, ["init", "-q", "--bare", "-b", "main", tmp + "/remote/" + n]); _ = Git.run(w + "/" + n, ["remote", "add", "origin", "https://github.com/asha/" + n]); _ = Git.run(w + "/" + n, ["config", "url.\(tmp)/remote/.insteadOf", "https://github.com/asha/"])
+            _ = Git.run(w + "/" + n, ["add", "."]); _ = Git.run(w + "/" + n, ["commit", "-qm", "start"]); _ = Git.run(w + "/" + n, ["push", "-qu", "origin", "main"])
+        }
+        write(w + "/linkedin/05-projects.md", Sample.linkedin); write(w + "/linkedin/04-experience.md", "Oct 2024 – Present")
+        repo(w + "/code/slot-booking", (0..<12).map { ("@\(now - 86400 * (20 - $0)) +0000", "added part \($0)") }); write(w + "/code/slot-booking/README.md", "Lets instructors pick interview slots for 3 courses. It is quick.\n"); _ = Git.run(w + "/code/slot-booking", ["remote", "add", "origin", "git@github.com:asha/slot-booking.git"])
+        repo(w + "/code/small", [("@\(now) +0000", "one")]); repo(w + "/code/lantern", (0..<12).map { ("@\(now - $0) +0000", "x\($0)") })
+        let p = ProfileModel(); p.load(); p.saved.paths = ProfilePaths(portfolio: w + "/site", resumes: "", linkedin: w + "/linkedin", github: w + "/asha", projects: [w + "/code"]); p.look()
+        return p
+    }
+    static func profile() {
+        let p = setUp(), w = tmp + "/w", site = w + "/site/src/data/projects.json"
+        check(wait { p.places.count == 3 && !p.allFresh.isEmpty }, "Finds the places"); equal(p.places.map(\.name), ["Portfolio", "LinkedIn", "GitHub"], "By their names"); equal(p.fresh.map(\.name), ["slot-booking"], "Projects with real work that aren't on the profile"); equal(p.fresh.first?.about, "Lets instructors pick interview slots for 3 courses", "And what they are"); equal(p.mismatches.map(\.title), ["Lantern is missing on GitHub"], "What doesn't agree")
+
+        // Claude Code, played by a script.
+        let fake = tmp + "/home/.local/bin/claude"
+        write(fake, "#!/bin/bash\ncat > '\(tmp)/asked.txt'\necho \"$@\" > '\(tmp)/arguments.txt'\ncat <<'X'\n" + #"{"structured_output":{"name":"Slot Booking","kicker":"Interview Scheduling","about":"Lets instructors pick slots for 3 courses.","points":["Holds a slot for 45 seconds."],"stack":["Python"],"icon":"package","resumeKicker":"Scheduling","resumePoints":["Built it."],"post":"Slots.","skills":["Python"],"line":"Interview slots."}}"# + "\nX\n"); try! fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: fake)
+        p.write(p.fresh[0]); check(wait { p.drafts.count == 1 }, "Writes a draft"); let d = p.drafts.first ?? WriteUp(); equal(d.unproven, ["45"], "Points out a number that isn't in the project"); equal(d.link, "https://github.com/asha/slot-booking", "Knows its page"); check(!d.showsLink, "Doesn't show a link by itself, it may be private"); check(text(tmp + "/asked.txt").contains("Lets instructors pick interview slots") && text(tmp + "/arguments.txt").contains("--tools"), "Claude gets the README and no tools"); equal(p.fresh, [], "It isn't offered twice"); equal(text(site), Sample.portfolio, "Nothing is changed by a draft")
+        write(fake, "#!/bin/bash\necho '{\"is_error\":true,\"result\":\"You have hit your limit\"}'; exit 1\n"); try! fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: fake)
+        p.write(.init(path: w + "/code/lantern", name: "lantern", commits: 1, first: .today, last: .today, about: "")); check(wait { p.note?.text == "Claude has no usage left" }, "Says why it couldn't write")
+        write(fake, "#!/bin/bash\nsleep 20\n"); try! fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: fake); let began = Date(); p.write(.init(path: w + "/code/lantern", name: "lantern", commits: 1, first: .today, last: .today, about: "")); _ = wait(0.5) { false }; p.stop(w + "/code/lantern"); check(wait(5) { p.writing.isEmpty } && Date().timeIntervalSince(began) < 10 && p.drafts.count == 1, "Writing can be stopped")
+
+        // Approve, undo, approve again.
+        p.approve(d.id); check(wait { p.working.isEmpty && p.canUndo }, "Approved"); equal(Places.read(p.saved.paths).map { $0.shows("Slot Booking") }, [true, true, true], "It is in every place"); equal(p.toPaste.map(\.name), ["Slot Booking"], "And ready to paste on LinkedIn"); check(!((try? fm.subpathsOfDirectory(atPath: tmp + "/data/backups")) ?? []).isEmpty, "The old files are kept")
+        p.undo(); check(text(site) == Sample.portfolio && text(w + "/asha/README.md") == Sample.github && text(w + "/linkedin/05-projects.md") == Sample.linkedin, "Undo puts back every byte"); equal(p.drafts.count, 1, "And the draft"); equal(p.toPaste, [], "Nothing to paste"); check(wait { p.publish.isEmpty && p.places.allSatisfy { $0.shows("Slot Booking") == nil } }, "Nothing to publish")
+        p.approve(d.id); check(wait { p.working.isEmpty && p.canUndo && p.publish.count == 2 }, "Two repositories to publish"); equal(p.publish.map(\.message), ["added slot booking", "added slot booking"], "With a commit message"); equal(p.publish.map(\.name).sorted(), ["GitHub profile", "Site"], "By their names")
+        write(site, text(site) + "\n"); p.undo(); check(p.note?.isProblem == true && text(site).contains("Slot Booking"), "No undo over newer changes"); equal(p.needs.map(\.page), ["profile", "profile", "profile"], "It asks for attention")
+
+        // Publish: only its own files, and never over someone else's work.
+        write(w + "/site/notes.txt", "mine, not finished\n"); p.look(); check(wait { p.publish.contains { $0.others == 1 } }, "Sees other changes"); guard let s = p.publish.first(where: { $0.name == "Site" }) else { return check(false, "The site can be published") }; equal(s.files, ["src/data/projects.json"], "Takes only its own file")
+        p.publish(s); check(wait { p.note?.text == "Published Site" }, "Published"); equal(Git.line(tmp + "/remote/site", ["log", "-1", "--format=%s", "main"]), "added slot booking", "It is on the other side"); equal(Git.line(tmp + "/remote/site", ["show", "main:notes.txt"]), "mine", "Other changes aren't"); equal(text(w + "/site/notes.txt"), "mine, not finished\n", "They are still here"); check(wait { p.publish.count == 1 && p.saved.unpublished.count == 1 }, "One left")
+        _ = Git.run(tmp, ["clone", "-q", tmp + "/remote/asha", tmp + "/other"]); for a in [["config", "user.name", "bo"], ["config", "user.email", "bo@example.com"], ["commit", "-q", "--allow-empty", "-m", "newer"], ["push", "-q"]] { _ = Git.run(tmp + "/other", a) }
+        let g = p.publish.first { $0.name == "GitHub profile" }; if let g { p.publish(g) }; check(wait { p.note?.text == "GitHub has newer changes. Pull them first" }, "Not over newer changes"); equal(Git.line(w + "/asha", ["log", "-1", "--format=%s"]), "start", "And no commit is made")
+        // What is missing in one place.
+        p.look(); check(wait { p.publish.first?.behind == true }, "It says so"); if let m = p.mismatches.first(where: { $0.title.hasPrefix("Lantern") }) { p.fix(m) }; check(wait { p.places.first { $0.kind == .github }?.shows("Lantern") == true }, "Adds what is missing"); equal(p.mismatches.filter { $0.title.hasPrefix("Lantern") }, [], "Now it agrees")
+        let e = w + "/linkedin/04-experience.md"; write(e, "Nov 2024 – Present"); p.look(); check(wait { p.mismatches.contains { $0.title == "Engineer has other dates on LinkedIn" } }, "Other dates are noticed"); if let m = p.mismatches.first(where: { $0.title.hasPrefix("Engineer") }) { p.isFine(m) }; check(!p.mismatches.contains { $0.title == "Engineer has other dates on LinkedIn" }, "Unless that is fine")
+        let again = ProfileModel(); again.load(); equal(again.saved, p.saved, "The same after a restart")
+    }
+
+    static func resume() {
+        guard Tool.path("tectonic") != nil else { return print("skip  tectonic isn't installed") }
+        let w = tmp + "/w", dir = w + "/resumes"
+        func tex(_ filler: Int) -> String {
+            "\\documentclass{article}\n\\newcommand{\\resumeSubHeadingListStart}{}\n\\newcommand{\\resumeSubHeadingListEnd}{}\n\\newcommand{\\resumeItemListStart}{}\n\\newcommand{\\resumeItemListEnd}{}\n\\newcommand{\\resumeItem}[1]{\\par #1}\n\\newcommand{\\href}[2]{#2}\n\\newcommand{\\resumeProjectHeading}[2]{\\par #1 #2}\n\\begin{document}\n"
+                + (0..<filler).map { "Line \($0)\\par\n" }.joined() + Sample.resume.replacingOccurrences(of: "  {Engineer}{Oct 2024 -- Present}", with: "Engineer Oct 2024 -- Present") + "\\end{document}\n"
+        }
+        write(dir + "/Asha_Rao_AI.tex", tex(2)); write(dir + "/Asha_Rao_Software.tex", tex(22))
+        for n in ["AI", "Software"] { switch Resume.build(text(dir + "/Asha_Rao_\(n).tex"), name: "a.tex") { case .success(let d): try! d.write(to: URL(fileURLWithPath: dir + "/Asha_Rao_\(n).pdf")); case .failure(let e): return check(false, "Builds a resume: \(e.text)") } }
+        check(Resume.pages(at: dir + "/Asha_Rao_AI.pdf") == 1 && Resume.pages(at: dir + "/Asha_Rao_Software.pdf") == 1, "Builds resumes")
+        write(w + "/site/src/data/projects.json", Sample.portfolio); try! fm.createDirectory(atPath: w + "/site/public", withIntermediateDirectories: true); try! fm.copyItem(atPath: dir + "/Asha_Rao_AI.pdf", toPath: w + "/site/public/resume-ai.pdf"); write(w + "/site/public/other.pdf", "other")
+        let p = ProfileModel(); p.load(); p.saved.paths = ProfilePaths(portfolio: w + "/site", resumes: dir, projects: []); p.look(); check(wait { p.places.count == 3 }, "Finds the resumes"); equal(p.places.filter { $0.kind == .resume }.map(\.name), ["AI", "Software"], "Without the name of the person"); check(!p.mismatches.contains { $0.id.hasPrefix("pdf") }, "Their PDFs are new")
+        var d = Sample.writeUp; d.places = ["resume:Asha_Rao_AI.tex"]; d.instead = [:]; p.saved.drafts = [d]; let old = fm.contents(atPath: dir + "/Asha_Rao_AI.pdf")
+        p.approve(d.id); check(wait(60) { p.working.isEmpty && p.canUndo }, "Puts it on a resume"); let new = fm.contents(atPath: dir + "/Asha_Rao_AI.pdf"); check(new != old && new == fm.contents(atPath: w + "/site/public/resume-ai.pdf"), "Builds the PDF, and the copy on the site"); equal(text(w + "/site/public/other.pdf"), "other", "No other file"); p.undo(); check(fm.contents(atPath: dir + "/Asha_Rao_AI.pdf") == old && fm.contents(atPath: w + "/site/public/resume-ai.pdf") == old, "Undo puts both back")
+        d.places = ["resume:Asha_Rao_Software.tex", "portfolio"]; d.resumePoints = (0..<20).map { "Point \($0)" }; p.saved.drafts = [d]; let src = text(dir + "/Asha_Rao_Software.tex"); check(wait { p.places.allSatisfy { $0.shows("Slot Booking") == nil } }, "Looked again")
+        p.approve(d.id); check(wait(60) { p.working.isEmpty && p.note?.isProblem == true }, "Not when it gets longer"); equal(p.note?.text, "That makes your Software resume 2 pages long. Choose a project it replaces", "And it says why"); check(text(dir + "/Asha_Rao_Software.tex") == src && text(w + "/site/src/data/projects.json") == Sample.portfolio, "Then nothing is changed anywhere")
+        write(dir + "/Asha_Rao_Software.tex", src.replacingOccurrences(of: "\\begin{document}", with: "\\begin{document}\\nope")); try! fm.setAttributes([.modificationDate: Date().addingTimeInterval(300)], ofItemAtPath: dir + "/Asha_Rao_Software.tex"); p.look(); check(wait { p.mismatches.contains { $0.title == "The PDF of your Software resume is old" } }, "Notices an old PDF")
+        if let m = p.mismatches.first(where: { $0.id.hasPrefix("pdf") }) { p.fix(m) }; check(wait(60) { p.working.isEmpty && p.note?.isProblem == true && p.note!.text.hasPrefix("Software resume:") }, "Says what is wrong with a resume that can't be built")
+    }
+
+    /// Clicks and types in the real window, which is off the screen and doesn't take the keyboard.
+    static func window() {
+        _ = NSApplication.shared; NSApp.setActivationPolicy(.accessory); NSApp.appearance = NSAppearance(named: .darkAqua)
+        let m = Model(); Sample.fill(m, ""); m.details.folder = tmp + "/made"
+        let w = Quiet(contentRect: NSRect(x: -20000, y: -20000, width: 1240, height: 800), styleMask: [.borderless], backing: .buffered, defer: false), v = NSHostingView(rootView: Root(model: m)); w.contentView = v; w.orderFrontRegardless(); w.makeKey()
+        func spin(_ s: Double = 0.25) { RunLoop.main.run(until: Date().addingTimeInterval(s)) }
+        @MainActor func send(_ t: NSEvent.EventType, _ x: Double, _ y: Double) { w.sendEvent(NSEvent.mouseEvent(with: t, location: NSPoint(x: x, y: 800 - y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!) }
+        @MainActor func click(_ x: Double, _ y: Double) { send(.leftMouseDown, x, y); spin(0.05); send(.leftMouseUp, x, y); spin() }
+        @MainActor func type(_ s: String) { guard let t = w.firstResponder as? NSTextView else { return check(false, "There is something to type \"\(s)\" in") }; t.selectAll(nil); t.insertText(s, replacementRange: t.selectedRange()); spin() }
+        spin(0.6)
+        click(566, 226); type("4:30"); check(m.open!.rows[0].hours == 4.5 && !m.open!.rows[0].guess, "Typed hours"); type("abc"); check(m.open!.rows[0].hours == 4.5, "Nonsense is ignored"); type("5")
+        click(632, 226); type("650"); check(m.open!.rows[0].rate == 650, "Typed a rate")
+        click(330, 265); type("Slot booking, first version"); click(566, 265); spin(); check(m.names.values.contains("Slot booking, first version"), "A new name is remembered for the project")
+        send(.leftMouseDown, 216, 226); spin(0.05); for y in stride(from: 230.0, through: 306, by: 8) { send(.leftMouseDragged, 216, y); spin(0.02) }; check(m.open!.rows.map(\.rate) == [500, 500, 650], "Rows move while dragging"); send(.leftMouseUp, 216, 306); spin(); check(m.open!.rows.map(\.rate) == [500, 500, 650], "Dragged a row to the end")
+        click(770, 304); check(m.open!.rows.count == 2 && m.note?.canUndo == true, "Removed a row"); m.undo(); spin(); check(m.open!.rows.count == 3, "Got it back")
+        click(245, 346); check(m.open!.rows.count == 4, "Added a row"); click(330, 343); type("Question papers"); click(566, 343); type("3h 15m"); check(m.open!.rows[3].name == "Question papers" && m.open!.rows[3].hours == 3.25, "Filled it in")
+        let n = m.finds.count; for y in stride(from: 430.0, through: 480, by: 4) where m.finds.count == n { click(743, y) }; check(m.finds.count == n - 1 && m.open!.rows.count == 5, "Added what was found")
+        click(735, 769); spin(0.5); let f = tmp + "/made/Northwind Invoice 09.pdf"; check(OldInvoice.read(f)?.total == m.open!.total && m.open!.saved != nil, "Saved the PDF")
+        click(90, 137); check(m.tab == .profile, "Went to Profile"); click(90, 774); check(m.tab == .settings, "Went to Settings"); click(700, 137); type("Asha R. Rao"); check(m.details.name == "Asha R. Rao", "Changed the name on invoices")
+        m.tab = .profile; Sample.profile(m.profile, "draft"); spin(); click(1060, 171); type("Booking for Courses"); check(m.profile.drafts.first?.kicker == "Booking for Courses", "Changed a draft"); click(1116, 103); check(m.profile.drafts.first?.places.contains("resume:Software.tex") == true || m.profile.shownPlace == "resume:Software.tex", "Picked another resume")
+    }
+}
+
+MainActor.assumeIsolated {
+    switch part {
+    case "invoice": Parts.invoice(); case "page": Parts.page(); case "log": Parts.log(); case "finds": Parts.finds()
+    case "model": Parts.model(); case "places": Parts.placesPart(); case "profile": Parts.profile(); case "resume": Parts.resume(); case "window": Parts.window()
+    default: check(false, "There is no part \(part)")
+    }
+}
+try? fm.removeItem(atPath: tmp)
+print("\(part): \(passed) passed" + (failed > 0 ? ", \(failed) failed" : ""))
+exit(failed > 0 ? 1 : 0)
