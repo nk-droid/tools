@@ -1,0 +1,276 @@
+import AppKit
+import SwiftUI
+
+/// Everything about the profile: what is where, what doesn't agree, and what is being written.
+@MainActor final class ProfileModel: ObservableObject {
+    struct Saved: Codable, Equatable {
+        var paths = ProfilePaths(), leftOut: [String] = [], fine: [String] = [], drafts: [WriteUp] = []
+        var unpublished: [String: Changed] = [:]        // by repository
+    }
+    /// What was changed from here in a repository, and in which files. Other changes in it are left alone.
+    struct Changed: Codable, Equatable { var what: [String] = [], files: Set<String> = [] }
+    struct Publish: Identifiable, Equatable { var repo: String, name: String, files: [String], message: String, behind: Bool, ahead: Int, others = 0; var id: String { repo } }
+    enum Pick: Equatable { case draft(UUID), mismatch(String) }
+
+    @Published var saved = Saved() { didSet { if saved != oldValue, !isSample { Files.write("profile.json", saved) } } }
+    @Published var places: [Place] = []
+    @Published var allMismatches: [Mismatch] = []
+    @Published var allFresh: [Places.Repo] = []
+    @Published var publish: [Publish] = []
+    @Published var pick: Pick?
+    @Published var shownPlace: String?
+    @Published var writing: [String: Date] = [:]        // by repository
+    @Published var working = ""                         // what is being done to files
+    @Published var note: Note?
+    @Published var canUndo = false
+    @Published var asksPublish: Publish?
+    var isSample = false
+    private var l0: [Place] = []
+    private var running: [String: Process] = [:], backup: [(path: String, old: Data?, new: Data?)] = [], kept: Saved?, noteTimer: Timer?, looks = false, again = false, freshAt = Date.distantPast, freshFor: ProfilePaths?
+
+    var mismatches: [Mismatch] { allMismatches.filter { !saved.fine.contains($0.id) } }
+    var drafts: [WriteUp] { saved.drafts.filter { $0.applied == nil } }
+    var toPaste: [WriteUp] { saved.drafts.filter { $0.applied != nil && $0.toPaste } }
+    var fresh: [Places.Repo] { let d = Set(saved.drafts.map(\.repo)); return allFresh.filter { !saved.leftOut.contains($0.path) && !d.contains($0.path) } }
+    /// Next to Profile in the side bar.
+    var waiting: Int { mismatches.count + drafts.count + toPaste.count + publish.count }
+    var needs: [Model.Need] {
+        var l: [Model.Need] = []
+        if !toPaste.isEmpty { l.append(.init(text: "\(toPaste.count == 1 ? toPaste[0].name + " is" : "\(toPaste.count) texts are") ready to paste on LinkedIn", page: "profile", from: .today)) }
+        for p in publish { l.append(.init(text: "\(p.name) changes aren't published", page: "profile", from: .today)) }
+        return l
+    }
+
+    func load() { saved = Files.read("profile.json", Saved.self) ?? Saved() }
+
+    /// Looks at every place again.
+    func look() {
+        guard !isSample else { return }
+        if looks { again = true; return }
+        looks = true
+        let p = saved.paths, waiting = saved.unpublished, known = Date().timeIntervalSince(freshAt) < 600 && freshFor == p && l0 == places ? allFresh : nil     // asking every repository takes a while
+        DispatchQueue.global(qos: .userInitiated).async {
+            let l = Places.read(p), m = Places.mismatches(l, p), f = known ?? Places.fresh(p, places: l), u = waiting.compactMap { Self.state($0.key, $0.value) }.sorted { $0.name < $1.name }
+            DispatchQueue.main.async { [self] in
+                looks = false; if known == nil { freshAt = Date(); freshFor = p }
+                l0 = l; if places != l { places = l }; if allMismatches != m { allMismatches = m }; if allFresh != f { allFresh = f }; if publish != u { publish = u }
+                for r in waiting.keys where !u.contains(where: { $0.repo == r }) { saved.unpublished[r] = nil }     // it was published in another way
+                if again { again = false; look() }
+            }
+        }
+    }
+
+    // MARK: Writing
+
+    var icons: [String] {
+        let t = (try? String(contentsOfFile: full(saved.paths.portfolio) + "/src/components/Icon.jsx", encoding: .utf8)) ?? ""
+        let l = t.matches(of: #/(?m)^  (\w+):\s*(?:\n\s*)?'/#).map { String($0.1) }.filter { !["github", "linkedin", "email", "download", "arrowDown", "arrowLeft", "arrowUpRight", "mapPin", "send", "phone", "hashnode", "heart"].contains($0) }
+        return l.isEmpty ? ["package"] : l
+    }
+    func write(_ r: Places.Repo) {
+        guard writing[r.path] == nil, !isSample else { return }
+        writing[r.path] = Date()
+        let l = places, icons = icons
+        DispatchQueue.global(qos: .userInitiated).async {
+            let a = Writer.write(r, places: l, icons: icons) { p in DispatchQueue.main.async { self.running[r.path] = p; if self.writing[r.path] == nil { p.terminate() } } }
+            DispatchQueue.main.async { [self] in
+                let stopped = writing[r.path] == nil
+                writing[r.path] = nil; running[r.path] = nil
+                if stopped { return }
+                switch a {
+                case .done(let w): saved.drafts.append(w); pick = .draft(w.id); shownPlace = nil; if !w.unproven.isEmpty { tell("Check \(w.unproven.joined(separator: ", ")): not in the project's own files", problem: true) }
+                case .failed(let why): tell(why, problem: true)
+                }
+            }
+        }
+    }
+    func stop(_ repo: String) { writing[repo] = nil; running[repo]?.terminate() }
+    func leaveOut(_ repo: String) { saved.leftOut.append(repo) }
+    func edit(_ id: UUID, _ f: (inout WriteUp) -> Void) { if let i = saved.drafts.firstIndex(where: { $0.id == id }) { f(&saved.drafts[i]) } }
+    func discard(_ id: UUID) { saved.drafts.removeAll { $0.id == id }; if pick == .draft(id) { pick = nil } }
+    /// A project that is in one place already, found again by its name.
+    func repo(named n: String) -> Places.Repo? {
+        let all = Array(Set(saved.paths.projects.flatMap { Git.below(full($0)) }))
+        let r = all.first { same(($0 as NSString).lastPathComponent, n) } ?? places.lazy.compactMap { p in p.text.firstMatch(of: try! Regex("(?i)\(NSRegularExpression.escapedPattern(for: n))[^\\n]*?github\\.com/([\\w.-]+/[\\w.-]+)").asciiOnlyDigits()) }.first.flatMap { m in m.output[1].substring.map(String.init) }.flatMap { l in all.first { Git.link($0)?.lowercased().hasSuffix(l.lowercased()) == true } }
+        guard let r else { return nil }
+        let t = Git.line(r, ["log", "--all", "--no-merges", "--format=%at"]).split(separator: "\n").compactMap { Double($0) }
+        guard let a = t.min(), let b = t.max() else { return nil }
+        return .init(path: r, name: n, commits: t.count, first: Day(Date(timeIntervalSince1970: a)), last: Day(Date(timeIntervalSince1970: b)), about: Places.about(r))
+    }
+
+    // MARK: What doesn't agree
+
+    /// What to put where, for a project that is missing in one place. Made from the portfolio, so nothing new is claimed.
+    func fromPortfolio(_ project: String, to place: Place) -> (WriteUp, String)? {
+        guard let m = places.first(where: { $0.kind == .portfolio }), let j = (try? JSONSerialization.jsonObject(with: Data(m.text.utf8))) as? [String: Any],
+              let i = (j["items"] as? [[String: Any]])?.first(where: { same($0["title"] as? String ?? "", project) }) else { return nil }
+        var w = WriteUp(); w.name = i["title"] as? String ?? project; w.kicker = i["kicker"] as? String ?? ""; w.about = i["description"] as? String ?? ""
+        w.points = i["points"] as? [String] ?? []; w.stack = i["stack"] as? [String] ?? []; w.link = i["repository"] as? String ?? ""; w.showsLink = !w.link.isEmpty
+        w.line = w.about; w.post = w.about + "\n\n" + w.points.map { "• " + $0 }.joined(separator: "\n"); w.skills = w.stack
+        w.dates = repo(named: w.name).map { $0.first.month == $0.last.month ? $0.last.month : "\($0.first.month) – \($0.last.month)" } ?? ""
+        return Insert.new(w, place).map { (w, $0) }
+    }
+    func fix(_ m: Mismatch) {
+        switch m.fix {
+        case .addTo(let id, let project):
+            guard let p = places.first(where: { $0.id == id }), let (w, t) = fromPortfolio(project, to: p) else { return tell("That place has changed. Look again", problem: true) }
+            apply([(p, t)], done: "Added \(w.name) to \(p.name)", what: "added \(w.name.lowercased())") { [self] in
+                if p.kind == .linkedin { var w = w; w.applied = .whole; w.toPaste = true; saved.drafts.append(w) }
+            }
+        case .writeUp(let name):
+            if let d = drafts.first(where: { same($0.name, name) }) { pick = .draft(d.id); return }
+            guard let r = repo(named: name) else { return tell("There is no project folder called \(name)", problem: true) }
+            write(r)
+        case .rebuild(let id): if let p = places.first(where: { $0.id == id }) { apply([(p, p.text)], done: "Made the PDF of your \(p.name) resume", what: "updated \(p.name.lowercased()) resume") }
+        case .none: break
+        }
+        pick = nil
+    }
+    func isFine(_ m: Mismatch) { saved.fine.append(m.id); if pick == .mismatch(m.id) { pick = nil } }
+
+    // MARK: Changing files
+
+    func approve(_ id: UUID) {
+        guard let w = saved.drafts.first(where: { $0.id == id }) else { return }
+        let l = places.filter { w.places.contains($0.id) }
+        guard !l.isEmpty else { return tell("Choose where it goes first", problem: true) }
+        for p in l { if let why = w.problem(p.kind) { shownPlace = p.id; return tell("\(p.name): \(why.lowercased())", problem: true) } }
+        let new = l.compactMap { p in Insert.new(w, p).map { (p, $0) } }
+        guard new.count == l.count else { let bad = l.first { p in !new.contains { $0.0.id == p.id } }!; shownPlace = bad.id; return tell("Couldn't find the projects in \(bad.name)", problem: true) }
+        apply(new, done: "Added \(w.name) to \(count(l.count, "place"))", what: "added \(w.name.lowercased())") { [self] in
+            edit(id) { $0.applied = .whole; $0.toPaste = l.contains { $0.kind == .linkedin } }; pick = nil
+        }
+    }
+
+    /// Writes the files. Resumes are built first, and nothing is changed when one of them doesn't work out.
+    private func apply(_ new: [(Place, String)], done: String, what: String, then: @escaping () -> Void = {}) {
+        guard working.isEmpty else { return }
+        working = new.contains { $0.0.kind == .resume } ? "Building your resume" : "Saving"
+        let paths = saved.paths
+        DispatchQueue.global(qos: .userInitiated).async {
+            var files: [(String, Data)] = [], problem: String?
+            for (p, t) in new {
+                // Someone else may have changed it since it was read.
+                guard (try? String(contentsOfFile: p.path, encoding: .utf8)) == p.text else { problem = "\(p.name) was changed just now. Try again"; break }
+                if t != p.text { files.append((p.path, Data(t.utf8))) }
+                guard p.kind == .resume else { continue }
+                let pdf = String(p.path.dropLast(4)) + ".pdf"
+                switch Resume.build(t, name: (p.path as NSString).lastPathComponent) {
+                case .failure(let e): problem = "\(p.name) resume: \(e.text)"
+                case .success(let d):
+                    if let old = Resume.pages(at: pdf), let n = Resume.pages(d), n > old { problem = "That makes your \(p.name) resume \(n) pages long. Choose a project it replaces"; break }
+                    files += [(pdf, d)] + Places.copies(of: pdf, paths).map { ($0, d) }
+                }
+                if problem != nil { break }
+            }
+            if problem == nil { problem = Self.write(files) { b in DispatchQueue.main.async { self.backup = b } } }
+            let repos = Dictionary(grouping: files.map(\.0)) { Git.root($0) ?? "" }.filter { !$0.key.isEmpty && Git.link($0.key) != nil }
+            DispatchQueue.main.async { [self] in
+                working = ""
+                if let problem { look(); return tell(problem, problem: true) }
+                kept = saved; then()
+                for (r, l) in repos {
+                    if saved.unpublished[r]?.what.contains(what) != true { saved.unpublished[r, default: .init()].what.append(what) }
+                    saved.unpublished[r, default: .init()].files.formUnion(l.map { String($0.dropFirst(r.count + 1)) })
+                }
+                canUndo = true; tell(done, undo: true); look()
+            }
+        }
+    }
+    /// All of them or none.
+    nonisolated private static func write(_ files: [(String, Data)], _ kept: ([(path: String, old: Data?, new: Data?)]) -> Void) -> String? {
+        let fm = FileManager.default, stamp = "\(Day.today) \(Int(Date().timeIntervalSince1970))"
+        var done: [(path: String, old: Data?, new: Data?)] = []
+        for (i, (path, d)) in files.enumerated() {
+            let old = fm.contents(atPath: path)
+            if let old { Files.write("backups/\(stamp)/\(i) \((path as NSString).lastPathComponent)", data: old) }
+            guard (try? d.write(to: URL(fileURLWithPath: path), options: .atomic)) != nil else {
+                for f in done { if let o = f.old { try? o.write(to: URL(fileURLWithPath: f.path), options: .atomic) } else { try? fm.removeItem(atPath: f.path) } }
+                return "Couldn't write \((path as NSString).lastPathComponent)"
+            }
+            done.append((path, old, d))
+        }
+        kept(done)
+        return nil
+    }
+    func undo() {
+        let fm = FileManager.default
+        guard backup.allSatisfy({ fm.contents(atPath: $0.path) == $0.new }) else { backup = []; canUndo = false; return tell("Those files were changed since. The old ones are in Paperwork's backups", problem: true) }
+        for b in backup { if let o = b.old { try? o.write(to: URL(fileURLWithPath: b.path), options: .atomic) } else { try? fm.removeItem(atPath: b.path) } }
+        if let k = kept {
+            if let d = k.drafts.first(where: { d in d.applied == nil && saved.drafts.first { $0.id == d.id }?.applied != nil }) { pick = .draft(d.id) }
+            saved = k
+        }
+        backup = []; canUndo = false; kept = nil; tell("Put everything back"); look()
+    }
+
+    // MARK: LinkedIn
+
+    func copy(_ s: String, _ what: String) { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(s, forType: .string); tell("Copied the \(what)") }
+    func pasted(_ id: UUID) { edit(id) { $0.toPaste = false } }
+
+    // MARK: Publishing
+
+    /// Nil when there is nothing to publish.
+    nonisolated static func state(_ repo: String, _ c: Changed) -> Publish? {
+        guard let link = Git.link(repo) else { return nil }
+        let what = c.what, all = Git.run(repo, ["status", "--porcelain", "--untracked-files=no"]).out.split(separator: "\n").map { String($0.dropFirst(3)).trimmingCharacters(in: CharacterSet(charactersIn: "\"")) }
+        let files = all.filter(c.files.contains), ahead = Int(Git.line(repo, ["rev-list", "--count", "@{u}..HEAD"])) ?? 0, behind = Int(Git.line(repo, ["rev-list", "--count", "HEAD..@{u}"])) ?? 0
+        guard !files.isEmpty || ahead > 0 else { return nil }
+        let many = what.count > 1 ? what.dropLast().joined(separator: ", ") + " and " + what.last! : what.first ?? "updated profile"
+        return .init(repo: repo, name: (repo as NSString).lastPathComponent == (link as NSString).pathComponents.dropLast().last ? "GitHub profile" : (repo as NSString).lastPathComponent.capitalized, files: files, message: many.replacing(#/(, | and )added /#) { String($0.1) }, behind: behind > 0, ahead: ahead, others: all.count - files.count)
+    }
+    /// Commits and pushes. A site is built first, so a broken one never goes out.
+    func publish(_ p: Publish) {
+        guard working.isEmpty else { return }
+        working = "Publishing \(p.name)"
+        DispatchQueue.global(qos: .userInitiated).async {
+            let why = Self.push(p)
+            DispatchQueue.main.async { [self] in
+                working = ""
+                if let why { tell(why, problem: true) } else { saved.unpublished[p.repo] = nil; backup = []; canUndo = false; tell("Published \(p.name)") }
+                look()
+            }
+        }
+    }
+    nonisolated static func push(_ p: Publish) -> String? {
+        let fm = FileManager.default
+        guard Git.run(p.repo, ["fetch", "--quiet"], seconds: 60).ok else { return "Couldn't reach GitHub" }
+        if (Int(Git.line(p.repo, ["rev-list", "--count", "HEAD..@{u}"])) ?? 0) > 0 { return "GitHub has newer changes. Pull them first" }
+        if fm.fileExists(atPath: p.repo + "/package.json"), fm.fileExists(atPath: p.repo + "/node_modules"), let npm = Tool.path("npm") {
+            guard let r = Tool.run(npm, ["run", "build", "--if-present"], folder: p.repo, seconds: 240), r.status == 0 else { return "The site doesn't build, so nothing was published" }
+        }
+        if !p.files.isEmpty {
+            guard Git.run(p.repo, ["add", "--"] + p.files).ok, Git.run(p.repo, ["commit", "-m", p.message, "--"] + p.files).ok else { return "Couldn't commit the changes" }
+        }
+        return Git.run(p.repo, ["push"], seconds: 120).ok ? nil : "Couldn't push. The commit is made, so you can try again"
+    }
+
+    // MARK: Notes
+
+    func tell(_ s: String, problem: Bool = false, undo: Bool = false) {
+        note = Note(text: s, canUndo: undo, isProblem: problem); noteTimer?.invalidate()
+        noteTimer = .scheduledTimer(withTimeInterval: undo ? 14 : 7, repeats: false) { [weak self] _ in MainActor.assumeIsolated { self?.note = nil } }
+    }
+}
+
+/// Makes a PDF from a resume in LaTeX.
+enum Resume {
+    struct Problem: Error { var text: String }
+    static func pages(_ d: Data) -> Int? { CGDataProvider(data: d as CFData).flatMap(CGPDFDocument.init)?.numberOfPages }
+    static func pages(at path: String) -> Int? { FileManager.default.contents(atPath: path).flatMap(pages) }
+
+    static func build(_ text: String, name: String) -> Result<Data, Problem> {
+        guard let t = Tool.path("tectonic") else { return .failure(.init(text: "needs tectonic (brew install tectonic)")) }
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("paperwork-resume-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        guard (try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)) != nil, (try? text.write(to: dir.appendingPathComponent(name), atomically: true, encoding: .utf8)) != nil,
+              let r = Tool.run(t, ["--untrusted", "--chatter", "minimal", name], folder: dir.path, seconds: 180) else { return .failure(.init(text: "couldn't be built")) }
+        let pdf = dir.appendingPathComponent((name as NSString).deletingPathExtension + ".pdf")
+        guard r.status == 0, let d = try? Data(contentsOf: pdf) else {
+            let l = String(decoding: r.err, as: UTF8.self).split(separator: "\n").first { $0.hasPrefix("error:") }
+            return .failure(.init(text: l.map { String($0.dropFirst(7)).trimmingCharacters(in: .whitespaces) } ?? "couldn't be built"))
+        }
+        return .success(d)
+    }
+}
