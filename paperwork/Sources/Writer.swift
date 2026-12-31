@@ -67,39 +67,26 @@ enum Writer {
         }.joined(separator: "\n\n")
     }
 
-    static let arguments = ["-p", "--restricted", "--tools", "", "--permission-prompts", "none", "--strict-mcp-config", "--no-session-persistence", "--output-format", "json", "--json-schema", schema, "--effort", "medium", "--settings", #"{"disableAllHooks":true}"#]
-
     enum Answer { case done(WriteUp), failed(String) }
     static func write(_ repo: Places.Repo, places: [Place], icons: [String], started: @escaping (Process) -> Void) -> Answer {
-        guard let c = Tool.path("claude") else { return .failed("Claude Code isn't installed") }
-        let f = facts(repo.path)
-        guard let r = Tool.run(c, arguments, input: Data(prompt(repo.name, facts: f, examples: examples(places), icons: icons).utf8), seconds: 420, started: started) else { return .failed("Claude Code couldn't be started") }
-        guard var w = parse(r.out, icons: icons) else { return .failed(r.timedOut ? "Claude took too long" : why(r)) }
+        let f = facts(repo.path), a = Claude.ask(prompt(repo.name, facts: f, examples: examples(places), icons: icons), schema: schema, started: started)
+        guard case .success(let j) = a, var w = parse(j, icons: icons) else { if case .failure(let p) = a { return .failed(p.text) }; return .failed("Claude couldn't write it. Try again") }
         w.repo = repo.path; w.link = Git.link(repo.path) ?? ""
         w.dates = repo.first.month == repo.last.month ? repo.last.month : repo.first.text.prefix(4) == repo.last.text.prefix(4) ? "\(repo.first.month.prefix(3)) – \(repo.last.month)" : "\(repo.first.month) – \(repo.last.month)"
         w.unproven = unproven(w, in: f)
         w.places = Set(places.filter { $0.kind != .resume }.map(\.id))
         return .done(w)
     }
-    static func parse(_ d: Data, icons: [String]) -> WriteUp? {
-        guard let j = ((try? JSONSerialization.jsonObject(with: d)) as? [String: Any])?["structured_output"] as? [String: Any] else { return nil }
+    static func parse(_ j: [String: Any], icons: [String]) -> WriteUp? {
         func s(_ k: String) -> String { (j[k] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
         func l(_ k: String) -> [String] { (j[k] as? [String] ?? []).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty } }
         var w = WriteUp(); w.name = s("name"); w.kicker = s("kicker"); w.about = s("about"); w.points = l("points"); w.stack = l("stack"); w.resumeKicker = s("resumeKicker"); w.resumePoints = l("resumePoints")
         w.post = s("post"); w.skills = l("skills"); w.line = s("line"); w.icon = icons.contains(s("icon")) ? s("icon") : icons.first ?? "package"
         return w.name.isEmpty || w.about.isEmpty ? nil : w
     }
-    private static func why(_ r: Tool.Result) -> String {
-        let t = (((try? JSONSerialization.jsonObject(with: r.out)) as? [String: Any])?["result"] as? String ?? String(decoding: r.err, as: UTF8.self)).lowercased()
-        if t.contains("usage limit") || t.contains("hit your limit") || t.contains("limit reached") { return "Claude has no usage left" }
-        if t.contains("not logged in") || t.contains("/login") || t.contains("401") { return "Claude Code isn't signed in" }
-        return "Claude couldn't write it. Try again"
-    }
-
     /// Numbers that aren't in the facts.
     static func unproven(_ w: WriteUp, in facts: String) -> [String] {
-        func numbers(_ s: String) -> [String] { s.matches(of: #/\d+(?:[.,]\d+)*/#).map { String($0.output).replacingOccurrences(of: ",", with: "") } }
-        let known = Set(numbers(facts)), said = ([w.kicker, w.about, w.resumeKicker, w.post, w.line] + w.points + w.resumePoints).flatMap(numbers)
+        let known = Set(Claims.numbers(facts)), said = ([w.kicker, w.about, w.resumeKicker, w.post, w.line] + w.points + w.resumePoints).flatMap(Claims.numbers)
         var seen = Set<String>()
         return said.filter { !known.contains($0) && seen.insert($0).inserted }
     }
