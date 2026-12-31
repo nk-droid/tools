@@ -1,5 +1,5 @@
 #!/bin/bash
-# Runs the tests, then builds "dist/Paperwork.app". With --install it also goes to /Applications.
+# Runs the tests, then builds "dist/Paperwork.app". With --install it goes to /Applications instead.
 set -euo pipefail
 cd "$(dirname "$0")"
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
@@ -28,6 +28,7 @@ if [ "${1:-}" = "--install" ]; then
     to="/Applications/Paperwork.app"; on=$(pgrep -f "^$to/Contents/MacOS/Paperwork" || true)
     [ -z "$on" ] || { kill $on; while kill -0 $on 2>/dev/null; do sleep 0.1; done; }
     rm -rf "$to"; ditto "$app" "$to"
+    rm -rf "$app"       # or Spotlight shows the app twice
     [ -z "$on" ] || open -g "$to" --args --quiet
     echo "Installed $to"
 fi
