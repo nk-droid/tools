@@ -58,8 +58,9 @@ Free trials, paid plans and cancelled ones in one list, with the last safe day t
 - **Claude asks something:** see [Answering from the notch](#answering-from-the-notch).
 - **A trial or long plan is about to charge:** see [Subscriptions](#subscriptions).
 - **Google Cloud costs money:** see [Google Cloud bill](#google-cloud-bill). It goes with the alert for trials and plans in the gear menu.
+- **Paperwork has something:** once for each thing. What its searches in the evening found comes right after them, or when you are back that night, until 5 in the morning. The rest comes from 9 in the morning, together. **Open** goes to the right page.
 
-Alerts make no sound, show for 12 seconds (30 for prompts and subscriptions), and wait until someone is at the Mac. The gear menu turns each kind off, except for a snooze or a review. An alert is skipped if the board is open at that moment.
+Alerts make no sound, show for 12 seconds (30 for prompts, subscriptions and Paperwork), and wait until someone is at the Mac. The gear menu turns each kind off, except for a snooze or a review. An alert is skipped if the board is open at that moment.
 
 ## Answering from the notch
 
@@ -265,7 +266,7 @@ The app makes no network requests, except for the speed test you start yourself,
 | `--subscriptions` | `--trials`, `--paid`, `--free`, `--tech`, `--entertainment`, `--more`, `--login`, `--empty`, `--cloud` with `--most`, `--over`, `--ask` or `--off`, `--list file.json` for another list, `--opened` with the start of a name |
 | `--subscriptions --form` | `--paid`, `--upi`, `--free`, `--projects`, `--edit`, `--wrong` |
 
-`--notice` draws a note instead. `--room 1400` helps if the picture is cut off, and `--plain` leaves out the gray around it.
+`--notice` draws a note instead, and `--notice --paper` one from Paperwork (`--work` for hours). `--room 1400` helps if the picture is cut off, and `--plain` leaves out the gray around it.
 
 ### The running app
 

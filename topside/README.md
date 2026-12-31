@@ -79,6 +79,7 @@ A note drops out of the notch, without a sound, when:
 | **Usage is back** | A session stopped because a limit was used up, and there is usage again |
 | **The disk is getting full** | Less than 20 GB is free, and again below 8 GB |
 | **Something is about to charge** | A trial is ending, or a plan of 3 months or longer renews |
+| **Paperwork has something** | A search for jobs or work in the evening found something, or an invoice or follow-up is due |
 | **Google Cloud costs money** | Half, 80% or 95% of a trial credit is used, or a month has its first real charge |
 
 Alerts wait until someone is at the Mac. Each kind can be turned off in the gear menu, except for a snooze or a review you asked for yourself.

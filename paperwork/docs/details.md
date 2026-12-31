@@ -13,6 +13,7 @@ What each part does exactly. For a quick look, see the [README](../README.md).
 - [The places of a profile](#the-places-of-a-profile)
 - [Drafts](#drafts)
 - [Approving and publishing](#approving-and-publishing)
+- [Every evening](#every-evening)
 - [Reminders](#reminders)
 - [The data folder](#the-data-folder)
 - [The command line](#the-command-line)
@@ -20,7 +21,7 @@ What each part does exactly. For a quick look, see the [README](../README.md).
 
 ## Finding jobs
 
-`finder.py` asks about 200 company boards on Greenhouse, Lever, Ashby, Workable and Y Combinator, and the public lists of Himalayas, Jobicy, We Work Remotely, Hasjob and the monthly "Who is hiring" thread on Hacker News. All of them offer their jobs to programs. It takes less than a minute, runs once a day after the hour you choose, and can be started with **Search now**. Adzuna is asked too when there is a free key in `jobs/keys.json`.
+`finder.py` asks about 200 company boards on Greenhouse, Lever, Ashby, Workable and Y Combinator, and the public lists of Himalayas, Jobicy, We Work Remotely, Hasjob and the monthly "Who is hiring" thread on Hacker News. All of them offer their jobs to programs. It takes less than a minute, runs at the [two times you choose](#every-evening), and can be started with **Search now**. Adzuna is asked too when there is a free key in `jobs/keys.json`.
 
 - It keeps engineering jobs in AI at any company, and in software at AI companies, that are in India or remote and open to it. Posts older than 45 days are left out, or 21 days for Bengaluru.
 - The same job on two sites shows once. A job you have seen isn't new again.
@@ -29,7 +30,7 @@ What each part does exactly. For a quick look, see the [README](../README.md).
 - A job you prepared is looked up each time. When it is gone, it says **Closed**.
 - **Add a company** in Settings looks for its board, and adds it when it has a job you could do from India.
 
-**Reading** gives 12 postings at a time to Claude with your resume and wishes, and gets back a fit, a reason and a catch for each. After the daily search this happens by itself. Then the best good fits are prepared, up to the number a day in Settings, and only while fewer than 10 drafts wait for you.
+**Reading** gives 12 postings at a time to Claude with your resume and wishes, and gets back a fit, a reason and a catch for each. After a search in the evening this happens by itself. Then the best good fits are prepared, up to the number a day in Settings, and only while fewer than 10 drafts wait for you.
 
 ## Preparing an application
 
@@ -157,16 +158,33 @@ Names count as the same when only capitals, spaces and dashes differ. A project 
 
 **Publish** is for a portfolio or GitHub profile that is a git repository. It shows the files and the commit message first. Then it checks that GitHub has nothing newer, builds the site if it can be built, commits only the files Paperwork changed, and pushes. Commits you made earlier and didn't push go out too, and it says how many.
 
+## Every evening
+
+| What | When | What you are told |
+|---|---|---|
+| Search for jobs | 6 PM and 10 PM | **Time to apply**, with how many applications are ready to check and how many new jobs fit you |
+| Look at your work | 8 PM | How many hours aren't on the invoice yet, and for which projects |
+
+The times are in Settings, under **Jobs** and **Invoices**.
+
+- The note about jobs comes when Claude has read what is new and prepared the best. You get none when nothing is new and you applied to something that day, or after 5 applications in a day.
+- The note about work is for the invoice that wasn't sent yet, or else the next one. The same hours aren't told twice. Nothing goes on the invoice without a click.
+- When the Mac was asleep or Paperwork was closed at that time, it catches up as soon as it can that night, until 5 in the morning. Two searches that were missed become one.
+- When the search doesn't work, for example without internet, it tries again after 50 minutes.
+- You get no note when the page is open in front of you.
+
 ## Reminders
 
 | When | What happens |
 |---|---|
-| New jobs fit you, or applications are ready to check | One notification a day, a number in the menu bar, and a line in Topside. Opening Jobs is enough to clear it |
-| A follow-up is due, or an interview is tomorrow | The same |
-| A saved invoice has to be sent, or it is the invoice day in the month after the last one | One notification between 9 in the morning and 10 at night, a number in the menu bar, and a line in Topside |
+| A search for jobs or the look at your work found something | One note after it, a number in the menu bar, and a line in Topside. Opening Jobs or Invoices is enough to clear it |
+| A follow-up is due, or an interview is tomorrow | One note during the day, a number in the menu bar, and a line in Topside |
+| A saved invoice has to be sent, or it is the invoice day in the month after the last one | The same |
 | A change isn't published, or a text is ready to paste | The same |
 
-Topside reads `needs.json` in the data folder. Each entry has a text, the page to open, and the first day it counts. `paperwork://jobs`, `paperwork://invoices` and `paperwork://profile` open a page.
+The notes come from Topside, at the notch. When Topside isn't running, macOS shows them as notifications.
+
+Topside reads `needs.json` in the data folder. Each entry has a text, the page to open, and the first day it counts. Some also have a title, more details, and when a search ended. `paperwork://jobs`, `paperwork://invoices` and `paperwork://profile` open a page.
 
 ## The data folder
 
@@ -177,6 +195,7 @@ Topside reads `needs.json` in the data folder. Each entry has a text, the page t
 | `details.json`, `signature.png` | What is on every invoice, your rate and your folders |
 | `invoices.json` | The invoices and their rows |
 | `work.json` | The work log |
+| `evening.json` | When it last looked at your work in the evening, and what it told you |
 | `names.json`, `hidden.json`, `calendars.json` | Names of projects, what is never suggested, and the chosen calendars |
 | `profile.json` | Folders of the profile, drafts, and what isn't published yet |
 | `jobs/inbox.json`, `jobs/seen.json` | The jobs that were found, and which were seen before |

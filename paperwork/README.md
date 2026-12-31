@@ -2,8 +2,8 @@
 
 **A Mac app for the paperwork around work: finding jobs and applying, invoices, and a profile that stays in step.**
 
-- **Jobs:** finds new ones every morning, and Claude Code prepares a resume, a letter and answers for the best. You check them, and only you press Submit.
-- **Invoices:** finds what you worked on from your Claude Code and Codex sessions, commits and calendar, puts it on the next invoice with a click, and reminds you to send it.
+- **Jobs:** finds new ones every evening, and Claude Code prepares a resume, a letter and answers for the best. You check them, and only you press Submit.
+- **Invoices:** finds what you worked on from your Claude Code and Codex sessions, commits and calendar, puts it on the next invoice with a click, and tells you each evening what is new.
 - **Profile:** when a new project belongs on your portfolio, resumes, LinkedIn and GitHub, Claude Code writes it up. Nothing changes until you approve it.
 
 ![A job is prepared, two questions are answered, the resume and letter are checked, and it moves to Applied](docs/jobs.gif)
@@ -21,7 +21,7 @@ It needs Apple's command line tools (`xcode-select --install`), and has only bee
 
 The first time, press **Add old invoices** and choose PDFs of invoices you made before. Paperwork takes over your details, signature, numbers and row names from them. Then choose your work folders and profile folders in **Settings**.
 
-When you close the window, a small icon stays in the menu bar. It shows how many things need you. Turn on **Open at login** in Settings, because reminders and the work log only work while the app is open.
+When you close the window, a small icon stays in the menu bar. It shows how many things need you. Turn on **Open at login** in Settings, because the searches, reminders and the work log only work while the app is open.
 
 ## Jobs
 
@@ -29,7 +29,7 @@ The first time, open **Settings** from the Jobs page. Say what you want under **
 
 | Step | What happens |
 |---|---|
-| **New** | About 200 company job boards and a few public lists are searched every morning. Claude reads what is new, 12 at a time, and says why it fits and what the catch is |
+| **New** | About 200 company job boards and a few public lists are searched twice every evening, at 6 and 10 unless you choose other times. Claude reads what is new, 12 at a time, and says why it fits and what the catch is |
 | **Prepare** | Claude picks the resume to start from, puts the most useful lines and projects first, and writes the summary, a letter and answers. It may only use what your resumes say |
 | **To apply** | Check the four parts. What only you can answer is on top. **Open the form** opens it in Chrome, where **Fill in this form** puts everything in. You press Submit |
 | **Applied** | After 7 days without news you are reminded, with a short message to copy |
@@ -67,6 +67,8 @@ LinkedIn, Naukri, Cutshort, Instahyre, Wellfound and similar sites don't allow p
 | Change one you saved | Change anything, then **Save again**. **Undo changes** goes back to what is in the PDF |
 | Change one you sent | The same. Then it waits to be sent again |
 
+Every evening at 8, or when you choose in Settings, it looks at your work by itself. You are told once when there are hours that aren't on the invoice yet.
+
 Hours from sessions are marked **estimate** until you change them or click the mark. They are never rounded up to reach your usual hours.
 
 ![Found work goes on an invoice and the PDF is saved early, later hours are synced into it, it is marked as sent, and a project is written up for the portfolio](docs/paperwork.gif)
@@ -97,6 +99,8 @@ LinkedIn doesn't allow programs to change a profile, so its text is only copied 
 ## In Topside
 
 When there are new jobs or applications to check, a follow-up is due, an invoice has to be made or sent, or a change isn't published yet, [Topside](../topside/README.md) shows one line about it. A click opens the right page here.
+
+The first time, a note also drops out of the notch: **Time to apply** after a search for jobs, or how many hours of new work there are for the invoice. Without Topside, you get a normal notification from macOS.
 
 ## Your data
 
