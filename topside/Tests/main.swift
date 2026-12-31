@@ -28,6 +28,7 @@ let papers = Data(#"[{"from":"2027-01-18","page":"invoices","text":"Invoice 16 i
 check(Paper.due(papers, on: "2027-01-09").isEmpty && Paper.line([]) == nil, "nothing from Paperwork before its day")
 check(Paper.line(Paper.due(papers, on: "2027-01-10")) == "Site changes aren't published" && Paper.link(Paper.due(papers, on: "2027-01-10"))?.absoluteString == "paperwork://profile", "one thing Paperwork waits for")
 check(Paper.line(Paper.due(papers, on: "2027-01-18")) == "Invoice 16 is due, and 1 more", "two things are still one line")
+check(Paper.link([Paper(text: "3 new jobs", page: "jobs", from: "")])?.absoluteString == "paperwork://jobs", "a line about jobs opens Jobs")
 check(Paper.due(nil).isEmpty && Paper.due(Data("{".utf8)).isEmpty && Paper.link([Paper(text: "x", page: "../x", from: "")])?.absoluteString == "paperwork://invoices", "a missing or odd file doesn't matter")
 check(Paper.day(Date(timeIntervalSince1970: 1_800_000_000)).hasPrefix("2027-01-1"), "the day of a date")
 

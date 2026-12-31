@@ -14,5 +14,5 @@ struct Paper: Codable, Equatable {
     }
     /// Only ever one line.
     static func line(_ l: [Paper]) -> String? { l.first.map { l.count == 1 ? $0.text : "\($0.text), and \(l.count - 1) more" } }
-    static func link(_ l: [Paper]) -> URL? { l.first.flatMap { p in URL(string: "paperwork://" + (["invoices", "profile"].contains(p.page) ? p.page : "invoices")) } }
+    static func link(_ l: [Paper]) -> URL? { l.first.flatMap { p in URL(string: "paperwork://" + (["jobs", "invoices", "profile"].contains(p.page) ? p.page : "invoices")) } }
 }
