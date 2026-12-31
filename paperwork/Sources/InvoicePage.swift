@@ -3,7 +3,8 @@ import PDFKit
 
 struct InvoicePage: View {
     @ObservedObject var model: Model
-    var body: some View {
+    var body: some View { page.onAppear { model.looked() } }
+    @ViewBuilder private var page: some View {
         if let v = model.open {
             GeometryReader { g in            // in a narrow window the preview gets smaller first
                 HStack(spacing: 0) {

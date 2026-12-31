@@ -38,6 +38,16 @@ final class Quiet: NSWindow { override var canBecomeKey: Bool { true } }
 
 @MainActor enum Parts {
     static func invoice() {
+        // What happens by itself in the evening.
+        do {
+            func at(_ d: String, _ h: Int, _ m: Int = 0) -> Date { Calendar.current.date(bySettingHour: h, minute: m, second: 0, of: Day(d)!.date)! }
+            let two = [18 * 60, 22 * 60], six = at("2026-12-31", 18), ten = at("2026-12-31", 22)
+            equal(Clock.passed(two, at("2026-12-31", 17, 59)), nil, "Not before 6 in the evening"); equal(Clock.passed(two, six), six, "At 6"); equal(Clock.passed(two, at("2026-12-31", 21, 59)), six, "Still the first"); equal(Clock.passed(two, at("2026-12-31", 22, 30)), ten, "The second"); equal(Clock.passed(two.reversed(), at("2026-12-31", 22, 30)), ten, "In any order")
+            equal(Clock.passed(two, at("2027-01-01", 1)), ten, "A Mac that slept catches up at night"); equal(Clock.passed(two, at("2027-01-01", 5)), nil, "And not in the morning"); equal(Clock.passed([30], at("2027-01-01", 0, 40)), at("2027-01-01", 0, 30), "A time after midnight"); equal(Clock.passed([30], at("2026-12-31", 23)), nil, "Which isn't the one of last night")
+            check(Clock.isDue(two, last: nil, six) && Clock.isDue(two, last: at("2026-12-30", 22, 1), six) && Clock.isDue(two, last: at("2026-12-31", 18, 1), ten), "Due at each of them"); check(!Clock.isDue(two, last: six, at("2026-12-31", 21)) && !Clock.isDue(two, last: ten, at("2027-01-01", 9)), "Once")
+            equal([17, 18, 22].map { Clock.next(two, at("2026-12-31", $0)) }, [18 * 60, 22 * 60, 18 * 60], "The next one")
+            let old = try! JSONDecoder().decode(JobRules.self, from: Data(#"{"on":true,"hour":8,"perDay":2,"roles":"x","avoid":[],"browser":"","watch":[]}"#.utf8)); equal(old.searches, two, "6 and 10 when nothing was chosen"); equal(old.perDay, 2, "The rest is kept"); var r = old; r.searches = [600, 1200]; equal(r.times, [600, 1200], "Or your own"); equal(try! JSONDecoder().decode(Details.self, from: Data("{}".utf8)).lookAt, 20 * 60, "8 for invoices")
+        }
         equal(money(35000), "₹35000", "Whole amounts have no decimals"); equal(money(2250.5), "₹2250.50", "Half amounts have two decimals")
         equal(hoursText(4.5), "4.5", "Half hours"); equal(hoursText(4.25), "4.25", "Quarter hours"); equal(hoursText(8), "8", "Whole hours")
         for (t, v) in [("4.5", 4.5), ("4:30", 4.5), ("4h 30m", 4.5), ("4h", 4), ("45m", 0.75), ("4,5", 4.5), (" 7 ", 7), ("0", 0), ("1.5h", 1.5)] as [(String, Double)] { equal(readHours(t), v, "Hours from \(t)") }
@@ -200,6 +210,21 @@ final class Quiet: NSWindow { override var canBecomeKey: Bool { true } }
             m.undo(); equal(m.open?.sent, nil, "Undone"); m.markSent(); let was = m.open!; m.sync(); m.refresh(); check(m.open == was && m.updates.isEmpty && m.finds.isEmpty, "Sent means no more work goes on it")
             m.savePDF(); equal(m.open?.sent, .today, "Saving the same thing again changes nothing"); m.edit { $0.rows[0].hours = 6 }; check(m.open?.sent != nil && m.open?.isChanged == true, "Changed after it was sent"); m.savePDF(); check(m.open?.sent == nil && m.needs.first?.text == "Sync and send invoice 01", "The new PDF has to be sent again")
             m.markSent(); m.create(); equal(m.open?.start, .today, "The next one starts where the sent one stopped"); m.show(m.invoices[0].id); m.markUnsent(); equal(m.open?.sent, nil, "Not sent after all"); m.delete(m.draft!.id); m.show(m.invoices[0].id); m.create(); equal(m.open?.start, ahead, "Or else on its date")
+        }
+        // Every evening.
+        do {
+            let c = Calendar.current.dateComponents([.hour, .minute], from: Date()), m = Model(); m.details = Sample.details; m.details.workFolders = ["~/work"]; m.details.lookAt = c.hour! * 60 + c.minute!; m.evening = Model.Evening(); m.names = [:]
+            let shop = home + "/work/ticket-shop", seats = home + "/work/seat-map", today = Day.today.text; m.log = WorkLog(); m.log.days[today] = [shop: DayWork(minutes: 120)]
+            func look() -> [Model.Need] { m.evening.looked = nil; m.look(); return wait { m.evening.looked != nil } ? m.needs.filter { $0.at != nil } : [.init(text: "never looked", page: "", from: .today)] }
+            m.look(); equal(m.evening.looked, nil, "Nothing to look for without an invoice")
+            var v = Invoice(number: 7, date: Day.today.adding(5), start: Day.today.adding(-20), rows: [Row(name: "Ticket Shop", hours: 1, from: ["work|\(shop)|\(Day.today.adding(-1).text)": 1])]); v.saved = .init(at: Date(), file: "", number: 7, date: v.date, rows: v.rows); m.invoices = [v]; m.openID = v.id
+            let l = look(); equal(l.map(\.text), ["2 h of new work for invoice 07"], "Tells how much is new"); equal(l.first?.detail, "Ticket Shop", "And on what"); equal(l.first?.page, "invoices", "It opens the invoices"); m.look(); check(m.evening.looked != nil && !m.needs.filter { $0.at != nil }.isEmpty, "It waits until you look"); let read = m.evening; m.look(); equal(m.evening, read, "Once an evening")
+            m.looked(); equal(m.needs.filter { $0.at != nil }, [], "Seen"); equal(look(), [], "The same hours aren't told again")
+            m.log.days[today] = [shop: DayWork(minutes: 120), seats: DayWork(minutes: 90)]; let more = look(); equal(more.map(\.text), ["3.5 h of new work for invoice 07"], "More work is"); equal(more.first?.detail, "Ticket Shop, seat-map", "With a new project"); m.looked()
+            m.isSeen = { true }; m.log.days[today]![seats] = DayWork(minutes: 150); equal(look(), [], "Not while you're looking at it"); m.isSeen = { false }
+            m.refresh(); m.take(m.updates); m.addAll(); equal(look(), [], "Nothing when all of it is on the invoice")
+            m.invoices[0].sent = .today; m.invoices[0].saved!.rows = m.invoices[0].rows; m.log.days[today]![shop] = DayWork(minutes: 300); equal(look().map(\.text), ["3 h of new work for invoice 08"], "After one was sent, it is for the next"); equal(m.invoices.count, 1, "Which isn't made by itself")
+            let again = Model(); again.load(); equal(again.evening, m.evening, "Remembered after a restart")
         }
     }
 

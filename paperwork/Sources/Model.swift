@@ -14,6 +14,8 @@ struct Note: Equatable { var text: String, canUndo = false, isProblem = false; l
     @Published var settings = Tab.jobs              // which of the settings, at first those of the page you came from
     @Published var details = Details() { didSet { if details != oldValue { save("details.json", details); refresh() } } }
     @Published var invoices: [Invoice] = [] { didSet { if invoices != oldValue { save("invoices.json", invoices); refresh() } } }
+    @Published var evening = Evening() { didSet { if evening != oldValue { save("evening.json", evening) } } }
+    var isSeen: () -> Bool = { false }              // the page is in front of someone
     @Published var names: [String: String] = [:] { didSet { if names != oldValue { save("names.json", names); refresh() } } }
     @Published var hidden: Set<String> = [] { didSet { if hidden != oldValue { save("hidden.json", hidden.sorted()); refresh() } } }
     @Published var calendars: Set<String> = [] { didSet { if calendars != oldValue { save("calendars.json", calendars.sorted()); readMeetings() } } }
@@ -35,7 +37,7 @@ struct Note: Equatable { var text: String, canUndo = false, isProblem = false; l
     var isSample = false
     var toggleLogin: () -> Void = {}
     var discard: (String) -> Void = { try? FileManager.default.trashItem(at: URL(fileURLWithPath: $0), resultingItemURL: nil) }
-    private var before: [Invoice]?, noteTimer: Timer?, readAt = Date.distantPast, waiting: [() -> Void] = [], links = Set<AnyCancellable>()
+    private var before: [Invoice]?, noteTimer: Timer?, looking = false, readAt = Date.distantPast, waiting: [() -> Void] = [], links = Set<AnyCancellable>()
 
     init() {
         for p in [profile.objectWillChange, jobs.objectWillChange] { p.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &links) }
@@ -47,6 +49,7 @@ struct Note: Equatable { var text: String, canUndo = false, isProblem = false; l
     func load() {
         details = Files.read("details.json", Details.self) ?? Details()
         invoices = Files.read("invoices.json", [Invoice].self) ?? []
+        evening = Files.read("evening.json", Evening.self) ?? Evening()
         names = Files.read("names.json", [String: String].self) ?? [:]
         hidden = Set(Files.read("hidden.json", [String].self) ?? [])
         calendars = Set(Files.read("calendars.json", [String].self) ?? [])
@@ -103,6 +106,33 @@ struct Note: Equatable { var text: String, canUndo = false, isProblem = false; l
         if l.new != finds { finds = l.new }; if l.updates != updates { updates = l.updates }
     }
 
+    // MARK: Every evening
+
+    /// The one look at your work in the evening. `told` stays until you see it. `key` is what was told last, so the same hours aren't told again.
+    struct Evening: Codable, Equatable { var looked: Date?, told: Date?, text = "", detail = "", key = "" }
+    /// Asked every minute.
+    func look(_ now: Date = Date()) {
+        guard !isSample, !looking, !invoices.isEmpty, !roots.isEmpty || calendarOn, Clock.isDue([details.lookAt], last: evening.looked, now) else { return }
+        looking = true; readAt = .distantPast
+        readWork { [weak self] in self?.looking = false; self?.tellWork() }
+    }
+    private func tellWork() {
+        guard let last = newest else { return }
+        let v = last.takesWork ? last : after(last), met = Calendars.isAllowed ? Calendars.meetings(from: v.start, to: v.until, chosen: calendars) : []
+        let l = Finds.split(Finds.all(v, others: invoices, log: log, meetings: met, roots: roots, names: names, hidden: hidden), v), h = l.updates.map(\.hours).reduce(0, +) + l.new.map(\.hours).reduce(0, +)
+        var e = evening; e.looked = .whole
+        let key = "\(v.number) \(hoursText(h)) \(hoursText(v.rows.flatMap(\.from.values).reduce(0, +)))"
+        if h > 0, key != e.key, !isSeen() {
+            let n = l.updates.compactMap { u in v.rows.first { $0.id == u.row }?.name } + l.new.map { names[$0.id] ?? ($0.kind == .work ? ($0.place as NSString).lastPathComponent : $0.name) }
+            e.told = .whole; e.text = "\(hoursText(h)) h of new work for invoice \(padded(v.number))"; e.detail = n.count > 3 ? n.prefix(2).joined(separator: ", ") + " and \(n.count - 2) more" : n.joined(separator: ", ")
+        }
+        e.key = h > 0 ? key : ""; evening = e
+    }
+    /// Seeing the page is enough.
+    func looked() { evening.told = nil }
+    /// From Topside: to the invoice it is about.
+    func showNews() { if evening.told != nil, let v = newest, v.takesWork { show(v.id) } }
+
     // MARK: Invoices
 
     var sorted: [Invoice] { invoices.sorted { ($0.number, $0.date) > ($1.number, $1.date) } }
@@ -115,11 +145,10 @@ struct Note: Equatable { var text: String, canUndo = false, isProblem = false; l
     func show(_ id: UUID) { openID = id; tab = .invoices; openedFind = nil; askDelete = nil; readMeetings() }
     func create() {
         if let d = draft { return show(d.id) }
-        let last = newest
-        // One that was sent before its date leaves the days after that for the next.
-        let v = Invoice(number: (last?.number ?? 0) + 1, date: .today, start: last.map { min($0.date, $0.sent ?? $0.date) } ?? Day.today.adding(-1, .month))
-        invoices.append(v); show(v.id)
+        let v = after(newest); invoices.append(v); show(v.id)
     }
+    /// One that was sent before its date leaves the days after that for the next.
+    private func after(_ last: Invoice?) -> Invoice { Invoice(number: (last?.number ?? 0) + 1, date: .today, start: last.map { min($0.date, $0.sent ?? $0.date) } ?? Day.today.adding(-1, .month)) }
     /// Changes the open invoice.
     func edit(_ f: (inout Invoice) -> Void) {
         guard let i = invoices.firstIndex(where: { $0.id == openID }), !invoices[i].imported else { return }
@@ -257,9 +286,15 @@ struct Note: Equatable { var text: String, canUndo = false, isProblem = false; l
     // MARK: What needs you
 
     /// Also read by Topside. `from` is the first day it counts.
-    struct Need: Codable, Equatable { var text: String, page: String, from: Day }
+    /// `title` and `detail` are for a notification, and `at` is when a search in the evening ended.
+    struct Need: Codable, Equatable {
+        var text: String, page: String, from: Day
+        var title: String?, detail: String?, at: Date?
+        var key: String { at.map { "\(text) \($0.timeIntervalSince1970)" } ?? text }
+    }
     var needs: [Need] {
         var l: [Need] = []
+        if let at = evening.told { l.append(Need(text: evening.text, page: "invoices", from: Day(at), detail: evening.detail, at: at)) }
         // Earlier ones went out before the last one was made.
         if let v = sorted.first(where: { !$0.isDraft }), let d = v.toSend { l.append(Need(text: "\(Day(v.saved!.at) < v.date ? "Sync and send" : "Send") invoice \(padded(v.number))", page: "invoices", from: d)) }
         if let d = due { l.append(Need(text: "Invoice \(padded(draft?.number ?? (newest?.number ?? 0) + 1)) is due", page: "invoices", from: d)) }

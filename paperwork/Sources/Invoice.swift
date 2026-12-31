@@ -75,6 +75,7 @@ struct Details: Codable, Equatable {
     var rate = 500, usualHours: Double?, dueDay = 18
     var folder = "~/Documents/Invoices", file = "Invoice {number}"
     var workFolders: [String] = []          // work in these can go on an invoice
+    var lookAt = 20 * 60                    // when it looks for work every evening, as minutes after midnight
     var isEmpty: Bool { name.isEmpty && billTo.isEmpty && bank.isEmpty }
 
     init() {}
@@ -85,7 +86,7 @@ struct Details: Codable, Equatable {
         read(.name, &name); read(.address, &address); read(.phone, &phone); read(.email, &email); read(.pan, &pan)
         read(.billTo, &billTo); read(.bank, &bank); read(.declaration, &declaration)
         read(.rate, &rate); usualHours = try? c.decode(Double.self, forKey: .usualHours); read(.dueDay, &dueDay)
-        read(.folder, &folder); read(.file, &file); read(.workFolders, &workFolders)
+        read(.folder, &folder); read(.file, &file); read(.workFolders, &workFolders); read(.lookAt, &lookAt)
     }
     func fileName(_ n: Int) -> String {
         let s = file.replacingOccurrences(of: "{number}", with: padded(n)).replacingOccurrences(of: "/", with: "-").trimmingCharacters(in: .whitespaces)
