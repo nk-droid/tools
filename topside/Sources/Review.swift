@@ -212,11 +212,11 @@ enum Reviewer {
         if p == .claude { return ((try? JSONSerialization.jsonObject(with: r.out)) as? [String: Any])?["result"] as? String ?? String(decoding: r.err, as: UTF8.self) }
         return String(decoding: r.err, as: UTF8.self).split(separator: "\n").last { $0.hasPrefix("ERROR:") }.map(String.init) ?? ""
     }
-    static func why(_ p: Provider, _ text: String) -> String {
+    static func why(_ p: Provider, _ text: String, what: String = "review") -> String {
         let t = text.lowercased()
         if t.contains("usage limit") || t.contains("hit your limit") || t.contains("limit reached") { return "\(p.rawValue) has no usage left" }
         if t.contains("not logged in") || t.contains("please run /login") || t.contains("401 unauthorized") { return "\(p.rawValue) isn't signed in" }
-        return "\(p.rawValue) couldn't finish the review"
+        return "\(p.rawValue) couldn't finish the \(what)"
     }
     /// The session's own log and those of its agents.
     private static func claudeLogs(_ path: String) -> [String] {

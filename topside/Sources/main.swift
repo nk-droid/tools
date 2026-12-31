@@ -28,6 +28,11 @@ func madeUpQuestion() -> Ask {
         ["question": "Which platforms first?", "multiSelect": true, "options": [o("Android", "Most of the users"), o("iOS", "Needs a review")]]]]], id: 2, at: Date().addingTimeInterval(-100))!
 }
 
+func madeUpPending(_ s: Session, _ left: [String] = ["Write the tests for coupons", "Update the README", "Push the branch"], _ you: [String] = [], ago: Double = 70) -> Pending {
+    let on = s.state == .working
+    return Pending(by: s.provider, run: s.since, working: on, at: Date().addingTimeInterval(-ago), left: left, you: you, from: on ? 300 : nil, to: on ? 1100 : nil)
+}
+
 let madeUpFindings = Review.State.done([Finding(file: "src/cart/total.ts", line: 42, title: "Coupon is taken off twice when the cart is edited", detail: "Changing a quantity runs the discount again on a total that already has it."),
                                          Finding(file: "src/checkout/Refund.tsx", line: 118, title: "A failed refund still shows as done", detail: "The error from the payment service is caught and ignored.")])
 
@@ -210,6 +215,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if sample == nil { self.store.review(s) } else { self.store.setReview(s.id, Review(by: s.provider == .claude ? .codex : .claude, project: s.project)) }
         }
         model.closeReview = { [weak self] s in self?.store.closeReview(s.id) }
+        model.openPending = { [weak self] s in
+            guard let self else { return }
+            if sample == nil { self.store.openPending(s) } else { var p = self.store.pendings[s.id] ?? madeUpPending(s); p.opened = true; self.store.setPending(s.id, p) }
+        }
+        model.closePending = { [weak self] s in self?.store.closePending(s.id) }
+        sinks.append(model.$checksPending.sink { [weak self] in self?.store.checksPending = $0 })
         model.useReview = { [weak self] s in
             guard let self, let r = self.store.reviews[s.id], !r.findings.isEmpty else { return }
             if sample == nil { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(r.message, forType: .string) } else { self.copied = r.message }
@@ -465,6 +476,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         default:
             guard let s = pickedSession else { return false }
             if model.tab == .sessions {
+                if code == kVK_ANSI_E, s.canCheck { model.openPending(s); return true }
+                if code == kVK_ANSI_X, store.pendings[s.id]?.opened == true { model.closePending(s); return true }
                 if code == kVK_ANSI_V, s.canReview, store.reviews[s.id]?.isRunning != true { model.review(s); return true }
                 if let r = store.reviews[s.id] {
                     if code == kVK_ANSI_X { model.closeReview(s); return true }
@@ -660,7 +673,8 @@ extension AppDelegate {
               self.model.selected = "2"; press(kVK_ANSI_9); press(kVK_ANSI_2); say(self.answered == nil && self.model.answers[2] == ["In the cloud"], "a number answers the first question")
               press(kVK_ANSI_1); press(kVK_ANSI_2); say(self.answered == nil && self.model.marked[2] == [0, 1], "where several are allowed, numbers mark them")
               self.model.send(self.store.sessions[2].ask!); say(text(self.answered).contains("Android, iOS") && text(self.answered).contains("In the cloud"), "all answers are sent together") },
-            { press(kVK_Tab); press(kVK_Tab)
+            { self.model.selected = "5"; press(kVK_ANSI_E); say(self.store.pendings["5"]?.opened == true, "E shows what is left"); press(kVK_ANSI_X); say(self.store.pendings["5"]?.opened == false, "X goes back to one line")
+              press(kVK_Tab); press(kVK_Tab)
               say(self.model.filter == .codex, "Tab filters by tool"); press(kVK_Tab)
               press(kVK_RightArrow); say(self.model.tab == .today, "right arrow changes pages"); press(kVK_Tab); press(kVK_Tab)
               say(self.model.span == .week && self.model.selected == "p:w:Claude:storefront", "Tab goes to the week"); press(kVK_Return)
@@ -789,6 +803,14 @@ if args.contains("--dump") {
         let t = Date(), by = args.contains("--claude") ? Provider.claude : args.contains("--codex") ? .codex : s.provider == .claude ? .codex : .claude
         print(Reviewer.run(s, by: by, step: { s, c in print("  \(s), \(c.diff.utf8.count / 1000) KB, \(c.left.count) too long, \(c.more) left out"); fflush(stdout) }, started: { _ in }), String(format: "in %.0fs, ", Date().timeIntervalSince(t)) + Reviewer.spent)
     }
+    if let i = args.firstIndex(of: "--pending"), i + 1 < args.count, let s = list.first(where: { $0.id.hasPrefix(args[i + 1]) }) {
+        guard let log = PendingReader.reader(s) else { print("  its log isn't there"); exit(1) }
+        let t = Date(); log.update(); let read = Date()
+        if args.contains("--text") { print(PendingReader.prompt(log.state, s)); exit(0) }
+        let p = PendingReader.run(s, log, Pending(by: s.provider, run: s.since, working: s.state == .working), started: { _ in })
+        print("  \(p.title), \(p.eta().map { "\($0)" } ?? "no time")"); p.left.forEach { print("  left: \($0)") }; p.you.forEach { print("  for you: \($0)") }
+        print(String(format: "  read %d steps in %.1fs, asked in %.1fs", log.state.count, read.timeIntervalSince(t), Date().timeIntervalSince(read)))
+    }
     if args.contains("--bill") { let t = Date(), f = BillReader.find(); print("  export: \(f.table ?? f.problem ?? "off")", f.table.map { "\(BillReader.read($0))" } ?? "", String(format: "in %.1fs", Date().timeIntervalSince(t))) }
     if args.contains("--cleanup") {
         let t = Date(), tops = SessionStore.projectFolders(list) + [CodexSessions.dir + "/worktrees"]
@@ -852,6 +874,16 @@ if let i = args.firstIndex(of: "--render"), i + 1 < args.count {
             func r(_ by: Provider, _ p: String, _ st: Review.State, _ files: Int, done: Bool = true) -> Review { Review(by: by, project: p, folder: "/projects/" + p, files: files, uncommitted: p == "storefront", state: st, started: Date().addingTimeInterval(-95), ended: done ? Date() : nil) }
             store.setReview("storefront", r(.codex, "storefront", madeUpFindings, 14)); store.setReview("api", r(.claude, "api", .failed("Claude has no usage left, back in 2h 30m"), 0)); store.setReview("website", r(.codex, "website", .reading(6), 6, done: false)); store.setReview("notes", r(.codex, "notes", .done([]), 3))
             model.selected = args.contains("--picked") ? "storefront" : nil
+        }
+        if args.contains("--pending") {
+            for (i, s) in store.sessions.filter({ $0.state == .working }).enumerated() {
+                store.setPending(s.id, madeUpPending(s, i == 0 ? ["Write the tests for coupons", "Update the README", "Push the branch"] : i == 1 ? ["Wait for the last agent", "Merge the three branches", "Run every test", "Build the installer"] : ["Check the links", "Add the pictures"], i == 1 ? ["Turn on push notifications in the Firebase console"] : [], ago: i == 2 ? 200 : 70))
+            }
+            func open(_ id: String, _ left: [String], _ you: [String]) { if let s = store.sessions.first(where: { $0.id == id }) { var p = madeUpPending(s, left, you, ago: 15); p.opened = true; store.setPending(id, p) } }
+            if args.contains("--opened") {
+                if let s = store.sessions.first(where: { $0.state == .working }) { var p = store.pendings[s.id]!; p.opened = true; store.setPending(s.id, p); model.selected = s.id }
+                open("website", ["Test dark mode on the settings page"], ["Decide whether the old theme can go", "Approve the deploy"])
+            }
         }
         if args.contains("--mac") { model.tab = .mac }
         if args.contains("--mac"), !args.contains("--plain") { model.askStop = "e"; model.stopping = ["a": Date(), "b": Date().addingTimeInterval(-9)] }

@@ -104,6 +104,9 @@ final class SessionStore: ObservableObject {
     private var billAt = Date.distantPast
     @Published private(set) var reviews: [String: Review] = [:]       // by session
     private var reviewing: [String: Process] = [:]
+    @Published private(set) var pendings: [String: Pending] = [:]     // what is left, by session
+    private var checking: [String: Process] = [:], pendingLogs: [String: Reader<PendingLog>] = [:], checkedAt: [String: Date] = [:]
+    var checksPending = false                         // without being asked, while the board is open
     var reviewed: (Session, Review) -> Void = { _, _ in }
     private var listRead: Date?
     var chargeSoon: () -> Void = {}
@@ -135,7 +138,9 @@ final class SessionStore: ObservableObject {
                 var (list, back) = self.checkUsage(list)
                 self.desk.update(list)
                 list = self.tidy(list)
-                self.dropOldReviews(list)
+                self.dropOldReviews(list); self.dropOldPendings(list)
+                list = list.map(self.withPending)
+                self.checkPendings(list)
                 back.removeAll { b in list.contains { $0.id == b.id && $0.away != nil } }
                 func look(_ l: [Session]) -> [String] { l.map { "\($0.id)\($0.state)\($0.usageIsBack)\($0.ask?.id ?? 0)" } }
                 if self.onScreen || look(list) != look(self.sessions) { self.sessions = list }
@@ -193,13 +198,73 @@ final class SessionStore: ObservableObject {
     }
     /// Stops it if it still runs, and takes it off the board.
     func closeReview(_ id: String) { reviewing.removeValue(forKey: id)?.terminate(); reviews[id] = nil }
-    func stopReviews() { reviewing.values.forEach { $0.terminate() }; reviewing = [:] }
+    func stopReviews() { (Array(reviewing.values) + checking.values).forEach { $0.terminate() }; reviewing = [:]; checking = [:] }
     /// For samples.
     func setReview(_ id: String, _ r: Review?) { reviews[id] = r }
     /// A result is old once the session is back at work.
     private func dropOldReviews(_ list: [Session]) {
         for (id, r) in reviews { if let e = r.ended, list.first(where: { $0.id == id }).map({ $0.state == .working && !$0.inBackground && $0.since > e }) ?? true { reviews[id] = nil } }
     }
+
+    // MARK: What is left
+
+    /// Reads the log of this session and asks its own tool what is left. `byHand` also shows all of it, and why it didn't work.
+    func check(_ s: Session, byHand: Bool = true) {
+        guard s.canCheck else { return }
+        let now = Date()
+        var p = pendings[s.id] ?? Pending(by: s.provider, run: s.since, working: s.state == .working)
+        if byHand { p.opened = true }
+        guard p.started == nil else { pendings[s.id] = p; return }
+        if let l = [limits[s.provider]?.fiveHour, limits[s.provider]?.weekly].compactMap({ $0 }).first(where: { $0.left(now) == 0 }) {
+            guard byHand else { return }
+            p.problem = "\(s.provider.rawValue) has no usage left" + (l.resets.map { ", back in \(longTime($0.timeIntervalSince(now)))" } ?? ""); pendings[s.id] = p
+            return
+        }
+        guard let log = pendingLogs[s.id] ?? PendingReader.reader(s) else { if byHand { p.problem = "Its log isn't there"; pendings[s.id] = p }; return }
+        pendingLogs[s.id] = log; checkedAt[s.id] = now
+        p.started = now; p.tried = now; p.run = s.since; p.working = s.state == .working; p.problem = nil; pendings[s.id] = p
+        let asked = p
+        DispatchQueue.global(qos: byHand ? .userInitiated : .utility).async {
+            var new = PendingReader.run(s, log, asked, started: { x in DispatchQueue.main.async { if self.pendings[s.id]?.started == now { self.checking[s.id] = x } else { x.terminate() } } })
+            DispatchQueue.main.async {
+                guard let p = self.pendings[s.id], p.started == now else { return }       // it moved on or was closed
+                self.checking[s.id] = nil; new.started = nil; new.opened = p.opened
+                if !new.opened { new.problem = nil }
+                self.pendings[s.id] = new
+                self.sessions = self.sessions.map(self.withPending)
+            }
+        }
+    }
+    /// A few at a time, and only of sessions that have been at work for a while.
+    private func checkPendings(_ list: [Session], now: Date = Date()) {
+        guard checksPending, onScreen, tab == .sessions else { return }
+        if [limits[.claude]?.fiveHour, limits[.claude]?.weekly].contains(where: { $0.map { $0.left(now) <= 5 } ?? false }) { return }
+        let due = list.filter { s in s.provider == .claude && s.state == .working && s.canCheck && now.timeIntervalSince(s.since) >= 150 && (pendings[s.id]?.isOld(s, now) ?? (now.timeIntervalSince(checkedAt[s.id] ?? .distantPast) > 90)) }       // a prompt in between takes it away
+        let room = 3 - pendings.values.filter { $0.started != nil }.count
+        for s in due.sorted(by: { pendings[$0.id]?.tried ?? .distantPast < pendings[$1.id]?.tried ?? .distantPast }).prefix(max(0, room)) { check(s, byHand: false) }
+    }
+    /// The time from the log is better than the one from how long runs took before.
+    private func withPending(_ s: Session) -> Session {
+        guard s.state == .working, let p = pendings[s.id], let e = p.eta(), e != .overdue || !p.isStale() else { return s }
+        var s = s; if !s.fromLog { s.usual = s.eta; s.fromLog = true }; s.eta = e
+        return s
+    }
+    /// Shows all of it, and reads the log again unless that was a moment ago.
+    func openPending(_ s: Session) {
+        if let p = pendings[s.id], !p.opened, let at = p.at, -at.timeIntervalSinceNow < 60 { pendings[s.id]?.opened = true } else { check(s) }
+    }
+    /// The line about a session at work stays, with its time.
+    func closePending(_ id: String) {
+        if let p = pendings[id], p.working, p.at != nil { pendings[id]?.opened = false; pendings[id]?.problem = nil } else { stopChecking(id) }
+    }
+    /// The next check starts with a reader of its own, because this one may still be reading.
+    private func stopChecking(_ id: String) { checking.removeValue(forKey: id)?.terminate(); if pendings[id]?.started != nil { pendingLogs[id] = nil }; pendings[id] = nil }
+    private func dropOldPendings(_ list: [Session]) {
+        for (id, p) in pendings where list.first(where: { $0.id == id }).map({ p.isOver($0) || !$0.canCheck }) ?? true { stopChecking(id) }
+        let open = Set(list.map(\.id)); pendingLogs = pendingLogs.filter { open.contains($0.key) }; checkedAt = checkedAt.filter { open.contains($0.key) }
+    }
+    /// For samples.
+    func setPending(_ id: String, _ p: Pending?) { pendings[id] = p; sessions = sessions.map(withPending) }
 
     // MARK: Snooze and remove
 

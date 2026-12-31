@@ -30,6 +30,7 @@ struct Session: Identifiable {
     var state: SessionState
     var since: Date
     var eta: Eta?
+    var usual: Eta?, fromLog = false      // usual: from how long runs took before, when `eta` comes from the log
     var inBackground = false
     var cwd: String
     var inVSCode = false
@@ -46,6 +47,8 @@ struct Session: Identifiable {
     var away: Away?            // taken off Needs you
     /// It stopped, so what it did can be looked at.
     var canReview: Bool { state != .working && ask == nil && !waiting }
+    /// A prompt says what is needed already.
+    var canCheck: Bool { ask == nil && !waiting }
 }
 
 /// "45s", "12m", "3h", "2d"

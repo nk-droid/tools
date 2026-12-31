@@ -70,11 +70,13 @@ enum AskPlan {
 
 /// How much room rows take. The board uses the first one that fits the screen.
 enum Density: Int, CaseIterable {
-    case full, workingShort, counts   // counts: agents are only counted
+    case full, steps, workingShort, counts   // steps: without what is left. counts: agents are only counted
 
     /// Only sessions that need you or are working get a second line.
-    func oneLine(_ s: Session) -> Bool { s.state == .idle || s.state == .finished || s.state == .working && self != .full }
+    func oneLine(_ s: Session) -> Bool { s.state == .idle || s.state == .finished || s.state == .working && self.rawValue > Self.steps.rawValue }
     /// Lines for agents, commands and monitors. If there are more, the last line counts the rest.
+    func showsLeft(_ p: Pending) -> Bool { self == .full && !p.left.isEmpty && !p.isStale() }
+    func showsYou(_ p: Pending) -> Bool { self != .counts && !p.you.isEmpty && !p.isStale() }
     func helperLines(_ s: Session) -> Int { min(s.helpers.count, self == .counts ? 0 : self == .workingShort ? 2 : 5) }
 }
 
@@ -92,6 +94,7 @@ struct Board {
     let limits: [Provider: Limits]
     let showIdle: Bool, offer: Bool         // offer: suggest answering prompts from here
     let reviews: [String: Review]
+    let pendings: [String: Pending]
     let paper: String?                      // one line about Paperwork
     static let paperID = "paper"
     private let most: CGFloat               // room for the list
@@ -107,12 +110,12 @@ struct Board {
         paper = tab == .sessions ? Paper.line(store.papers) : nil
         most = Metrics.maxList - (offer ? Metrics.offer : 0) - (paper == nil ? 0 : Metrics.offer)
         limits = store.limits.filter { f == nil || $0.key == f }
-        showIdle = model.showIdle; reviews = store.reviews
+        showIdle = model.showIdle; reviews = store.reviews; pendings = store.pendings
         density = Density.allCases.first { height($0) <= most } ?? .counts
     }
 
     /// An idle session with a review stays in sight.
-    func group(_ g: SessionState) -> [Session] { sessions.filter { s in (s.state == .idle && s.away == nil && reviews[s.id] != nil ? .finished : s.state) == g } }
+    func group(_ g: SessionState) -> [Session] { sessions.filter { s in (s.state == .idle && s.away == nil && (reviews[s.id] != nil || pendings[s.id] != nil) ? .finished : s.state) == g } }
     /// What was put away comes first, because it can be put back.
     var idle: [Session] { let l = group(.idle); return l.filter { $0.away != nil } + l.filter { $0.away == nil } }
     var snoozed: Int { idle.filter { $0.away?.until != nil }.count }
@@ -147,6 +150,13 @@ struct Board {
     }
     /// The lines of a second opinion under a session.
     static func reviewHeight(_ r: Review?) -> CGFloat { r.map { Metrics.review + CGFloat($0.findings.count) * Metrics.helper + 6 } ?? 0 }
+    /// What is left, under a session. `line` is all there is room for until it is opened.
+    static func pendingHeight(_ p: Pending?, _ d: Density) -> CGFloat {
+        guard let p else { return 0 }
+        if p.opened { return Metrics.review + (p.problem == nil ? CGFloat(p.left.count + p.you.count) * Metrics.helper : 0) + 6 }
+        let n = (d.showsLeft(p) ? 1 : 0) + (d.showsYou(p) ? 1 : 0)
+        return n == 0 ? 0 : CGFloat(n) * Metrics.helper + 7
+    }
     /// Without the lines for agents.
     static func rowHeight(_ s: Session, _ d: Density) -> CGFloat {
         s.ask.map(AskPlan.height) ?? (d.oneLine(s) ? Metrics.oneLine : Metrics.row + (Metrics.twoLines(s) ? Metrics.extraLine : 0))
@@ -154,7 +164,7 @@ struct Board {
 
     private func height(_ d: Density) -> CGFloat {
         var h: CGFloat = 0
-        h += (SessionState.allCases.filter { $0 != .idle }.flatMap(group) + (showIdle ? idle : [])).map { Self.reviewHeight(reviews[$0.id]) }.reduce(0, +)
+        h += (SessionState.allCases.filter { $0 != .idle }.flatMap(group) + (showIdle ? idle : [])).map { Self.reviewHeight(reviews[$0.id]) + Self.pendingHeight(pendings[$0.id], d) }.reduce(0, +)
         for state in [SessionState.needsYou, .working] where !group(state).isEmpty {
             h += Metrics.header + group(state).map { Self.rowHeight($0, d) + Self.helpersHeight($0, d) }.reduce(0, +)
         }
@@ -284,6 +294,7 @@ struct StateIcon: View {
 /// pointed at or picked. With the arrow keys on the row, a letter says which key does it.
 struct AwayButtons: View {
     let session: Session, picked: Bool
+    var opened = false       // what is left is shown already
     @ObservedObject var model: BoardModel
 
     var body: some View {
@@ -297,6 +308,7 @@ struct AwayButtons: View {
                 Button { model.snoozing = nil } label: { Image(systemName: "xmark").font(.system(size: 9.5, weight: .bold)).foregroundStyle(Ink.quiet).frame(width: 18, height: 21).contentShape(Rectangle()) }
                     .buttonStyle(.plain).accessibilityLabel("Don't snooze")
             } else {
+                if model.tab == .sessions, session.canCheck, !opened { button("Pending", "E", "Reads the log and lists what is left, and what waits for you.\nUses a little of your \(session.provider.rawValue) limits") { model.openPending(session) } }
                 if model.tab == .sessions, session.canReview { button("Review", "V", "\(session.provider == .claude ? "Codex" : "Claude") reads the uncommitted changes, or the last day's commits if there are none, and reports real problems.\nIt can use a good part of your \(session.provider == .claude ? "Codex" : "Claude") 5-hour limit") { model.review(session) } }
                 if session.state == .needsYou { button("Snooze", "S", "Hide it for a while") { model.snoozing = session.id } }
                 if session.state == .needsYou { button("Remove", "R", "Off this list until the session does something new" + (session.ask == nil ? "" : ".\nClaude keeps waiting in its window")) { model.putAway(session, nil) } }
@@ -325,6 +337,7 @@ struct SessionRow: View {
     let tagged: Bool        // both tools are on the list
     var picked = false      // with the arrow keys
     var review: Review?
+    var pending: Pending?
     @ObservedObject var model: BoardModel
     let open: () -> Void
     @State private var hover = false
@@ -342,7 +355,7 @@ struct SessionRow: View {
                             .foregroundStyle(single && session.state != .working ? Ink.normal : Ink.strong).layoutPriority(1)
                         Text(session.title).font(.system(size: 11.5)).foregroundStyle(Ink.quiet)
                         Spacer(minLength: 8)
-                        if hasButtons, hover || picked { AwayButtons(session: session, picked: picked, model: model) }
+                        if hasButtons, hover || picked { AwayButtons(session: session, picked: picked, opened: pending?.opened == true, model: model) }
                         if lines == 0 && !session.helpers.isEmpty {
                             Label("\(session.helpers.count)", systemImage: "arrow.triangle.branch").font(.system(size: 11)).foregroundStyle(Ink.quiet)
                         }
@@ -366,6 +379,9 @@ struct SessionRow: View {
                 HelperLines(helpers: session.helpers, lines: lines)
                     .frame(height: Board.helpersHeight(session, density), alignment: .top).padding(.leading, 16 + Metrics.iconGap)
             }
+            if let pending, case let h = Board.pendingHeight(pending, density), h > 0 {
+                PendingLines(pending: pending, session: session, density: density, picked: picked, model: model).frame(height: h, alignment: .top).padding(.leading, 16 + Metrics.iconGap)
+            }
             if let review { ReviewLines(review: review, session: session, picked: picked, model: model).frame(height: Board.reviewHeight(review), alignment: .top).padding(.leading, 16 + Metrics.iconGap) }
         }
         .padding(.horizontal, 12).background(Color.white.opacity(picked ? 0.14 : hover ? 0.07 : 0))
@@ -373,17 +389,18 @@ struct SessionRow: View {
         .onHover { on in hover = on; if !on, !picked, model.snoozing == session.id { model.snoozing = nil } }
         .help("\(session.title)\n\(session.detail)\(session.state == .working ? "\nRunning \(age)" : "")")
         .accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton)
-        .accessibilityLabel("\(session.project), \(session.provider.rawValue), \(session.state.label), \(session.title), \(session.detail), \(time)")
+        .accessibilityLabel("\(session.project), \(session.provider.rawValue), \(session.state.label), \(session.title), \(session.detail), \(time)" + (pending.map { ($0.left.isEmpty ? "" : ". Left: \(Pending.line($0.left))") + ($0.you.isEmpty ? "" : ". For you: \(Pending.line($0.you))") } ?? ""))
         .accessibilityAction(.default, open)
         .accessibilityActions {
             if session.away != nil { Button("Put back") { model.bringBack(session) } }
+            if model.tab == .sessions, session.canCheck { Button("Show what is left") { model.openPending(session) } }
             if model.tab == .sessions, session.canReview { Button("Ask for a review") { model.review(session) } }
             if session.away == nil, canPutAway { ForEach(Snooze.allCases, id: \.self) { s in Button("Snooze, \(s.rawValue)") { model.putAway(session, s.end()) } }; Button("Remove") { model.putAway(session, nil) } }
         }
     }
 
     private var canPutAway: Bool { session.state == .needsYou || session.away != nil }
-    private var hasButtons: Bool { canPutAway || model.tab == .sessions && session.canReview }
+    private var hasButtons: Bool { canPutAway || model.tab == .sessions && (session.canReview || session.canCheck) }
 
     @ViewBuilder private var tool: some View {
         if tagged { Text(session.provider.rawValue).font(.system(size: 11)).foregroundStyle(Ink.quiet).fixedSize() }
@@ -401,6 +418,73 @@ struct SessionRow: View {
             case nil: return "running \(age)"
             }
         }
+    }
+}
+
+/// What a session still has to do and what waits for you. One line of each, or all of it after a click.
+struct PendingLines: View {
+    let pending: Pending, session: Session, density: Density, picked: Bool
+    let model: BoardModel
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if pending.opened {
+                HStack(spacing: 7) {
+                    icon("checklist", pending.problem != nil ? Ink.quiet : pending.at == nil ? link : pending.isEmpty ? Ink.good : Ink.quiet)
+                    Text(pending.title).font(.system(size: 12, weight: .medium)).foregroundStyle(pending.at == nil || pending.problem != nil ? Ink.normal : Ink.strong)
+                    Text(about).foregroundStyle(Ink.quiet).monospacedDigit()
+                    Spacer(minLength: 8)
+                    if pending.started == nil { LineButton(name: "Check again", key: "E", help: "Reads the log once more", picked: picked) { model.openPending(session) } }
+                    LineButton(name: "Close", key: "X", help: session.state == .working ? "Back to one line" : "Takes it off the board", picked: picked) { model.closePending(session) }.padding(.trailing, -5)
+                }
+                .frame(height: Metrics.review)
+                if pending.problem == nil {
+                    ForEach(Array(pending.left.enumerated()), id: \.offset) { i, t in line("\(i + 1)", Ink.quiet, t, Ink.normal) }
+                    ForEach(Array(pending.you.enumerated()), id: \.offset) { _, t in line(nil, SessionState.needsYou.color, t, Ink.strong) }
+                }
+            } else {
+                Hover(action: { model.openPending(session) }) {
+                    VStack(spacing: 0) {
+                        if density.showsLeft(pending) { short("checklist", "Left", Ink.quiet, pending.left, Ink.normal) }
+                        if density.showsYou(pending) { short("person.fill", "For you", SessionState.needsYou.color, pending.you, Ink.strong) }
+                    }
+                }
+            }
+        }
+        .font(.system(size: 11.5)).lineLimit(1).accessibilityElement(children: .contain)
+        .help((pending.left.isEmpty ? "" : "What is left:\n" + pending.left.map { "  \($0)" }.joined(separator: "\n")) + (pending.you.isEmpty ? "" : "\n\nFor you:\n" + pending.you.map { "  \($0)" }.joined(separator: "\n")))
+    }
+
+    private var about: String {
+        if let s = pending.started { return pending.at == nil ? shortTime(Date().timeIntervalSince(s)) : "checking again" }
+        if pending.problem != nil { return "" }
+        return pending.at.map { "checked \(shortTime(Date().timeIntervalSince($0))) ago" } ?? ""
+    }
+    private func icon(_ n: String, _ c: Color) -> some View { Image(systemName: n).font(.system(size: 10, weight: .semibold)).foregroundStyle(c).frame(width: 14) }
+    private func short(_ i: String, _ name: String, _ c: Color, _ l: [String], _ text: Color) -> some View {
+        HStack(spacing: 7) { icon(i, c); Text(name).foregroundStyle(c).fixedSize(); Text(Pending.line(l)).foregroundStyle(text); Spacer(minLength: 0) }.frame(height: Metrics.helper)
+    }
+    private func line(_ n: String?, _ c: Color, _ t: String, _ text: Color) -> some View {
+        HStack(spacing: 7) {
+            if let n { Text(n).foregroundStyle(c).monospacedDigit().frame(width: 14) } else { icon("person.fill", c); Text("For you").foregroundStyle(c).fixedSize() }
+            Text(t).foregroundStyle(text); Spacer(minLength: 0)
+        }.frame(height: Metrics.helper)
+    }
+}
+
+/// A blue word at the end of a line under a session.
+struct LineButton: View {
+    let name: String, key: String, help: String, picked: Bool
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                Text(name).foregroundStyle(link)
+                if picked { Text(key).font(.system(size: 10, weight: .medium)).foregroundStyle(Ink.quiet) }
+            }
+            .font(.system(size: 11.5, weight: .medium)).padding(.horizontal, 5).frame(height: 21).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).help(help).fixedSize()
     }
 }
 
@@ -422,8 +506,8 @@ struct ReviewLines: View {
                 Text(review.title).font(.system(size: 12, weight: .medium)).foregroundStyle(ended ? Ink.strong : Ink.normal).layoutPriority(1)
                 Text(about).font(.system(size: 11.5)).foregroundStyle(Ink.quiet).monospacedDigit()
                 Spacer(minLength: 8)
-                if bad { button("Copy and open", "C", "Copies the problems and opens the session, so you can paste them there") { model.useReview(session) } }
-                button(review.isRunning ? "Stop" : "Close", "X", review.isRunning ? "Stops the review" : "Takes it off the board") { model.closeReview(session) }.padding(.trailing, -5)
+                if bad { LineButton(name: "Copy and open", key: "C", help: "Copies the problems and opens the session, so you can paste them there", picked: picked) { model.useReview(session) } }
+                LineButton(name: review.isRunning ? "Stop" : "Close", key: "X", help: review.isRunning ? "Stops the review" : "Takes it off the board", picked: picked) { model.closeReview(session) }.padding(.trailing, -5)
             }
             .frame(height: Metrics.review)
             ForEach(Array(problems.enumerated()), id: \.offset) { _, f in
@@ -445,16 +529,6 @@ struct ReviewLines: View {
         if review.isRunning { return shortTime(Date().timeIntervalSince(review.started)) }
         if case .done = review.state { return "in \(review.more > 0 ? "the last " : "")\(review.files) \(review.uncommitted ? "uncommitted " : "")file\(review.files == 1 ? "" : "s") of \((review.folder as NSString).lastPathComponent)" }
         return ""
-    }
-    private func button(_ name: String, _ key: String, _ help: String, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 5) {
-                Text(name).foregroundStyle(link)
-                if picked { Text(key).font(.system(size: 10, weight: .medium)).foregroundStyle(Ink.quiet) }
-            }
-            .font(.system(size: 11.5, weight: .medium)).padding(.horizontal, 5).frame(height: 21).contentShape(Rectangle())
-        }
-        .buttonStyle(.plain).help(help).fixedSize()
     }
 }
 
@@ -596,12 +670,13 @@ struct Rows: View {
     let sessions: [Session], density: Density, tagged: Bool, selected: String?
     var follows = false     // there are rows above
     var reviews: [String: Review] = [:]
+    var pendings: [String: Pending] = [:]
     let model: BoardModel
     var body: some View {
         ForEach(Array(sessions.enumerated()), id: \.element.id) { i, s in
             Group {
                 if let a = s.ask { AskRow(session: s, ask: a, tagged: tagged, picked: s.id == selected, model: model) { model.openSession(s) } }
-                else { SessionRow(session: s, density: density, tagged: tagged, picked: s.id == selected, review: reviews[s.id], model: model) { model.openSession(s) } }
+                else { SessionRow(session: s, density: density, tagged: tagged, picked: s.id == selected, review: reviews[s.id], pending: pendings[s.id], model: model) { model.openSession(s) } }
             }
                 .overlay(alignment: .top) { if i > 0 || follows { divider } }
         }
@@ -646,7 +721,7 @@ struct SessionList: View {
     }
 
     private func rows(_ s: [Session], follows: Bool = false) -> Rows {
-        Rows(sessions: s, density: board.density, tagged: tagged, selected: selected, follows: follows, reviews: board.reviews, model: model)
+        Rows(sessions: s, density: board.density, tagged: tagged, selected: selected, follows: follows, reviews: board.reviews, pendings: board.pendings, model: model)
     }
     @ViewBuilder private func section(_ name: String, _ state: SessionState) -> some View {
         let group = board.group(state), alert = state == .needsYou
@@ -815,6 +890,9 @@ final class BoardModel: ObservableObject {
     @Published var doneAlerts = UserDefaults.standard.object(forKey: "doneAlerts") as? Bool ?? true {
         didSet { UserDefaults.standard.set(doneAlerts, forKey: "doneAlerts") }
     }
+    @Published var checksPending = UserDefaults.standard.object(forKey: "checksPending") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(checksPending, forKey: "checksPending") }
+    }
     @Published var askAlerts = UserDefaults.standard.object(forKey: "askAlerts") as? Bool ?? true {
         didSet { UserDefaults.standard.set(askAlerts, forKey: "askAlerts") }
     }
@@ -835,6 +913,8 @@ final class BoardModel: ObservableObject {
     @Published var snoozing: String?       // session that shows for how long
     var putAway: (Session, Date?) -> Void = { _, _ in }       // until then, or for good
     var bringBack: (Session) -> Void = { _ in }
+    var openPending: (Session) -> Void = { _ in }
+    var closePending: (Session) -> Void = { _ in }
     var review: (Session) -> Void = { _ in }                  // asks the other tool for a second opinion
     var closeReview: (Session) -> Void = { _ in }
     var useReview: (Session) -> Void = { _ in }               // copies it and opens the session
@@ -1015,6 +1095,7 @@ struct BoardView: View {
                 Menu {
                     Button(model.opensAtLogin ? "Don't open at login" : "Open at login") { model.toggleLogin() }
                     Toggle("Answer Claude's prompts here", isOn: Binding(get: { model.answersOn }, set: { model.setAnswers($0) }))
+                    Toggle("Check what is left by itself", isOn: $model.checksPending)
                     if let p = model.problem { Text(p) }
                     Divider()
                     if model.answersOn { Toggle("Alert when Claude asks something", isOn: $model.askAlerts) }
@@ -1029,7 +1110,7 @@ struct BoardView: View {
                     Text("Left, right: change page. Tab: change the option")
                     Text("A: allow. D: deny. 1 to 9: answer")
                     Text("S: snooze. R: remove. P: put back")
-                    Text("V: review by the other tool")
+                    Text("E: what is left. V: review by the other tool")
                     Text("N: add a subscription, C: category, on that page")
                     Divider()
                     Button("Quit Topside") { NSApp.terminate(nil) }
