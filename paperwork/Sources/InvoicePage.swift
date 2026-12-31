@@ -5,20 +5,22 @@ struct InvoicePage: View {
     @ObservedObject var model: Model
     var body: some View {
         if let v = model.open {
-            HStack(spacing: 0) {
-                VStack(spacing: 0) {
-                    InvoiceHead(model: model, v: v).padding(.horizontal, 20).padding(.top, 28).padding(.bottom, 10)
-                    ScrollView {
-                        VStack(spacing: 14) {
-                            Facts(model: model, v: v)
-                            RowsCard(model: model, v: v)
-                            if !v.imported, v.saved == nil || v.isChanged { FindsCard(model: model, v: v) }
-                        }.padding(.horizontal, 20).padding(.bottom, 20)
-                    }
-                    Bottom(model: model, v: v)
-                }.frame(minWidth: 500, maxWidth: .infinity)
-                Rectangle().fill(Ink.line).frame(width: 1)
-                Preview(data: model.pdf(v)).frame(width: 430)
+            GeometryReader { g in            // in a narrow window the preview gets smaller first
+                HStack(spacing: 0) {
+                    VStack(spacing: 0) {
+                        InvoiceHead(model: model, v: v).padding(.horizontal, 20).padding(.top, 28).padding(.bottom, 10)
+                        ScrollView {
+                            VStack(spacing: 14) {
+                                Facts(model: model, v: v)
+                                RowsCard(model: model, v: v)
+                                if !v.imported { FindsCard(model: model, v: v) }
+                            }.padding(.horizontal, 20).padding(.bottom, 20)
+                        }
+                        Bottom(model: model, v: v)
+                    }.frame(maxWidth: .infinity)
+                    Rectangle().fill(Ink.line).frame(width: 1)
+                    Preview(data: model.pdf(v)).frame(width: min(430, max(320, g.size.width - 601)))
+                }
             }
         } else { Welcome(model: model) }
     }
@@ -46,7 +48,7 @@ private struct InvoiceHead: View {
     let v: Invoice
     var body: some View {
         HStack(spacing: 10) {
-            Text("Invoice \(padded(v.number))").font(.system(size: 22, weight: .bold)).foregroundStyle(Ink.strong)
+            Text("Invoice \(padded(v.number))").font(.system(size: 22, weight: .bold)).foregroundStyle(Ink.strong).fixedSize()
             state
             Spacer()
             Menu {
@@ -65,7 +67,7 @@ private struct InvoiceHead: View {
     @ViewBuilder private var state: some View {
         if v.imported { Chip(text: "Made before", icon: "lock.fill") }
         else if v.isChanged { Chip(text: "Changed since the PDF", icon: "exclamationmark", color: Ink.needs) }
-        else if let s = v.saved { Chip(text: "Saved \(Day(s.at).short())", icon: "checkmark", color: Ink.good) }
+        else if let s = v.saved { Chip(text: "Saved \(Day(s.at).short())", icon: "checkmark", color: Ink.good).help("You can still change it. Then save it again.") }
         else { Chip(text: "Draft", color: Ink.link) }
     }
 }
@@ -136,6 +138,11 @@ private struct RowsCard: View {
                     Menu("Copy rows from") { ForEach(model.sorted.filter { $0.id != v.id && !$0.rows.isEmpty }) { i in Button("Invoice \(padded(i.number)), \(i.date.short())") { model.copyRows(i) } } } primaryAction: { model.copyRows(last) }
                         .menuStyle(.borderlessButton).fixedSize().font(.system(size: 12)).tint(Ink.link)
                 }
+                if !v.imported, !model.roots.isEmpty || model.calendarOn {
+                    let h = model.updates.map(\.hours).reduce(0, +)
+                    Pill(text: model.syncing ? "Reading" : h > 0 ? "Sync, \(hoursText(h)) h new" : "Sync", icon: "arrow.triangle.2.circlepath") { model.sync() }.disabled(model.syncing)
+                        .help("Reads your sessions, commits and calendar again, and adds new hours to the rows they belong to")
+                }
             }
             Card {
                 HStack(spacing: 0) {
@@ -193,7 +200,9 @@ private struct RowEditor: View {
         HStack(spacing: 0) {
             TextField("What you did", text: Binding(get: { row.name }, set: { n in set { $0.name = n } })).font(.system(size: 13)).foregroundStyle(Ink.strong).box().focused($naming)
                 .onChange(of: naming) { _, now in if !now { model.renamed(row.id) } }.padding(.leading, 28)
-            if row.guess { Chip(text: "estimate", color: Ink.needs).padding(.horizontal, 4).help("Worked out from your sessions and commits. Change the hours, or click to keep them as they are.").onTapGesture { set { $0.guess = false } } }
+            if let u = model.updates.first(where: { $0.row == row.id }) {
+                Button { model.take([u]) } label: { Chip(text: "+\(hoursText(u.hours)) h", color: Ink.link) }.buttonStyle(.plain).padding(.horizontal, 4).help("New since this row was filled in:\n\(u.about)\nClick to add it.").accessibilityLabel("Add \(hoursText(u.hours)) new hours")
+            } else if row.guess { Chip(text: "estimate", color: Ink.needs).padding(.horizontal, 4).help("Worked out from your sessions and commits. Change the hours, or click to keep them as they are.").onTapGesture { set { $0.guess = false } } }
             TextField("0", text: $hours).multilineTextAlignment(.center).font(.system(size: 13, weight: .medium)).foregroundStyle(Ink.strong)
                 .box(wrong: !hours.isEmpty && readHours(hours) == nil || hours.isEmpty && !row.name.isEmpty, always: hours.isEmpty).frame(width: 70).accessibilityLabel("Hours")
                 .onChange(of: hours) { _, t in let h = readHours(t); if h != row.hours, h != nil || t.isEmpty { set { $0.hours = h; $0.guess = false } } }
@@ -224,7 +233,7 @@ private struct FindsCard: View {
                     FindRow(model: model, f: f)
                 }
                 if model.finds.isEmpty {
-                    Text(model.roots.isEmpty ? "Choose your work folders in Settings, and your work shows up here." : model.reading ? "Reading your sessions and commits" : "Everything found is on the invoice.")
+                    Text(model.roots.isEmpty ? "Choose your work folders in Settings, and your work shows up here." : model.reading ? "Reading your sessions and commits" : model.updates.isEmpty ? "Everything found is on the invoice." : "Nothing else. The new hours belong to the rows above.")
                         .font(.system(size: 12.5)).foregroundStyle(Ink.quiet).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 14).frame(height: 42)
                 }
                 if !model.calendarOn {
@@ -288,13 +297,14 @@ private struct Bottom: View {
             HStack(spacing: 16) {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 5) {
-                        Text(hoursText(v.hours) + " h").font(.system(size: 13, weight: .semibold)).foregroundStyle(Ink.strong)
+                        Text(hoursText(v.hours) + " h").font(.system(size: 13, weight: .semibold)).foregroundStyle(Ink.strong).fixedSize()
                         if let u = model.details.usualHours, !v.imported { Text(v.hours > u ? "\(hoursText(v.hours - u)) h over your usual \(hoursText(u))" : "of your usual \(hoursText(u))").font(.system(size: 12)).foregroundStyle(v.hours > u ? Ink.needs : Ink.quiet).lineLimit(1).fixedSize() }
                     }
                     if let u = model.details.usualHours, u > 0, !v.imported { Progress(part: v.hours / u, color: v.hours > u ? Ink.needs : Ink.good).frame(width: 190) }
                 }
                 Spacer()
-                Text(money(v.total)).font(.system(size: 20, weight: .bold)).foregroundStyle(Ink.strong)
+                Text(money(v.total)).font(.system(size: 20, weight: .bold)).foregroundStyle(Ink.strong).fixedSize()
+                if v.isChanged { LinkText(text: "Undo changes", color: Ink.quiet) { model.backToSaved() } }
                 if v.imported { EmptyView() }
                 else if v.saved != nil, !v.isChanged { Pill(text: "Show in Finder", icon: "folder", large: true) { model.reveal(v) } }
                 else { Pill(text: v.saved == nil ? "Save PDF" : "Save again", icon: "arrow.down.doc", look: .main, large: true) { model.savePDF() } }

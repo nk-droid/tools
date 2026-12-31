@@ -51,7 +51,8 @@ enum Sample {
         if state == "old" { m.openID = m.invoices[1].id; m.refresh() }
         if state == "opened" { m.openedFind = m.finds.first?.id }
         if state == "many" { m.edit { v in v.rows += (1...16).map { Row(name: "Another piece of work that was done, number \($0)", hours: Double($0)) } } }
-        if state == "saved" { v = m.open!; m.edit { $0.saved = .init(at: today.date, file: "~/Documents/Invoices/Northwind Invoice 09.pdf", number: 9, date: v.date, rows: v.rows) } }
+        if ["saved", "sync"].contains(state) { v = m.open!; m.edit { $0.saved = .init(at: today.date, file: "~/Documents/Invoices/Northwind Invoice 09.pdf", number: 9, date: v.date, rows: v.rows) } }
+        if state == "sync" { m.log.days["2026-12-15"] = [home + "/work/grading-portal": DayWork(minutes: 95, commits: ["added comments on answers", "fixed the sheet export"])]; m.log.days["2026-12-16"] = [home + "/work/slot-booking": DayWork(minutes: 130, commits: ["added reminders"])]; m.refresh() }
         if state == "wrong" { m.addRow("Question Paper Review"); m.savePDF() }
         profile(m.profile, state); jobs(m.jobs, state)
     }

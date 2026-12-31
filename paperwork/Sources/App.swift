@@ -122,7 +122,7 @@ struct Root: View {
         func add(_ name: String, _ l: [NSMenuItem]) { let i = NSMenuItem(), m = NSMenu(title: name); l.forEach(m.addItem); i.submenu = m; main.addItem(i) }
         func std(_ t: String, _ a: String, _ k: String, _ mods: NSEvent.ModifierFlags = .command) -> NSMenuItem { let i = NSMenuItem(title: t, action: Selector(a), keyEquivalent: k); i.keyEquivalentModifierMask = mods; return i }
         add("Paperwork", [std("About Paperwork", "orderFrontStandardAboutPanel:", ""), .separator(), entry("Settings…", #selector(settings), ","), .separator(), std("Hide Paperwork", "hide:", "h"), std("Quit Paperwork", "terminate:", "q")])
-        add("File", [entry("New Invoice", #selector(newInvoice), "n"), entry("Add Row", #selector(newRow), "\r"), entry("Save PDF", #selector(savePDF), "s"), .separator(), std("Close Window", "performClose:", "w")])
+        add("File", [entry("New Invoice", #selector(newInvoice), "n"), entry("Add Row", #selector(newRow), "\r"), entry("Sync Work", #selector(sync), "r"), entry("Save PDF", #selector(savePDF), "s"), .separator(), std("Close Window", "performClose:", "w")])
         add("Edit", [std("Undo", "undo:", "z"), std("Redo", "redo:", "z", [.command, .shift]), .separator(), std("Cut", "cut:", "x"), std("Copy", "copy:", "c"), std("Paste", "paste:", "v"), std("Select All", "selectAll:", "a")])
         add("View", [entry("Jobs", #selector(goJobs), "1"), entry("Invoices", #selector(goInvoices), "2"), entry("Profile", #selector(goProfile), "3")])
         NSApp.mainMenu = main
@@ -132,6 +132,7 @@ struct Root: View {
     @objc private func goInvoices() { open("invoices") }
     @objc private func goProfile() { open("profile") }
     @objc private func newInvoice() { open("invoices"); model.create() }
+    @objc private func sync() { open("invoices"); model.sync() }
     @objc private func newRow() { if model.tab == .invoices { model.addRow() } }
     @objc private func savePDF() { if model.tab == .invoices { window?.makeFirstResponder(nil); model.savePDF() } }
 

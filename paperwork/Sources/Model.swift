@@ -19,7 +19,9 @@ struct Note: Equatable { var text: String, canUndo = false, isProblem = false; l
     @Published var calendars: Set<String> = [] { didSet { if calendars != oldValue { save("calendars.json", calendars.sorted()); readMeetings() } } }
     @Published var log = WorkLog()
     @Published var meetings: [Meeting] = []
-    @Published var finds: [Find] = []
+    @Published var finds: [Find] = []               // not on an invoice yet
+    @Published var updates: [Update] = []           // new hours for rows of the open one
+    @Published var syncing = false
     @Published var openID: UUID?
     @Published var openedFind: String?
     @Published var note: Note?
@@ -32,7 +34,8 @@ struct Note: Equatable { var text: String, canUndo = false, isProblem = false; l
     let profile = ProfileModel(), jobs = JobsModel()
     var isSample = false
     var toggleLogin: () -> Void = {}
-    private var before: [Invoice]?, noteTimer: Timer?, readAt = Date.distantPast, links = Set<AnyCancellable>()
+    var discard: (String) -> Void = { try? FileManager.default.trashItem(at: URL(fileURLWithPath: $0), resultingItemURL: nil) }
+    private var before: [Invoice]?, noteTimer: Timer?, readAt = Date.distantPast, waiting: [() -> Void] = [], links = Set<AnyCancellable>()
 
     init() {
         for p in [profile.objectWillChange, jobs.objectWillChange] { p.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &links) }
@@ -62,7 +65,8 @@ struct Note: Equatable { var text: String, canUndo = false, isProblem = false; l
 
     var roots: [String] { details.workFolders.map(full) }
     func readWork(_ then: @escaping () -> Void = {}) {
-        guard !reading, !isSample, Date().timeIntervalSince(readAt) > 20 else { return then() }
+        if reading { waiting.append(then); return }
+        guard !isSample, Date().timeIntervalSince(readAt) > 20 else { return then() }
         reading = true; readAt = Date()
         let roots = roots, old = log
         DispatchQueue.global(qos: .utility).async {
@@ -71,6 +75,7 @@ struct Note: Equatable { var text: String, canUndo = false, isProblem = false; l
                 reading = false
                 if l != old { log = l; if !Files.write("work.json", l) { tell("Couldn't save the work log", problem: true) } }
                 readMeetings(); profile.look(); then()
+                let l = waiting; waiting = []; l.forEach { $0() }
             }
         }
     }
@@ -93,9 +98,9 @@ struct Note: Equatable { var text: String, canUndo = false, isProblem = false; l
         }
     }
     func refresh() {
-        guard let v = open, !v.imported, v.saved == nil || v.isChanged else { if !finds.isEmpty { finds = [] }; return }
-        let f = Finds.all(v, others: invoices, log: log, meetings: meetings, roots: roots, names: names, hidden: hidden)
-        if f != finds { finds = f }
+        var l: (updates: [Update], new: [Find]) = ([], [])
+        if let v = open, !v.imported { l = Finds.split(Finds.all(v, others: invoices, log: log, meetings: meetings, roots: roots, names: names, hidden: hidden), v) }
+        if l.new != finds { finds = l.new }; if l.updates != updates { updates = l.updates }
     }
 
     // MARK: Invoices
@@ -143,6 +148,28 @@ struct Note: Equatable { var text: String, canUndo = false, isProblem = false; l
     }
     func add(_ f: Find) { edit { _ = Finds.add(f, to: &$0, rate: details.rate) }; openedFind = nil }
     func addAll() { let l = finds; undoable("Added \(count(l.count, "row"))") { for f in l { edit { _ = Finds.add(f, to: &$0, rate: details.rate) } } } }
+    /// Reads everything again and brings the rows that came from it up to date. What is new stays below, to choose from.
+    func sync() {
+        guard let id = openID, let v = open, !v.imported, !syncing else { return }
+        syncing = true; readAt = .distantPast
+        readWork { [weak self] in
+            guard let self else { return }
+            syncing = false
+            if openID == id { take(updates) }
+        }
+    }
+    func take(_ l: [Update]) {
+        let below = finds.isEmpty ? "" : ". \(count(finds.count, "new thing")) below"
+        guard !l.isEmpty else { return tell(finds.isEmpty ? "Everything is up to date" : "No new hours for these rows\(below)") }
+        let name = l.count == 1 ? open?.rows.first { $0.id == l[0].row }?.name ?? "" : "\(l.count) rows"
+        undoable("Added \(hoursText(l.map(\.hours).reduce(0, +))) h to \(name)\(below)") { edit { v in for u in l { _ = Finds.add(u.find, to: &v, rate: details.rate) } } }
+    }
+    /// As it is in the PDF.
+    func backToSaved() {
+        guard let v = open, let s = v.saved, v.isChanged else { return }
+        undoable("Invoice \(padded(s.number)) is as in its PDF again") { edit { $0.number = s.number; $0.date = s.date; $0.rows = s.rows } }
+        readMeetings()
+    }
     /// Only the names. The hours are different every month.
     func copyRows(_ from: Invoice) {
         let used = Set((open?.rows ?? []).map { $0.name.lowercased() }), l = from.rows.filter { !used.contains($0.name.lowercased()) }
@@ -168,9 +195,11 @@ struct Note: Equatable { var text: String, canUndo = false, isProblem = false; l
             if fm.fileExists(atPath: path) {
                 // A file of that name that isn't from here is left alone.
                 guard mine else { return tell("\(details.fileName(v.number)) is there already, and isn't from here", problem: true) }
-                try? fm.trashItem(at: URL(fileURLWithPath: path), resultingItemURL: nil)
+                discard(path)
             }
             try pdf(v).write(to: URL(fileURLWithPath: path), options: .withoutOverwriting)
+            // With another number it gets another name, and the one before would be left over.
+            if let old = v.saved.map({ full($0.file) }), old != path, fm.fileExists(atPath: old), !invoices.contains(where: { $0.id != v.id && $0.saved.map { full($0.file) } == old }) { discard(old) }
         } catch { return tell("Couldn't save the PDF in \(tilde(dir))", problem: true) }
         v.saved = .init(at: .whole, file: tilde(path), number: v.number, date: v.date, rows: v.rows)
         edit { $0 = v }
