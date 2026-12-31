@@ -8,8 +8,9 @@ swiftc -swift-version 5 -O -module-name Lineup Sources/*.swift -o "$tmp/Lineup" 
 wait $t; wait $b
 "$tmp/tests" "$PWD/Tests"
 app="dist/Lineup.app"
-mkdir -p "$app/Contents/MacOS"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp Info.plist "$app/Contents/Info.plist"
+cp Resources/AppIcon.icns "$app/Contents/Resources/"
 mv "$tmp/Lineup" "$app/Contents/MacOS/Lineup"
 codesign --force --sign - "$app"
 # Other tools find the command line here.

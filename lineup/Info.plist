@@ -4,6 +4,7 @@
   <key>CFBundleIdentifier</key><string>local.lineup</string>
   <key>CFBundleName</key><string>Lineup</string>
   <key>CFBundleExecutable</key><string>Lineup</string>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>1.0</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
