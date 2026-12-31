@@ -3,8 +3,9 @@ import Carbon.HIToolbox
 import ServiceManagement
 import SwiftUI
 
-/// `--sample 14` shows that many made-up sessions, to check long lists.
+/// `--sample 14` shows that many made-up sessions, to check long lists. The self-test presses keys, so it never runs on the real board.
 let sample = CommandLine.arguments.firstIndex(of: "--sample").flatMap { i in CommandLine.arguments.dropFirst(i + 1).first.flatMap { Int($0) } }
+    ?? (CommandLine.arguments.contains("--selftest") ? 14 : nil)
 
 func madeUp(_ n: Int) -> [Session] {
     (0..<n).map { i in
