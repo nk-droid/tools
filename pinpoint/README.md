@@ -1,3 +1,5 @@
+<img src="docs/icon.png" width="80" alt="">
+
 # Pinpoint
 
 **Notes on web pages, handed to Claude in one go.** Press a shortcut, click what should change, type it, and carry on over other pages and sizes. Then copy everything: Claude gets your words, a picture of each spot, and what it needs to find the code.

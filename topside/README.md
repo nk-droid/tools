@@ -1,3 +1,5 @@
+<img src="docs/icon.png" width="80" alt="">
+
 # Topside
 
 **A small Mac app in the notch for the things worth a quick look.** Point at the notch to see your Claude Code and Codex sessions, what got done, what this Mac is running, and what your subscriptions cost.

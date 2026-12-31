@@ -1,3 +1,5 @@
+<img src="docs/icon.png" width="80" alt="">
+
 # Paperwork
 
 **A Mac app for the paperwork around work: finding jobs and applying, invoices, and a profile that stays in step.**

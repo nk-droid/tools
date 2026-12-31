@@ -1,3 +1,5 @@
+<img src="docs/icon.png" width="80" alt="">
+
 # Lineup
 
 **A task list for Claude Code and Codex.** Write down what should be done, press Start, and Lineup works through the list, each task in its own session in the right project folder. When a usage limit is nearly used up it waits, and goes on when the limit is back. It never does anything that needs your permission: it stops there and tells you.
