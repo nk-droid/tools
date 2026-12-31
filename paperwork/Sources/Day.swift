@@ -51,3 +51,15 @@ extension Date {
     /// Now, without a part of a second: that is lost when it is saved.
     static var whole: Date { Date(timeIntervalSince1970: Date().timeIntervalSince1970.rounded()) }
 }
+
+/// What happens by itself every day, at times given as minutes after midnight.
+enum Clock {
+    /// The last of these times that has passed since 5 in the morning. A Mac that slept through one catches up the same night, and not the day after.
+    static func passed(_ times: [Int], _ now: Date = Date()) -> Date? {
+        let c = Calendar.current, day = c.startOfDay(for: now.addingTimeInterval(-5 * 3600))
+        return times.compactMap { t in c.date(byAdding: .day, value: t < 300 ? 1 : 0, to: day).flatMap { c.date(bySettingHour: t / 60, minute: t % 60, second: 0, of: $0) } }.filter { $0 <= now }.max()
+    }
+    static func isDue(_ times: [Int], last: Date?, _ now: Date = Date()) -> Bool { passed(times, now).map { s in last.map { $0 < s } ?? true } ?? false }
+    static func next(_ times: [Int], _ now: Date = Date()) -> Int { let c = Calendar.current.dateComponents([.hour, .minute], from: now), m = c.hour! * 60 + c.minute!, l = times.sorted(); return l.first { $0 > m } ?? l.first ?? 0 }
+    static func text(_ t: Int) -> String { Calendar.current.date(bySettingHour: t / 60, minute: t % 60, second: 0, of: Date())!.formatted(date: .omitted, time: .shortened) }
+}

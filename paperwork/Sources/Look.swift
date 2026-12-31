@@ -177,3 +177,14 @@ struct DragHandle: NSViewRepresentable {
     func makeNSView(context: Context) -> Handle { Handle() }
     func updateNSView(_ v: Handle, context: Context) { v.moved = moved; v.ended = ended }
 }
+
+/// A time of the day, in half hours.
+struct TimePick: View {
+    let minutes: Int, name: String
+    let set: (Int) -> Void
+    var body: some View {
+        // From 5 in the morning on, so the evening isn't far down.
+        Menu(Clock.text(minutes)) { Picker("", selection: Binding(get: { minutes }, set: set)) { ForEach((10..<58).map { $0 * 30 % 1440 }, id: \.self) { Text(Clock.text($0)).tag($0) } }.pickerStyle(.inline).labelsHidden() }
+            .menuStyle(.borderlessButton).fixedSize().font(.system(size: 13)).padding(.horizontal, 10).frame(height: 28).background(RoundedRectangle(cornerRadius: 7).fill(Color.white.opacity(0.07))).accessibilityLabel(name)
+    }
+}
