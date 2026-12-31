@@ -71,7 +71,7 @@ Every evening at 8, or when you choose in Settings, it looks at your work by its
 
 Hours from sessions are marked **estimate** until you change them or click the mark. They are never rounded up to reach your usual hours.
 
-![Found work goes on an invoice and the PDF is saved early, later hours are synced into it, it is marked as sent, and a project is written up for the portfolio](docs/paperwork.gif)
+![Found work goes on an invoice and the PDF is saved early, later hours are synced into it, it is marked as sent, a project is written up for the portfolio, and another one is removed](docs/paperwork.gif)
 
 ## Profile
 
@@ -80,10 +80,12 @@ Hours from sessions are marked **estimate** until you change them or click the m
 | **Not public yet** | Changes that are only on this Mac | Publish them to GitHub, or copy the text for LinkedIn |
 | **Doesn't agree** | A project that is missing somewhere, other dates for a job, or a PDF that is older than its source | Fix it, or say that's fine |
 | **Waiting for your OK** | Drafts by Claude Code | Edit them, choose the places, see what changes, and approve |
-| **What is where** | Every project and the places it is in | |
+| **What is where** | Every project and the places it is in | Click a check to remove it there, or the cross to remove it from several places at once |
 | **Not on your profile** | Repositories with real work in them | Write one up, or leave it out |
 
-LinkedIn doesn't allow programs to change a profile, so its text is only copied for you to paste.
+Before a project is removed, you see every line that goes. **Remove and publish** changes the files on this Mac, makes the PDFs of your resumes again, and pushes your portfolio and GitHub profile. **Only on this Mac** leaves the publishing for later. The project's own repository stays as it is.
+
+LinkedIn doesn't allow programs to change a profile. A new text is only copied for you to paste, and you're reminded to remove a project there yourself.
 
 ### Keys
 

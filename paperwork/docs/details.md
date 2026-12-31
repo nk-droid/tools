@@ -13,6 +13,7 @@ What each part does exactly. For a quick look, see the [README](../README.md).
 - [The places of a profile](#the-places-of-a-profile)
 - [Drafts](#drafts)
 - [Approving and publishing](#approving-and-publishing)
+- [Removing a project](#removing-a-project)
 - [Every evening](#every-evening)
 - [Reminders](#reminders)
 - [The data folder](#the-data-folder)
@@ -158,6 +159,21 @@ Names count as the same when only capitals, spaces and dashes differ. A project 
 
 **Publish** is for a portfolio or GitHub profile that is a git repository. It shows the files and the commit message first. Then it checks that GitHub has nothing newer, builds the site if it can be built, commits only the files Paperwork changed, and pushes. Commits you made earlier and didn't push go out too, and it says how many.
 
+## Removing a project
+
+Click a check under **What is where** to remove a project from that place, or the cross at the end of its row for all of them. Then choose the places, and click a name to see what goes there. A hidden project can be removed in the same way.
+
+1. With **Remove and publish**, GitHub is asked first. What is newer there is taken in, if that doesn't touch your own unfinished changes. If it can't be, or GitHub can't be reached, nothing is changed anywhere.
+2. The entry is taken out of each file, and the rest stays word for word. In the LinkedIn text, the numbers after it move up by one.
+3. Resumes are built again, and the copies of their PDFs are replaced as [above](#approving-and-publishing).
+4. Each repository gets one commit, like `removed fernway`, and is pushed. If something else would go out with it, you see all of it and are asked first.
+
+- The last project of a list can't be removed, because a resume can't be built without one and a site would have an empty part.
+- **Still named in** lists other files that name the project, like a case study on the site or your Featured texts for LinkedIn. Paperwork doesn't change those.
+- A project you removed on purpose isn't listed under **Doesn't agree**.
+- **Undo** puts everything back, until it is published. The old files are always in `backups`.
+- The repository of the project itself isn't touched, here or on GitHub.
+
 ## Every evening
 
 | What | When | What you are told |
@@ -180,7 +196,7 @@ The times are in Settings, under **Jobs** and **Invoices**.
 | A search for jobs or the look at your work found something | One note after it, a number in the menu bar, and a line in Topside. Opening Jobs or Invoices is enough to clear it |
 | A follow-up is due, or an interview is tomorrow | One note during the day, a number in the menu bar, and a line in Topside |
 | A saved invoice has to be sent, or it is the invoice day in the month after the last one | The same |
-| A change isn't published, or a text is ready to paste | The same |
+| A change isn't published, a text is ready to paste, or a project still has to be removed on LinkedIn | The same |
 
 The notes come from Topside, at the notch. When Topside isn't running, macOS shows them as notifications.
 
