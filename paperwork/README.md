@@ -1,10 +1,14 @@
 # Paperwork
 
-**A Mac app for invoices and for keeping a portfolio, resumes, LinkedIn and GitHub in step.** It finds what you worked on from your Claude Code and Codex sessions, commits and calendar, and puts it on the next invoice with a click. When a new project belongs on your profile, Claude Code writes it up, and nothing changes until you approve it.
+**A Mac app for the paperwork around work: finding jobs and applying, invoices, and a profile that stays in step.**
 
-![Found work goes on an invoice, the PDF is saved, and a project is written up for the portfolio](docs/paperwork.gif)
+- **Jobs:** finds new ones every morning, and Claude Code prepares a resume, a letter and answers for the best. You check them, and only you press Submit.
+- **Invoices:** finds what you worked on from your Claude Code and Codex sessions, commits and calendar, and puts it on the next invoice with a click.
+- **Profile:** when a new project belongs on your portfolio, resumes, LinkedIn and GitHub, Claude Code writes it up. Nothing changes until you approve it.
 
-<sub>Drawn with a made-up person, client and projects.</sub>
+![A job is prepared, two questions are answered, the resume and letter are checked, and it moves to Applied](docs/jobs.gif)
+
+<sub>The pictures on this page are drawn with a made-up person, client, companies and projects.</sub>
 
 ## Start it
 
@@ -13,11 +17,37 @@
 open -a Paperwork
 ```
 
-It needs Apple's command line tools (`xcode-select --install`), and has only been tried on macOS 27. Two things are optional: Claude Code to write drafts, and `brew install tectonic` to build resumes from LaTeX.
+It needs Apple's command line tools (`xcode-select --install`), and has only been tried on macOS 27. Two things are optional: Claude Code to read postings and write drafts, and `brew install tectonic` to build resumes from LaTeX.
 
 The first time, press **Add old invoices** and choose PDFs of invoices you made before. Paperwork takes over your details, signature, numbers and row names from them. Then choose your work folders and profile folders in **Settings**.
 
 When you close the window, a small icon stays in the menu bar. It shows how many things need you. Turn on **Open at login** in Settings, because reminders and the work log only work while the app is open.
+
+## Jobs
+
+The first time, open **Settings** from the Jobs page. Say what you want under **What to look for**, fill in **On every application**, and switch the daily search on. Jobs needs the folder with your resumes, which you choose under Profile in Settings.
+
+| Step | What happens |
+|---|---|
+| **New** | About 200 company job boards and a few public lists are searched every morning. Claude reads what is new, 12 at a time, and says why it fits and what the catch is |
+| **Prepare** | Claude picks the resume to start from, puts the most useful lines and projects first, and writes the summary, a letter and answers. It may only use what your resumes say |
+| **To apply** | Check the four parts. What only you can answer is on top. **Open the form** opens it in Chrome, where **Fill in this form** puts everything in. You press Submit |
+| **Applied** | After 7 days without news you are reminded, with a short message to copy |
+| **Interviews**, **Past** | Set a date and you're reminded the day before |
+
+A star keeps a job on top. The plus button adds a job from a link or from its text.
+
+### Filling in forms
+
+The Chrome helper works on Greenhouse, Ashby, Lever and Workable. To set it up once:
+
+1. Press **Connect** under **Chrome helper** in Settings.
+2. Open `chrome://extensions` in the Chrome profile you apply from, and switch on **Developer mode**.
+3. Press **Show the folder** in Settings, and drag the folder **Chrome helper** onto that page.
+
+It fills in a form only after you press **Fill in this form**. It keeps what you typed, and leaves questions about things like gender or disability, and boxes that agree to something, for you. It never presses Submit. For a form on another site, press its button in the toolbar of Chrome, and it fills in what it recognizes.
+
+LinkedIn, Naukri, Cutshort, Instahyre, Wellfound and similar sites don't allow programs, so it doesn't work there. Copy the answers from Paperwork.
 
 ## Invoices
 
@@ -32,6 +62,8 @@ When you close the window, a small icon stays in the menu bar. It shows how many
 | Send it | **Save PDF**, then **Show in Finder** |
 
 Hours from sessions are marked **estimate** until you change them or click the mark. They are never rounded up to reach your usual hours.
+
+![Found work goes on an invoice, the PDF is saved, and a project is written up for the portfolio](docs/paperwork.gif)
 
 ## Profile
 
@@ -52,17 +84,19 @@ LinkedIn doesn't allow programs to change a profile, so its text is only copied 
 | Command + N | New invoice |
 | Command + Return | Add a row |
 | Command + S | Save the PDF |
-| Command + 1, 2 | Invoices, Profile |
+| Command + 1, 2, 3 | Jobs, Invoices, Profile |
 | Command + comma | Settings |
 
 ## In Topside
 
-When an invoice is due, or a change isn't published yet, [Topside](../topside/README.md) shows one line about it. A click opens the right page here.
+When there are new jobs or applications to check, a follow-up or an invoice is due, or a change isn't published yet, [Topside](../topside/README.md) shows one line about it. A click opens the right page here.
 
 ## Your data
 
-- Everything is in `~/Library/Application Support/Paperwork`, readable only by you: your details with bank account and PAN, the signature, the invoices and the work log. None of it is in this repository.
-- Paperwork makes no network requests of its own. Publishing goes through `git`, and `tectonic` may download LaTeX packages the first time. **Write it up** sends the README, the names of top folders and the commit titles of that one project to Claude, through the `claude` program on this Mac.
+- Everything is in `~/Library/Application Support/Paperwork`, readable only by you: your details with bank account and PAN, the signature, the invoices, the work log, and your applications with their answers. None of it is in this repository.
+- The search for jobs asks public job boards, and tells them nothing about you. It is the only part that uses the network by itself, and it is off until you switch it on.
+- Claude gets the words of your resumes and the posting. Your address, phone number, pay, notice period and other standard answers are never sent to it.
+- Publishing goes through `git`, and `tectonic` may download LaTeX packages the first time. **Write it up** sends the README, the names of top folders and the commit titles of that one project to Claude, through the `claude` program on this Mac.
 - Calendar access is off until you press **Connect**, and only the calendars you choose are read.
 - Before a file of yours is changed, the old one is kept in the `backups` folder.
 - **Publish** commits only the files Paperwork changed, and shows them before you agree.
@@ -72,11 +106,16 @@ When an invoice is due, or a change isn't published yet, [Topside](../topside/RE
 - Send an invoice by email, or know whether it was paid.
 - See work that leaves no trace on this Mac, like calls that aren't in the calendar. Add a row for those.
 - Read old invoices with another layout than the one it draws.
-- Find jobs and prepare applications. That part is planned.
+- See replies from companies. Move a job to Interviews or Past yourself.
+- Fill in a form with several pages in one go. Press **Fill in the rest** on each page.
+- Find every job. It looks for AI and software work in India or remote, because that is what I look for. Which companies and words it uses is in `Resources/jobs`.
 
 ## More
 
 [How it works, in detail](docs/details.md):
+[finding jobs](docs/details.md#finding-jobs),
+[preparing an application](docs/details.md#preparing-an-application),
+[the Chrome helper](docs/details.md#the-chrome-helper),
 [how hours are found](docs/details.md#how-hours-are-found),
 [the page](docs/details.md#the-page),
 [old invoices](docs/details.md#old-invoices),

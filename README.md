@@ -7,7 +7,7 @@ Small tools I build for myself. Each one has its own folder and README, and work
 | [Topside](topside/README.md) | A Mac app in the notch: Claude Code and Codex sessions and limits, what got done, what this Mac is running, and subscriptions | `open topside/dist/Topside.app` |
 | [Lineup](lineup/README.md) | A task list for Claude Code and Codex in the menu bar. It runs the tasks one by one, waits for usage limits, and stops when something needs me | `open lineup/dist/Lineup.app` |
 | [Pinpoint](pinpoint/README.md) | Notes on web pages, in Chrome. Click a spot, type what should change, and hand all notes to Claude or Lineup with pictures | Control + Shift + N in Chrome, after `pinpoint/setup.sh` |
-| [Paperwork](paperwork/README.md) | Invoices from what I really worked on, and a portfolio, resumes, LinkedIn text and GitHub profile that stay in step | `open -a Paperwork`, after `paperwork/build.sh --install` |
+| [Paperwork](paperwork/README.md) | Finds jobs and prepares applications, makes invoices from what I really worked on, and keeps my portfolio, resumes, LinkedIn text and GitHub profile in step | `open -a Paperwork`, after `paperwork/build.sh --install` |
 
 If a tool isn't built yet, or its code has changed, run the build command in its README first.
 

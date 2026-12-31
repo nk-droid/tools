@@ -2,6 +2,10 @@
 
 What each part does exactly. For a quick look, see the [README](../README.md).
 
+- [Finding jobs](#finding-jobs)
+- [Preparing an application](#preparing-an-application)
+- [Answers](#answers)
+- [The Chrome helper](#the-chrome-helper)
 - [How hours are found](#how-hours-are-found)
 - [The page](#the-page)
 - [Old invoices](#old-invoices)
@@ -12,6 +16,56 @@ What each part does exactly. For a quick look, see the [README](../README.md).
 - [The data folder](#the-data-folder)
 - [The command line](#the-command-line)
 - [Checking it](#checking-it)
+
+## Finding jobs
+
+`finder.py` asks about 200 company boards on Greenhouse, Lever, Ashby, Workable and Y Combinator, and the public lists of Himalayas, Jobicy, We Work Remotely, Hasjob and the monthly "Who is hiring" thread on Hacker News. All of them offer their jobs to programs. It takes less than a minute, runs once a day after the hour you choose, and can be started with **Search now**. Adzuna is asked too when there is a free key in `jobs/keys.json`.
+
+- It keeps engineering jobs in AI at any company, and in software at AI companies, that are in India or remote and open to it. Posts older than 45 days are left out, or 21 days for Bengaluru.
+- The same job on two sites shows once. A job you have seen isn't new again.
+- The newest week comes first, and in it remote jobs before those in a city. Bengaluru comes last.
+- **Doesn't fit** holds those below your least pay, above your most years, or that Claude read and didn't find right. The rules only use what a post says, so one without a pay stays.
+- A job you prepared is looked up each time. When it is gone, it says **Closed**.
+- **Add a company** in Settings looks for its board, and adds it when it has a job you could do from India.
+
+**Reading** gives 12 postings at a time to Claude with your resume and wishes, and gets back a fit, a reason and a catch for each. After the daily search this happens by itself. Then the best good fits are prepared, up to the number a day in Settings, and only while fewer than 10 drafts wait for you.
+
+## Preparing an application
+
+Claude Code runs without any tools and answers in a fixed form, so whatever a posting says, it can't open files or do anything.
+
+- The lines of your work, skills and projects stay word for word. They only change places, and projects may come from your other resumes. The headline and the summary are written new.
+- The resume never gets more pages than the one it came from. If it would, the last project is left out.
+- Every number and every well-known tool in the new text is looked up in your resumes. What isn't there is pointed out, until you change it or say it's fine.
+- All of it is saved in `jobs/files`. Your own resumes are never changed.
+
+You can edit the headline, summary and letter, and swap the projects. The PDF is built again when you stop typing.
+
+## Answers
+
+Questions are filled in from three places: your details, your **standard answers** in Settings, and what Claude found in your resumes. Greenhouse, Lever and Workable show their questions in advance. Those on Ashby come in when you open the form.
+
+Left for you, on purpose:
+
+- anything about gender, age, disability, religion and the like, and every box that agrees to something
+- permission to work in another country, or a question that doesn't say which
+- a choice where none of the options is clearly your answer
+- pay, dates and notice, unless they are in your standard answers
+- what your resumes don't say. A hint shows what they do say about it
+
+**Use everywhere** makes an answer a standard answer.
+
+## The Chrome helper
+
+A small extension in `extension/`. Chrome starts Paperwork itself for each message, so no port is open, and Chrome only lets this one extension do that.
+
+- It can only read pages of Greenhouse, Ashby, Lever and Workable, and other pages when you click its button.
+- The panel opens when the page is a job in **To apply**. **Fill in this form** needs a real click, so a page can't press it.
+- What you typed stays. The panel lists what is left, and a click on one goes there.
+- Press **I sent it** in the panel after you submitted, or **I applied** in Paperwork. The job moves to **Applied**.
+- After an update, press the round arrow at Paperwork on `chrome://extensions`.
+
+After 5 applications in a day it suggests to stop, because sites notice when someone applies in bulk.
 
 ## How hours are found
 
@@ -85,10 +139,12 @@ Names count as the same when only capitals, spaces and dashes differ. A project 
 
 | When | What happens |
 |---|---|
+| New jobs fit you, or applications are ready to check | One notification a day, a number in the menu bar, and a line in Topside. Opening Jobs is enough to clear it |
+| A follow-up is due, or an interview is tomorrow | The same |
 | The invoice day in the month after the last invoice | One notification between 9 in the morning and 10 at night, a number in the menu bar, and a line in Topside |
 | A change isn't published, or a text is ready to paste | The same |
 
-Topside reads `needs.json` in the data folder. Each entry has a text, the page to open, and the first day it counts. `paperwork://invoices` and `paperwork://profile` open a page.
+Topside reads `needs.json` in the data folder. Each entry has a text, the page to open, and the first day it counts. `paperwork://jobs`, `paperwork://invoices` and `paperwork://profile` open a page.
 
 ## The data folder
 
@@ -101,6 +157,12 @@ Topside reads `needs.json` in the data folder. Each entry has a text, the page t
 | `work.json` | The work log |
 | `names.json`, `hidden.json`, `calendars.json` | Names of projects, what is never suggested, and the chosen calendars |
 | `profile.json` | Folders of the profile, drafts, and what isn't published yet |
+| `jobs/inbox.json`, `jobs/seen.json` | The jobs that were found, and which were seen before |
+| `jobs/tracks.json` | What became of each job, with the letter and answers |
+| `jobs/about.json`, `jobs/rules.json` | Your details and standard answers for applications, and what to look for |
+| `jobs/companies.csv`, `jobs/keys.json` | Companies you added, and a key for Adzuna |
+| `jobs/files` | The resumes and letters that were made |
+| `Chrome helper` | The extension that Chrome loads |
 | `needs.json` | What needs you, for Topside |
 | `backups` | Files as they were before each change |
 
@@ -117,8 +179,10 @@ The program is `/Applications/Paperwork.app/Contents/MacOS/Paperwork`.
 | `--login on` or `off` | Opens at login, or not |
 | `--render file.png --tab profile --state draft` | A picture of the window with made-up data |
 
+The search also works without the app: `python3 Resources/jobs/finder.py some/folder run`. Its first lines say what else it does.
+
 ## Checking it
 
-`./build.sh` runs all tests at the same time and stops if one fails. They use temporary folders, repositories and a remote on this disk, and made-up people. One part clicks and types in the real window, which is off the screen meanwhile. Resumes are only tested when `tectonic` is installed.
+`./build.sh` runs all tests at the same time and stops if one fails. They use temporary folders, repositories and a remote on this disk, and made-up people. One part clicks and types in the real window, which is off the screen meanwhile. Resumes are only tested when `tectonic` is installed. The Chrome helper is tested in a real browser with copies of the four kinds of forms, when `node` and a Chromium from Playwright are there.
 
 To see what Claude Code really writes about a repository, build the tests and run them with `claude <fonts folder> <repository> <portfolio folder>`. This uses some of your Claude usage.
