@@ -32,7 +32,7 @@ What each part does exactly. For a quick look, see the [README](../README.md).
 - What is prepared in the evening is always taken from **Best first**. **Let Claude read** takes the first ones as you sorted them.
 - **Doesn't fit** holds those below your least pay, above your most years, or that Claude read and didn't find right. The rules only use what a post says, so one without a pay stays.
 - A job you prepared is looked up each time. When it is gone, it says **Closed**.
-- **Add a company** in Settings looks for its board, and adds it when it has a job you could do from India.
+- **Also search** in Settings looks for the board of a company, and adds it when it has a job you could do from India.
 
 **Reading** gives 12 postings at a time to Claude with your resume and wishes, and gets back a fit, a reason and a catch for each. After a search in the evening this happens by itself. Then the best good fits are prepared, up to the number a day in Settings, and only while fewer than 10 drafts wait for you.
 
@@ -51,17 +51,17 @@ You can edit the headline, summary and letter, and swap the projects. The PDF is
 
 ## Answers
 
-Questions are filled in from three places: your details, your **standard answers** in Settings, and what Claude found in your resumes. Greenhouse, Lever and Workable show their questions in advance. Those on Ashby come in when you open the form.
+Questions are filled in from three places: your details, **Your answers** in Settings, and what Claude found in your resumes. Greenhouse, Lever and Workable show their questions in advance. Those on Ashby come in when you open the form.
 
 Left for you, on purpose:
 
 - anything about gender, age, disability, religion and the like, and every box that agrees to something
 - permission to work in another country, or a question that doesn't say which
 - a choice where none of the options is clearly your answer
-- pay, dates and notice, unless they are in your standard answers
+- pay, dates and notice, unless they are in **Your answers** in Settings
 - what your resumes don't say. A hint shows what they do say about it
 
-**Use everywhere** makes an answer a standard answer.
+**Use everywhere** adds an answer to **Your answers** in Settings.
 
 ## The Chrome helper
 
@@ -134,7 +134,7 @@ Paperwork doesn't send anything. **I sent it** only writes down that you did, an
 
 ### A reminder every month
 
-Next to **Remind me on**, in the settings for invoices, type a day of the month and choose a time, in steps of half an hour. When the last invoice isn't paid by then, you are told. An empty box turns it off.
+Next to **Last one not paid**, in the settings for invoices, type a day of the month and choose a time, in steps of half an hour. When the last invoice isn't paid by then, you are told. An empty box turns it off.
 
 - It is always about the last invoice that went out, whichever that is by then. When that one is paid, nothing comes.
 - It comes at that time, also early in the morning or late at night. When the Mac was asleep, it comes when you are back.
@@ -263,7 +263,7 @@ The program is `/Applications/Paperwork.app/Contents/MacOS/Paperwork`.
 | `--import old1.pdf old2.pdf` | Takes over old invoices |
 | `--pdf 16 file.pdf` | Writes invoice 16 to a file, without marking it as saved |
 | `--login on` or `off` | Opens at login, or not |
-| `--render file.png --tab profile --state draft` | A picture of the window with made-up data |
+| `--render file.png --tab profile --state draft` | A picture of the window with made-up data. In the settings, `-open Bank` opens that line |
 
 The search also works without the app: `python3 Resources/jobs/finder.py some/folder run`. Its first lines say what else it does.
 

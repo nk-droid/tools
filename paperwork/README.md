@@ -27,7 +27,7 @@ When you close the window, a small icon stays in the menu bar. It shows how many
 
 ## Jobs
 
-The first time, open **Settings** from the Jobs page. Say what you want under **What to look for**, fill in **On every application**, and switch the daily search on. Jobs needs the folder with your resumes, which you choose under Profile in Settings.
+The first time, open **Settings** from the Jobs page. Say what you want under **What you want**, fill in **On every application**, and switch on **Every day** under **Search**. Jobs needs the folder with your resumes, which you choose under Profile in Settings.
 
 | Step | What happens |
 |---|---|
@@ -45,9 +45,9 @@ When a post wants the cover letter as a file, press **Save as PDF** under **Lett
 
 The Chrome helper works on Greenhouse, Ashby, Lever and Workable. To set it up once:
 
-1. Press **Connect** under **Chrome helper** in Settings.
+1. Switch on **Fill in forms** under **Chrome helper** in Settings.
 2. Open `chrome://extensions` in the Chrome profile you apply from, and switch on **Developer mode**.
-3. Press **Show the folder** in Settings, and drag the folder **Chrome helper** onto that page.
+3. Press **Show the folder** under **Add it to Chrome**, and drag the folder **Chrome helper** onto that page.
 
 It fills in a form only after you press **Fill in this form**. It keeps what you typed, and leaves questions about things like gender or disability, and boxes that agree to something, for you. It never presses Submit. For a form on another site, press its button in the toolbar of Chrome, and it fills in what it recognizes.
 
@@ -70,7 +70,7 @@ LinkedIn, Naukri, Cutshort, Instahyre, Wellfound and similar sites don't allow p
 | Change one you sent | The same. Then it waits to be sent again |
 | Note that the money came | **It's paid**, on the invoice or in the list above another one. The day can be changed |
 | Ask for the money | After 30 days, or as many as you choose in Settings, an invoice is marked as late. **Copy a reminder** gives you a few words to paste into a mail |
-| Be reminded every month | A day and time next to **Remind me on**, in the settings for invoices. You are told when the last invoice isn't paid by then |
+| Be reminded every month | A day and time next to **Last one not paid**, in the settings for invoices. You are told when the last invoice isn't paid by then |
 
 Every evening at 8, or when you choose in Settings, it looks at your work by itself. You are told once when there are hours that aren't on the invoice yet.
 
