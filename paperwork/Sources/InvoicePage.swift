@@ -69,7 +69,7 @@ private struct InvoiceHead: View {
         } message: { Text(v.saved == nil ? "Its rows will be gone." : "Its rows will be gone. The PDF stays where it is.") }
     }
     @ViewBuilder private var state: some View {
-        if v.imported { Chip(text: "Made before", icon: "lock.fill") }
+        if v.imported, v.paid == nil { Chip(text: "Made before", icon: "lock.fill") }
         else if v.isChanged { Chip(text: v.sent == nil ? "Changed since the PDF" : "Changed since you sent it", icon: "exclamationmark", color: Ink.needs) }
         else if let d = v.paid { Chip(text: "Paid \(d.short())", icon: "checkmark", color: Ink.good) }
         else if v.isLate(after: model.details.payIn) { Chip(text: "Not paid after \(count(v.sent!.days(to: .today), "day"))", icon: "exclamationmark", color: Ink.needs).help("Sent \(v.sent!.short())") }
@@ -86,23 +86,23 @@ private struct Unpaid: View {
     @State private var paidAt = Date.distantPast
     var body: some View {
         // The open one has its button at the bottom, so it is only here to ask for the money.
-        let l = model.unpaid.filter { $0.id != v.id || $0.isLate(after: model.details.payIn) }
+        let l = model.unpaid.filter { $0.id != v.id || v.imported || $0.isLate(after: model.details.payIn) || $0.isToAsk(after: model.details.payIn) }
         if !l.isEmpty {
             Card { ForEach(Array(l.enumerated()), id: \.element.id) { i, u in if i > 0 { Line(inset: 44) }; one(u) } }
         }
     }
     private func one(_ u: Invoice) -> some View {
-        let late = u.isLate(after: model.details.payIn), ask = u.toAsk(after: model.details.payIn)! <= .today, days = u.sent!.days(to: .today)
+        let late = u.isLate(after: model.details.payIn), ask = u.isToAsk(after: model.details.payIn), days = u.went!.days(to: .today), told = u.remind.flatMap { $0 > Date() ? "Reminder on \(Day($0).short()) at \(Clock.text(Clock.minutes($0)))" : nil }
         return HStack(spacing: 10) {
             Button { model.show(u.id) } label: { HStack(spacing: 10) {
-                Image(systemName: ask ? "exclamationmark.circle.fill" : "clock").font(.system(size: 13)).foregroundStyle(ask ? Ink.needs : Ink.quiet).frame(width: 20)
+                Image(systemName: ask ? "exclamationmark.circle.fill" : told != nil ? "bell" : "clock").font(.system(size: 13)).foregroundStyle(ask ? Ink.needs : Ink.quiet).frame(width: 20)
                 Text(u.id == v.id ? "Not paid yet" : "Invoice \(padded(u.number)) isn't paid yet").font(.system(size: 13, weight: .medium)).foregroundStyle(Ink.strong).fixedSize()
-                Text(u.asked.map { "asked \($0 == .today ? "today" : $0.short())" } ?? (days == 0 ? "sent today" : "sent \(count(days, "day")) ago")).font(.system(size: 12)).foregroundStyle(ask ? Ink.needs : Ink.quiet).lineLimit(1)
+                Text(u.asked.map { "asked \($0 == .today ? "today" : $0.short())" } ?? (u.imported ? "dated \(u.went!.short())" : days == 0 ? "sent today" : "sent \(count(days, "day")) ago")).font(.system(size: 12)).foregroundStyle(ask ? Ink.needs : Ink.quiet).lineLimit(1)
                 Spacer(minLength: 0)
-            }.frame(height: 44).contentShape(Rectangle()) }.buttonStyle(.plain).disabled(u.id == v.id).help("Sent \(u.sent!.short())")
-            if late { LinkText(text: "Copy a reminder") { model.copyReminder(u.id) }.help("A few polite words to paste into a mail. After that you are told again in a week.") }
+            }.frame(height: 44).contentShape(Rectangle()) }.buttonStyle(.plain).disabled(u.id == v.id).help((u.imported ? "Dated " : "Sent ") + u.went!.short() + (told.map { ". \($0)" } ?? ""))
+            if late || ask { LinkText(text: "Copy a reminder") { model.copyReminder(u.id) }.help("A few polite words to paste into a mail. After that you are told again in a week.") }
             // The next one moves up to where this one was.
-            if u.id != v.id { Pill(text: "It's paid", icon: "checkmark") { if Date().timeIntervalSince(paidAt) > 1 { model.markPaid(u.id); paidAt = Date() } } }
+            if u.id != v.id || v.imported { Pill(text: "It's paid", icon: "checkmark") { if Date().timeIntervalSince(paidAt) > 1 { model.markPaid(u.id); paidAt = Date() } } }
         }.padding(.horizontal, 14).frame(height: 44)
     }
 }
@@ -140,6 +140,7 @@ private struct NumberField: View {
 /// A day that opens a calendar when it is clicked.
 struct DayField: View {
     let day: Day, name: String
+    var from: Day?                          // nothing earlier can be chosen
     let set: (Day) -> Void
     @State private var shown = false
     @State private var on = false
@@ -153,7 +154,7 @@ struct DayField: View {
         }.buttonStyle(.plain).padding(.leading, -6).onHover { on = $0 }.accessibilityLabel("\(name), \(day.short())")
         .popover(isPresented: $shown, arrowEdge: .bottom) {
             VStack(spacing: 8) {
-                DatePicker(name, selection: Binding(get: { day.date }, set: { set(Day($0)); shown = false }), displayedComponents: .date).datePickerStyle(.graphical).labelsHidden()
+                DatePicker(name, selection: Binding(get: { day.date }, set: { set(Day($0)); shown = false }), in: (from?.date ?? .distantPast)..., displayedComponents: .date).datePickerStyle(.graphical).labelsHidden()
                 if day != .today { LinkText(text: "Today") { set(.today); shown = false } }
             }.padding(12)
         }

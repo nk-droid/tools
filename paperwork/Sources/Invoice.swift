@@ -22,6 +22,7 @@ struct Invoice: Codable, Identifiable, Equatable {
     var sent: Day?                          // when you sent its PDF
     var paid: Day?                          // when the money came
     var asked: Day?                         // when you last asked for it
+    var remind: Date?                       // when you want to be reminded that it isn't paid
 
     /// What the last PDF said, to know when it is out of date.
     struct Saved: Codable, Equatable { var at: Date, file: String, number: Int, date: Day, rows: [Row] }
@@ -33,10 +34,14 @@ struct Invoice: Codable, Identifiable, Equatable {
     var isDraft: Bool { saved == nil && !imported }
     /// Later work still goes on it. What was sent is done, unless you change it again. What was paid is done for good.
     var takesWork: Bool { !imported && paid == nil && (sent == nil || isChanged) }
-    var isWaiting: Bool { !imported && sent != nil && paid == nil }
-    /// When it is time to ask for the money, and a week after each time you did.
-    func toAsk(after days: Int) -> Day? { guard isWaiting, let s = sent else { return nil }; let d = s.adding(days); return asked.map { max($0.adding(7), d) } ?? d }
-    func isLate(after days: Int, _ now: Day = .today) -> Bool { isWaiting && sent!.adding(days) <= now }
+    /// One that was made before went out on its date, as far as anyone knows.
+    var went: Day? { sent ?? (imported ? date : nil) }
+    /// Those from before are only followed when you want to be reminded.
+    var isWaiting: Bool { went != nil && paid == nil && (!imported || remind != nil || asked != nil) }
+    /// When it is time to ask for the money: when you chose to, or else a week after you did, or when it is late.
+    func toAsk(after days: Int) -> Day? { isWaiting ? remind.map { Day($0) } ?? asked?.adding(7) ?? went!.adding(days) : nil }
+    func isToAsk(after days: Int, _ now: Date = Date()) -> Bool { toAsk(after: days).map { $0 <= Day(now) && (remind ?? now) <= now } ?? false }
+    func isLate(after days: Int, _ now: Day = .today) -> Bool { isWaiting && went!.adding(days) <= now }
     /// Until it is sent: on its date when it was made ahead, or else the day after it was saved.
     var toSend: Day? { guard let s = saved, sent == nil else { return nil }; let d = Day(s.at); return d < date ? date : d.adding(1) }
     private func same(_ a: [Row], _ b: [Row]) -> Bool { a.map { [$0.name, "\($0.hours ?? 0)", "\($0.rate)"] } == b.map { [$0.name, "\($0.hours ?? 0)", "\($0.rate)"] } }

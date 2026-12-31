@@ -61,5 +61,10 @@ enum Clock {
     }
     static func isDue(_ times: [Int], last: Date?, _ now: Date = Date()) -> Bool { passed(times, now).map { s in last.map { $0 < s } ?? true } ?? false }
     static func next(_ times: [Int], _ now: Date = Date()) -> Int { let c = Calendar.current.dateComponents([.hour, .minute], from: now), m = c.hour! * 60 + c.minute!, l = times.sorted(); return l.first { $0 > m } ?? l.first ?? 0 }
+    /// A time on one day, and back.
+    static func at(_ day: Day, _ t: Int) -> Date { Calendar.current.date(bySettingHour: t / 60, minute: t % 60, second: 0, of: day.date)! }
+    static func minutes(_ d: Date) -> Int { let c = Calendar.current.dateComponents([.hour, .minute], from: d); return c.hour! * 60 + c.minute! }
+    /// The next full or half hour.
+    static func soon(_ now: Date = Date()) -> Date { Date(timeIntervalSince1970: (now.timeIntervalSince1970 / 1800).rounded(.down) * 1800 + 1800) }
     static func text(_ t: Int) -> String { Calendar.current.date(bySettingHour: t / 60, minute: t % 60, second: 0, of: Date())!.formatted(date: .omitted, time: .shortened) }
 }

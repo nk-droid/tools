@@ -70,6 +70,7 @@ LinkedIn, Naukri, Cutshort, Instahyre, Wellfound and similar sites don't allow p
 | Change one you sent | The same. Then it waits to be sent again |
 | Note that the money came | **It's paid**, on the invoice or in the list above another one. The day can be changed |
 | Ask for the money | After 30 days, or as many as you choose in Settings, an invoice is marked as late. **Copy a reminder** gives you a few words to paste into a mail |
+| Be reminded at a day and time you choose | **Remind me** in the settings for invoices. It is about the last invoice that isn't paid |
 
 Every evening at 8, or when you choose in Settings, it looks at your work by itself. You are told once when there are hours that aren't on the invoice yet.
 

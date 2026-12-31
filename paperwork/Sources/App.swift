@@ -104,9 +104,10 @@ struct Root: View {
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         let m = NSMenu(); m.delegate = self; item?.menu = m; refresh()
     }
-    private var written: [Model.Need]?
+    private var written: [Model.Need]?, shown: [Model.Need]?
     private func refresh() {
-        let n = model.current().count
+        let l = model.current(), n = l.count, new = shown != nil && shown != l
+        shown = l; if new { model.objectWillChange.send() }     // time passed, and the window has numbers too
         item?.button?.image = NSImage(systemSymbolName: "doc.text", accessibilityDescription: "Paperwork"); item?.button?.imagePosition = .imageLeading
         item?.button?.title = n > 0 ? " \(n)" : ""
         if written != model.needs { written = model.needs; Files.write("needs.json", model.needs) }
@@ -152,10 +153,10 @@ struct Root: View {
 
     // MARK: Reminders
 
-    /// Once for each thing, and not at night.
+    /// Once for each thing, and not at night, unless you chose the time.
     private func remind() {
         let hour = Calendar.current.component(.hour, from: Date())
-        let new = model.current().filter { n in told[n.key] == nil && (n.at != nil || (9..<22).contains(hour)) }
+        let new = model.current().filter { n in told[n.key] == nil && (n.at != nil || n.time != nil || (9..<22).contains(hour)) }
         guard !new.isEmpty, window?.isKeyWindow != true, Bundle.main.bundleIdentifier != nil else { return }
         let old = Day.today.adding(-60).text; told = told.filter { $0.value > old }.merging(new.map { ($0.key, Day.today.text) }) { $1 }
         // Topside shows it at the notch.

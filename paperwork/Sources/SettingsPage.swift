@@ -33,6 +33,9 @@ struct SettingsPage: View {
             row("Usual hours") { number(model.details.usualHours.map { Int($0) }) { model.details.usualHours = Double($0) } none: { model.details.usualHours = nil }; Text("a month, as a guide only").foregroundStyle(Ink.quiet); Spacer() }
             row("Invoice day") { number(model.details.dueDay) { model.details.dueDay = min(31, max(1, $0)) }; Text("of the month. You get a reminder then").foregroundStyle(Ink.quiet); Spacer() }
             row("Late after") { number(model.details.payIn) { model.details.payIn = min(365, $0) }; Text("days without the money. You get a reminder then").foregroundStyle(Ink.quiet); Spacer() }
+            let l = model.reminders
+            if l.isEmpty { row("Remind me") { Text("No invoice is waiting for its money").foregroundStyle(Ink.quiet); Spacer() } }
+            ForEach(l) { v in row(v.id == l[0].id ? "Remind me" : "") { reminder(v) } }
             row("Look for work") { Text("every evening at").foregroundStyle(Ink.quiet); TimePick(minutes: model.details.lookAt, name: "Look for work at") { model.details.lookAt = $0 }; Text("Then Topside tells you what is new").foregroundStyle(Ink.quiet); Spacer() }
             row("Save PDFs in") { Text(model.details.folder).foregroundStyle(Ink.normal).lineLimit(1).truncationMode(.middle); LinkText(text: "Change") { folder { model.details.folder = tilde($0) } }; Spacer() }
             field("File name", \.file)
@@ -49,6 +52,21 @@ struct SettingsPage: View {
                 } else { LinkText(text: model.calendarRefused ? "Allow it in System Settings" : "Connect the Mac's calendar") { model.connectCalendar() }; Spacer() }
             }
         }
+    }
+    /// A day and time for one invoice that isn't paid.
+    @ViewBuilder private func reminder(_ v: Invoice) -> some View {
+        let n = padded(v.number)
+        if let r = v.remind {
+            DayField(day: Day(r), name: "Remind me on", from: .today) { model.remind(v.id, on: $0) }
+            Text("at").foregroundStyle(Ink.quiet)
+            TimePick(minutes: Clock.minutes(r), name: "Remind me at") { model.remind(v.id, Clock.at(Day(r), $0)) }
+            Text(r <= Date() ? "You were reminded about invoice \(n)" : "if invoice \(n) isn't paid by then").foregroundStyle(Ink.quiet).lineLimit(1)
+            LinkText(text: "Remove", color: Ink.quiet) { model.remind(v.id, nil) }.accessibilityLabel("Remove the reminder for invoice \(n)")
+        } else {
+            LinkText(text: "Choose a day and time") { model.remind(v.id, Clock.at(Day.today.adding(1), 10 * 60)) }
+            Text("if invoice \(n) isn't paid by then").foregroundStyle(Ink.quiet)
+        }
+        Spacer()
     }
     private func field(_ name: String, _ k: WritableKeyPath<Details, String>, lines: Int = 1) -> some View {
         row(name, lines: lines) { TextField("", text: Binding(get: { model.details[keyPath: k] }, set: { model.details[keyPath: k] = $0 }), axis: lines > 1 ? .vertical : .horizontal).lineLimit(lines...max(lines, 8)).foregroundStyle(Ink.strong).modifier(TallBox()).accessibilityLabel(name) }
