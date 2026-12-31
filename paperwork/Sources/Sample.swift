@@ -121,6 +121,8 @@ enum Sample {
         case "searching": m.work = .search; m.since = Date().addingTimeInterval(-21); m.show(l[1].id)
         case "trouble": m.trouble = "Claude has no usage left"; m.show(.new)
         case "add": m.adds = true; m.show(.new)
+        case "sorted": m.show(.new); m.order = .pay
+        case "sortedyears": m.show(.new); m.order = .years
         default: m.show(.new)
         }
     }

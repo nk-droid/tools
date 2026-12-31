@@ -45,14 +45,24 @@ private struct List: View {
             }.frame(height: 34)
             HStack(spacing: 6) { ForEach(Shelf.allCases, id: \.self) { tile($0) } }
             if !jobs.trouble.isEmpty { HStack(alignment: .firstTextBaseline, spacing: 8) { Image(systemName: "exclamationmark.triangle.fill"); Text(jobs.trouble).lineLimit(3); Spacer(); LinkText(text: "Close", color: Ink.quiet) { jobs.trouble = "" } }.font(.system(size: 12)).foregroundStyle(Ink.needs).padding(.horizontal, 4) }
+            let groups = jobs.groups
+            if groups.map(\.jobs.count).reduce(0, +) > 1 { sort.padding(.top, -2).padding(.bottom, -6) }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 14) {
-                    ForEach(jobs.groups) { group($0) }
-                    if jobs.groups.isEmpty { Text(empty).font(.system(size: 13)).foregroundStyle(Ink.quiet).frame(maxWidth: .infinity).padding(.top, 60) }
+                    ForEach(groups) { group($0) }
+                    if groups.isEmpty { Text(empty).font(.system(size: 13)).foregroundStyle(Ink.quiet).frame(maxWidth: .infinity).padding(.top, 60) }
                     if jobs.shelf == .new, let d = jobs.last.searched { Text("Searched \(Day(d) == .today ? "today" : Day(d).short()) at \(d.formatted(date: .omitted, time: .shortened)): \(jobs.last.read.formatted()) jobs, \(jobs.last.new) new" + (jobs.last.problems.isEmpty ? "" : ". \(count(jobs.last.problems.count, "board")) didn't answer")).font(.system(size: 11.5)).foregroundStyle(Ink.quiet.opacity(0.8)).padding(.horizontal, 4) }
                 }.padding(.bottom, 20)
-            }
+            }.id(jobs.shelf.rawValue + jobs.order.rawValue)       // from the top again
         }.padding(.horizontal, 18).padding(.top, 28)
+    }
+    private var sort: some View {
+        HStack(spacing: 5) {
+            Image(systemName: "arrow.up.arrow.down").font(.system(size: 10, weight: .semibold))
+            Menu(jobs.order.rawValue) { Picker("", selection: Binding(get: { jobs.order }, set: { jobs.order = $0 })) { ForEach(Order.all(jobs.shelf), id: \.self) { Text($0.rawValue).tag($0) } }.pickerStyle(.inline).labelsHidden() }
+                .menuStyle(.borderlessButton).fixedSize().font(.system(size: 12, weight: .medium)).accessibilityLabel("Sort by, now \(jobs.order.rawValue)")
+            Spacer()
+        }.foregroundStyle(Ink.quiet).padding(.horizontal, 4).frame(height: 20)
     }
     private var empty: String { switch jobs.shelf { case .new: return "Nothing new. The next search is at \(Clock.text(Clock.next(jobs.rules.searches)))"; case .ready: return "Prepare a job, and it waits here"; case .applied: return "Nothing sent yet"; case .talks: return "No interviews yet"; case .past: return "Nothing here" } }
     private func tile(_ s: Shelf) -> some View {
@@ -99,13 +109,13 @@ private struct JobRow: View {
         }.padding(.horizontal, 12).frame(height: 52).background(Color.white.opacity(jobs.pick == job.id ? 0.09 : 0)).contentShape(Rectangle()).onTapGesture { jobs.show(job.id) }
             .accessibilityElement(children: .combine).accessibilityAddTraits(.isButton)
     }
-    private var under: String { let s = JobsModel.shelf(t); return ([job.company, job.place.replacingOccurrences(of: "India, outside Bengaluru", with: "India")] + (s == .new || s == .ready ? [ago(job.posted)] : [])).filter { !$0.isEmpty }.joined(separator: ", ") }
+    private var under: String { let s = JobsModel.shelf(t), f = jobs.fact(job); return ([job.company, f.isEmpty ? job.place.replacingOccurrences(of: "India, outside Bengaluru", with: "India") : f] + (s == .new || s == .ready ? [ago(job.posted)] : [])).filter { !$0.isEmpty }.joined(separator: ", ") }
     @ViewBuilder private var end: some View {
         if jobs.queue.first == job.id { ProgressView().controlSize(.small) } else if jobs.queue.contains(job.id) { Text("Next").font(.system(size: 11.5)).foregroundStyle(Ink.quiet) }
         else {
             switch JobsModel.shelf(t) {
             case .new: let p = Pay.short(job.pay.isEmpty ? t.verdict?.pay ?? "" : job.pay); if let why = jobs.rules.outside(job, t.verdict) { Text(why).font(.system(size: 11.5)).foregroundStyle(Ink.quiet) } else if !p.isEmpty { Text(p).font(.system(size: 11.5)).foregroundStyle(Ink.normal).lineLimit(1) }
-            case .ready: let n = jobs.asked(job.id).filter(JobsModel.isLeft).filter(\.question.required).count; if t.closed { Chip(text: "Closed", color: Ink.low) } else if n > 0 { Chip(text: "\(n) to answer", color: Ink.needs) } else { Chip(text: "Ready", icon: "checkmark", color: Ink.good) }
+            case .ready: let n = jobs.missing(job.id); if t.closed { Chip(text: "Closed", color: Ink.low) } else if n > 0 { Chip(text: "\(n) to answer", color: Ink.needs) } else { Chip(text: "Ready", icon: "checkmark", color: Ink.good) }
             case .applied: if t.closed { Chip(text: "Closed", color: Ink.low) } else if let f = t.followUp, f <= .today { Chip(text: t.asked == 0 ? "Follow up" : "No reply yet", color: Ink.needs) } else if let d = t.applied { Text("Sent \(d.short())").font(.system(size: 11.5)).foregroundStyle(Ink.quiet) }
             case .talks: if t.stage == .offer { Chip(text: "Offer", icon: "checkmark", color: Ink.good) } else if let d = t.interview { Chip(text: d.short(), icon: "calendar", color: d < .today ? Ink.quiet : Ink.link) } else { Chip(text: "Interview", color: Ink.link) }
             case .past: Text(t.stage.name).font(.system(size: 11.5)).foregroundStyle(Ink.quiet)

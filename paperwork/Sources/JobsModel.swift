@@ -3,7 +3,7 @@ import SwiftUI
 
 /// Jobs that were found, what became of them, and what is being written.
 @MainActor final class JobsModel: ObservableObject {
-    struct Last: Codable, Equatable { var searched: Date?, new = 0, read = 0, problems: [String] = [], prepared: [String: Int] = [:], auto: Set<String> = [], fresh: Set<String>?, alone: Date?, told: Date? }
+    struct Last: Codable, Equatable { var searched: Date?, new = 0, read = 0, problems: [String] = [], prepared: [String: Int] = [:], auto: Set<String> = [], fresh: Set<String>?, alone: Date?, told: Date?, sort: [String: String]? }
     enum Work: Equatable { case search, read(Int), add }
 
     @Published var rules = JobRules() { didSet { if rules != oldValue { save("rules.json", rules) } } }
@@ -74,9 +74,45 @@ import SwiftUI
         if out != shelves { shelves = out }
     }
     struct Group: Identifiable { var name: String, jobs: [Job], folded = false, canRead = false; var id: String { name } }
+    var order: Order {
+        get { let l = Order.all(shelf); return last.sort?[shelf.rawValue].flatMap(Order.init).flatMap { l.contains($0) ? $0 : nil } ?? l[0] }
+        set { last.sort = (last.sort ?? [:]).merging([shelf.rawValue: newValue.rawValue]) { $1 } }
+    }
+    func pay(_ j: Job) -> String { j.pay.isEmpty ? track(j.id).verdict?.pay ?? "" : j.pay }
+    func missing(_ id: String) -> Int { asked(id).filter(Self.isLeft).filter(\.question.required).count }
+    /// Those that don't say come last, in the order they had. What has a star stays on top, and what is closed at the end.
+    private func sorted(_ l: [Job]) -> [Job] {
+        let o = order; if o == .best || o == .latest { return l }
+        let none = Double.infinity, ahead = shelf == .new || shelf == .ready
+        let keys = l.map { j -> ([Double], String) in
+            let t = track(j.id); var n = 0.0, name = ""
+            switch o {
+            case .newest: n = j.posted.map { Double($0.days(to: .today)) } ?? none
+            case .pay: n = Pay.lakhs(pay(j)).map { -$0 } ?? none
+            case .years: n = j.years.map(Double.init) ?? none
+            case .remote: n = Double(-j.rank)
+            case .answers: n = Double(missing(j.id))
+            case .followUp: n = t.followUp.map { Double(Day.today.days(to: $0)) } ?? none
+            case .next: n = t.stage == .offer ? -none : t.interview.map { let d = Day.today.days(to: $0); return d < 0 ? 10_000 - Double(d) : Double(d) } ?? none     // those that were come after those to come
+            case .company: name = j.company.lowercased()
+            case .best, .latest: break
+            }
+            return ([ahead && t.star != true ? 1 : 0, ahead && t.closed ? 1 : 0, n], name)
+        }
+        return l.indices.sorted { a, b in keys[a].0 != keys[b].0 ? keys[a].0.lexicographicallyPrecedes(keys[b].0) : keys[a].1 != keys[b].1 ? keys[a].1 < keys[b].1 : a < b }.map { l[$0] }
+    }
+    /// What a list is sorted by, when the row doesn't show it already.
+    func fact(_ j: Job) -> String {
+        switch order {
+        case .pay: return shelf == .new && rules.outside(j, track(j.id).verdict) == nil ? "" : Pay.short(pay(j))
+        case .years: return j.years.map { $0 == 0 ? "No experience asked" : "\($0)+ years" } ?? ""
+        case .followUp: return track(j.id).followUp.map { "Follow up \($0.short())" } ?? ""
+        default: return ""
+        }
+    }
     /// Those you haven't applied to by how well they fit.
     var groups: [Group] {
-        let l = shelves[shelf] ?? []
+        let l = sorted(shelves[shelf] ?? [])
         if shelf == .ready, l.count > 5 { let good = l.filter { track($0.id).star == true || track($0.id).verdict?.fit == .good }; return [Group(name: "Good fit", jobs: good), Group(name: "Maybe", jobs: l.filter { !good.contains($0) })].filter { !$0.jobs.isEmpty } }
         guard shelf == .new else { return l.isEmpty ? [] : [Group(name: "", jobs: l)] }
         var good: [Job] = [], maybe: [Job] = [], unread: [Job] = [], no: [Job] = []
@@ -169,7 +205,7 @@ import SwiftUI
     }
     static let batch = 12
     func read(alone: Bool = false) {
-        let l = Array(unread.prefix(Self.batch))
+        let l = Array((alone ? unread : sorted(unread)).prefix(Self.batch))       // yours to sort, except for the search in the evening
         guard work == nil, !isSample, !l.isEmpty else { return }
         guard let base = JobWriter.resumes(resumeFolder()).first else { return tell("Choose the folder with your resumes in Settings first", problem: true) }
         work = .read(l.count); since = Date(); trouble = ""

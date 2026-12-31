@@ -35,6 +35,20 @@ enum Stage: String, Codable { case open, skipped, applied, interview, offer, rej
 /// Where a job is on the page.
 enum Shelf: String, CaseIterable { case new = "New", ready = "To apply", applied = "Applied", talks = "Interviews", past = "Past" }
 
+/// How a list is sorted. The first of each list is how it starts.
+enum Order: String, CaseIterable {
+    case best = "Best first", latest = "Latest change", next = "Next interview", followUp = "Next follow-up", answers = "Fewest to answer", newest = "Newest", pay = "Highest pay", years = "Fewest years asked", remote = "Remote first", company = "Company, A to Z"
+    static func all(_ s: Shelf) -> [Order] {
+        switch s {
+        case .new: return [.best, .newest, .pay, .years, .remote, .company]
+        case .ready: return [.best, .answers, .newest, .pay, .years, .remote, .company]
+        case .applied: return [.latest, .followUp, .pay, .company]
+        case .talks: return [.next, .latest, .pay, .company]
+        case .past: return [.latest, .company]
+        }
+    }
+}
+
 /// What Claude made of a posting.
 struct Verdict: Codable, Equatable {
     enum Fit: String, Codable { case good, maybe, no }
