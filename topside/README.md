@@ -62,6 +62,10 @@ It needs Apple's command line tools (`xcode-select --install`), and has only bee
 
 If you opened it with the pointer, typing still goes to the app in front until you press an arrow key or the shortcut.
 
+### Paperwork
+
+When [Paperwork](../paperwork/README.md) is waiting for something, like an invoice that is due, the Sessions page has one line about it above the list. Click it, or press up from the first session and then Return, to open Paperwork. Without Paperwork, nothing shows.
+
 ### Alerts
 
 A note drops out of the notch, without a sound, when:

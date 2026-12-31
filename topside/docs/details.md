@@ -227,6 +227,7 @@ Both are in megabits a second (Mbps), like internet plans. Divide by 8 for megab
 | Prompts to answer | A hook, if turned on | Not available |
 | Weekly use | `~/.claude/projects` | `~/.codex/sessions` |
 | Subscriptions | The list described above | The same list |
+| The line about Paperwork | `needs.json`, which [Paperwork](../../paperwork/docs/details.md#reminders) writes | The same file |
 | Limits | Saved copy in `~/.claude.json` | Session files and Codex itself |
 | What a session changed | `~/.claude/projects` and git | `~/.codex/sessions` and git |
 
