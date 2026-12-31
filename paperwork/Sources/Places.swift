@@ -137,11 +137,11 @@ enum Places {
             return nil
         }
     }
-    /// Files elsewhere with the same content as this PDF.
+    /// Files elsewhere with the same content as this PDF. A link to it follows by itself.
     static func copies(of pdf: String, _ p: ProfilePaths) -> [String] {
         guard let d = FileManager.default.contents(atPath: pdf) else { return [] }
         return [p.portfolio.isEmpty ? "" : full(p.portfolio) + "/public", p.linkedin.isEmpty ? "" : full(p.linkedin) + "/media"].filter { !$0.isEmpty }.flatMap { dir in
-            ((try? FileManager.default.contentsOfDirectory(atPath: dir)) ?? []).filter { $0.hasSuffix(".pdf") }.map { dir + "/" + $0 }.filter { FileManager.default.contents(atPath: $0) == d }
+            ((try? FileManager.default.contentsOfDirectory(atPath: dir)) ?? []).filter { $0.hasSuffix(".pdf") }.map { dir + "/" + $0 }.filter { (try? FileManager.default.destinationOfSymbolicLink(atPath: $0)) == nil && FileManager.default.contents(atPath: $0) == d }
         }.sorted()
     }
 
