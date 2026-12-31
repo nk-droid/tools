@@ -1,4 +1,4 @@
-import Foundation
+import SwiftUI
 
 var failed = 0
 func check(_ ok: Bool, _ name: String) { print(ok ? "ok    \(name)" : "FAIL  \(name)"); if !ok { failed += 1 } }
@@ -697,5 +697,27 @@ do {
 
 let gone = SubscriptionList.remove(sub("Monthly").id, in: source)!
 check(SubscriptionList.read(gone)!.count == 12 && !SubscriptionList.read(gone)!.contains { $0.name == "Monthly" } && SubscriptionList.remove("t:x:", in: source) == nil, "removing takes out just that one")
+
+// Beside the closed notch
+MainActor.assumeIsolated {
+    /// Draws the closed notch and looks for anything bright under it. Also whether each side shows something.
+    @MainActor func look(_ states: [SessionState], free: Double? = nil, left: Int? = nil, notch: CGSize = CGSize(width: 185, height: 33.5), notice: Bool = false) -> (hidden: Int, left: Bool, right: Bool, width: CGFloat) {
+        let store = SessionStore(sessions: states.enumerated().map { Session(id: "\($0)", pid: 0, project: "p", title: "", detail: "", state: $1, since: Date(), cwd: "") }, limits: left.map { [.claude: Limits(fiveHour: Limit(used: 100 - Double($0), resets: Date().addingTimeInterval(3600), window: 5 * 3600), asOf: Date())] } ?? [:]), model = BoardModel()
+        store.disk = free.map { Disk(free: $0, total: 494e9) }; model.notch = notch
+        if notice { model.notice = Notice(kind: .done, sessions: [store.sessions[0]]) }
+        let size = notice ? Board.noticeSize(model.notice!, notch: notch) : Board.closedSize(wing: store.wing, notch: notch)
+        let r = ImageRenderer(content: BoardView(store: store, model: model).frame(width: size.width, height: size.height)); r.scale = 2
+        let c = NSBitmapImageRep(cgImage: r.cgImage!), from = Int(size.width - notch.width), to = Int(size.width + notch.width); var seen = Set<Int>()
+        for x in 0..<c.pixelsWide { for y in 0..<Int(notch.height * 2) where (c.colorAt(x: x, y: y).map { $0.alphaComponent * $0.brightnessComponent } ?? 0) > 0.2 { seen.insert(x) } }
+        return (seen.filter { $0 >= from && $0 < to }.count, seen.contains { $0 < from }, seen.contains { $0 >= to }, size.width)
+    }
+    let many = Array(repeating: SessionState.working, count: 24)
+    for (name, l, left, right) in [("only what works", look([.working]), true, false), ("only what needs you", look([.needsYou]), false, true), ("both", look([.working, .finished]), true, true), ("24 at work", look(many + [.needsYou]), true, true),
+                                   ("19 GB left", look([], free: 19.4e9), false, true), ("7 GB left", look([.working], free: 7e9), true, true), ("14% of a limit", look([.idle], left: 14), false, true),
+                                   ("a wider notch", look([.working], notch: CGSize(width: 220, height: 38)), true, false), ("a note", look([.finished], notice: true), false, true)] {
+        check(l.hidden == 0 && l.left == left && l.right == right, "nothing is hidden under the notch: \(name)")
+    }
+    check(look([.working]).width == 289 && look([.idle]).width == 185, "short ones keep the size they had, and with nothing to show it is only the notch")
+}
 
 print(failed == 0 ? "All passed" : "\(failed) failed"); exit(failed == 0 ? 0 : 1)

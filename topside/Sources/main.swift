@@ -261,7 +261,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         if model.notch != notch { model.notch = notch }
         Metrics.maxList = max(300, screen.frame.height * 0.86 - notch.height - Metrics.limitsHeight(store.limits) - Metrics.side - 6)
-        var size = model.expanded ? boardSize : model.notice != nil ? Board.noticeSize(model.notice!, notch: notch) : Board.closedSize(wings: store.hasWings, notch: notch)
+        var size = model.expanded ? boardSize : model.notice != nil ? Board.noticeSize(model.notice!, notch: notch) : Board.closedSize(wing: store.wing, notch: notch)
         size.width = max(size.width, atLeast.width); size.height = max(size.height, atLeast.height)
         if moving > 0 { size.width = max(size.width, panel.frame.width); size.height = max(size.height, panel.frame.height) }
         let f = NSRect(x: mid - size.width / 2, y: screen.frame.maxY - size.height, width: size.width, height: size.height)

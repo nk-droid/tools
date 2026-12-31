@@ -34,7 +34,7 @@ enum Ink {
 
 /// Sizes shared by the views and the window.
 enum Metrics {
-    static let wing: CGFloat = 46, earClosed: CGFloat = 6, earOpen: CGFloat = 12
+    static let wing: CGFloat = 46, wingGap: CGFloat = 5, earClosed: CGFloat = 6, earOpen: CGFloat = 12
     static let width: CGFloat = 708, side: CGFloat = 14, gap: CGFloat = 8
     static let header: CGFloat = 30, row: CGFloat = 50, extraLine: CGFloat = 15, oneLine: CGFloat = 33
     static let noticeWidth: CGFloat = 460, notice: CGFloat = 54
@@ -180,8 +180,9 @@ struct Board {
         if let a = n.ask { return CGSize(width: Metrics.width + Metrics.earOpen * 2, height: notch.height + AskPlan.height(a) + 10) }
         return CGSize(width: Metrics.noticeWidth + Metrics.earOpen * 2, height: notch.height + Metrics.notice)
     }
-    static func closedSize(wings: Bool, notch: CGSize) -> CGSize {
-        CGSize(width: notch.width + (wings ? (Metrics.wing + Metrics.earClosed) * 2 : 0), height: notch.height)
+    /// wing: how wide each side is, 0 when there is nothing to show.
+    static func closedSize(wing: CGFloat, notch: CGSize) -> CGSize {
+        CGSize(width: notch.width + (wing > 0 ? (wing + Metrics.earClosed) * 2 : 0), height: notch.height)
     }
 }
 
@@ -821,11 +822,16 @@ struct NoticeView: View {
 }
 
 struct Wing: View {
+    private static let gap: CGFloat = 4, iconSize: CGFloat = 11, textSize: CGFloat = 12.5
     let icon: String, text: String, color: Color, label: String
+    var width: CGFloat {
+        let i = NSImage(systemSymbolName: icon, accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: Self.iconSize, weight: .bold))?.size.width ?? 18
+        return (i + Self.gap + (text as NSString).size(withAttributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: Self.textSize, weight: .bold)]).width).rounded(.up)
+    }
     var body: some View {
-        HStack(spacing: 4) {
-            Image(systemName: icon).font(.system(size: 11, weight: .bold))
-            Text(text).font(.system(size: 12.5, weight: .bold)).monospacedDigit()
+        HStack(spacing: Self.gap) {
+            Image(systemName: icon).font(.system(size: Self.iconSize, weight: .bold))
+            Text(text).font(.system(size: Self.textSize, weight: .bold)).monospacedDigit()
         }
         .foregroundStyle(color).fixedSize()
         .accessibilityElement(children: .ignore).accessibilityLabel(label)
@@ -931,7 +937,26 @@ extension SessionStore {
     }
     /// Trials on their last day to cancel, or past it.
     var urgentTrials: Int { (subscriptions ?? []).filter { ChargeAlert.stage($0) ?? 0 >= 4 }.count }
-    var hasWings: Bool { lowLimit != nil || urgentTrials > 0 || disk?.level ?? 0 > 0 || sessions.contains { $0.state != .idle } }
+
+    /// Left of the closed notch: what is working.
+    var leftWing: Wing? {
+        let n = count(.working)
+        return n > 0 ? Wing(icon: "circle.dotted", text: "\(n)", color: SessionState.working.color, label: "\(n) working") : nil
+    }
+    /// Right of it: the one thing that matters most.
+    var rightWing: Wing? {
+        let needs = count(.needsYou), done = count(.finished), trials = urgentTrials
+        func space(_ d: Disk) -> Wing { Wing(icon: "internaldrive.fill", text: "\(Int(d.free / 1e9)) GB", color: d.level == 2 ? Ink.low : SessionState.needsYou.color, label: "\(gigabytes(d.free)) of disk space left") }
+        if trials > 0 { return Wing(icon: "creditcard.fill", text: "\(trials)", color: SessionState.needsYou.color, label: "\(trials) free trials to cancel today") }
+        if let d = disk, d.level == 2 { return space(d) }
+        if needs > 0 { return Wing(icon: "exclamationmark.bubble.fill", text: "\(needs)", color: SessionState.needsYou.color, label: "\(needs) need you") }
+        if let low = lowLimit { return Wing(icon: "gauge.low", text: "\(low)%", color: Ink.low, label: "\(low)% of a limit left") }
+        if done > 0 { return Wing(icon: "checkmark.circle.fill", text: "\(done)", color: SessionState.finished.color, label: "\(done) just finished") }
+        if let d = disk, d.level == 1 { return space(d) }
+        return nil
+    }
+    /// How wide each side is. Both are the same, so the notch stays in the middle, and wide enough for the longer one.
+    var wing: CGFloat { [leftWing, rightWing].compactMap { $0?.width }.max().map { max(Metrics.wing, $0 + Metrics.wingGap * 2) } ?? 0 }
 }
 
 struct BoardView: View {
@@ -939,20 +964,21 @@ struct BoardView: View {
     @ObservedObject var model: BoardModel
 
     var body: some View {
-        let open = model.expanded, wings = store.hasWings, board = Board(store, model)
+        let open = model.expanded, wing = store.wing, board = Board(store, model)
         let notice = open ? nil : model.notice
         let size = open ? board.size(notch: model.notch.height)
-                        : notice != nil ? Board.noticeSize(notice!, notch: model.notch) : Board.closedSize(wings: wings, notch: model.notch)
-        let ear = open || notice != nil ? Metrics.earOpen : wings ? Metrics.earClosed : 0
+                        : notice != nil ? Board.noticeSize(notice!, notch: model.notch) : Board.closedSize(wing: wing, notch: model.notch)
+        let ear = open || notice != nil ? Metrics.earOpen : wing > 0 ? Metrics.earClosed : 0
         let shape = NotchShape(ear: ear, radius: open ? 26 : notice != nil ? 20 : 10)
 
         ZStack(alignment: .top) {
             shape.fill(.black)
             VStack(spacing: 0) {
                 HStack(spacing: 0) {
-                    Group { if open { title } else { leftWing } }.frame(maxWidth: .infinity)
+                    // An empty side keeps its room, or the other one would move under the notch.
+                    ZStack { Color.clear; if open { title } else { store.leftWing } }.frame(maxWidth: .infinity)
                     Color.clear.frame(width: model.notch.width)
-                    Group { if open { controls } else { rightWing } }.frame(maxWidth: .infinity)
+                    ZStack { Color.clear; if open { controls } else { store.rightWing } }.frame(maxWidth: .infinity)
                 }
                 .frame(height: model.notch.height)
                 .padding(.horizontal, ear)
@@ -1038,25 +1064,6 @@ struct BoardView: View {
         }
         .padding(.horizontal, Metrics.side).padding(.top, 6)
         .frame(width: Metrics.width)
-    }
-
-    @ViewBuilder private var leftWing: some View {
-        let n = store.count(.working)
-        if n > 0 { Wing(icon: "circle.dotted", text: "\(n)", color: SessionState.working.color, label: "\(n) working") }
-    }
-
-    @ViewBuilder private var rightWing: some View {
-        let needs = store.count(.needsYou), done = store.count(.finished), trials = store.urgentTrials
-        if trials > 0 { Wing(icon: "creditcard.fill", text: "\(trials)", color: SessionState.needsYou.color, label: "\(trials) free trials to cancel today") }
-        else if let d = store.disk, d.level == 2 { diskWing(d) }
-        else if needs > 0 { Wing(icon: "exclamationmark.bubble.fill", text: "\(needs)", color: SessionState.needsYou.color, label: "\(needs) need you") }
-        else if let low = store.lowLimit { Wing(icon: "gauge.low", text: "\(low)%", color: Ink.low, label: "\(low)% of a limit left") }
-        else if done > 0 { Wing(icon: "checkmark.circle.fill", text: "\(done)", color: SessionState.finished.color, label: "\(done) just finished") }
-        else if let d = store.disk, d.level == 1 { diskWing(d) }
-    }
-
-    private func diskWing(_ d: Disk) -> Wing {
-        Wing(icon: "internaldrive.fill", text: "\(Int(d.free / 1e9)) GB", color: d.level == 2 ? Ink.low : SessionState.needsYou.color, label: "\(gigabytes(d.free)) of disk space left")
     }
 
     /// Left of the notch: which page.
