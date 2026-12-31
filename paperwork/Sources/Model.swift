@@ -36,6 +36,7 @@ struct Note: Equatable { var text: String, canUndo = false, isProblem = false; l
     let profile = ProfileModel(), jobs = JobsModel()
     var isSample = false
     var toggleLogin: () -> Void = {}
+    var copy: (String) -> Void = { NSPasteboard.general.clearContents(); NSPasteboard.general.setString($0, forType: .string) }
     var discard: (String) -> Void = { try? FileManager.default.trashItem(at: URL(fileURLWithPath: $0), resultingItemURL: nil) }
     private var before: [Invoice]?, noteTimer: Timer?, looking = false, readAt = Date.distantPast, waiting: [() -> Void] = [], links = Set<AnyCancellable>()
 
@@ -150,8 +151,9 @@ struct Note: Equatable { var text: String, canUndo = false, isProblem = false; l
     /// One that was sent before its date leaves the days after that for the next.
     private func after(_ last: Invoice?) -> Invoice { Invoice(number: (last?.number ?? 0) + 1, date: .today, start: last.map { min($0.date, $0.sent ?? $0.date) } ?? Day.today.adding(-1, .month)) }
     /// Changes the open invoice.
-    func edit(_ f: (inout Invoice) -> Void) {
-        guard let i = invoices.firstIndex(where: { $0.id == openID }), !invoices[i].imported else { return }
+    func edit(_ f: (inout Invoice) -> Void) { if let id = openID { change(id, f) } }
+    private func change(_ id: UUID, _ f: (inout Invoice) -> Void) {
+        guard let i = invoices.firstIndex(where: { $0.id == id }), !invoices[i].imported else { return }
         var v = invoices[i]; f(&v)
         if v != invoices[i] { invoices[i] = v }
     }
@@ -231,7 +233,7 @@ struct Note: Equatable { var text: String, canUndo = false, isProblem = false; l
             // With another number it gets another name, and the one before would be left over.
             if let old = v.saved.map({ full($0.file) }), old != path, fm.fileExists(atPath: old), !invoices.contains(where: { $0.id != v.id && $0.saved.map { full($0.file) } == old }) { discard(old) }
         } catch { return tell("Couldn't save the PDF in \(tilde(dir))", problem: true) }
-        if v.saved == nil || v.isChanged { v.sent = nil }       // this PDF is another one than what was sent
+        if v.paid == nil, v.saved == nil || v.isChanged { v.sent = nil; v.asked = nil }       // this PDF is another one than what was sent
         v.saved = .init(at: .whole, file: tilde(path), number: v.number, date: v.date, rows: v.rows)
         edit { $0 = v }
         tell("Saved \((path as NSString).lastPathComponent)")
@@ -241,7 +243,23 @@ struct Note: Equatable { var text: String, canUndo = false, isProblem = false; l
         if v.isChanged { return tell("Save it again first, so the PDF has your changes", problem: true) }
         undoable("Invoice \(padded(v.number)) is sent") { edit { $0.sent = .today } }
     }
-    func markUnsent() { edit { $0.sent = nil }; tell("Invoice \(padded(open?.number ?? 0)) is waiting to be sent") }
+    func markUnsent() { edit { $0.sent = nil; $0.paid = nil; $0.asked = nil }; tell("Invoice \(padded(open?.number ?? 0)) is waiting to be sent") }
+
+    // MARK: The money
+
+    /// Sent and not paid yet, the oldest first.
+    var unpaid: [Invoice] { invoices.filter(\.isWaiting).sorted { ($0.sent!, $0.number) < ($1.sent!, $1.number) } }
+    func markPaid(_ id: UUID) {
+        guard let v = invoices.first(where: { $0.id == id }), v.isWaiting else { return }
+        undoable("Invoice \(padded(v.number)) is paid") { change(id) { $0.paid = .today } }
+    }
+    func markUnpaid() { edit { $0.paid = nil }; tell("Invoice \(padded(open?.number ?? 0)) is waiting for the money") }
+    /// A few words for the client, to paste into a mail. After that it is quiet for a week.
+    func copyReminder(_ id: UUID) {
+        guard let v = invoices.first(where: { $0.id == id }), let s = v.sent, v.isWaiting else { return }
+        copy("Hello,\n\nInvoice \(padded(v.number)) for \(money(v.total)), which I sent on \(s.short()), doesn't seem to be paid yet. Could you check when it will be? I can send it again if you need it.\n\nThank you,\n\(details.name)")
+        undoable("Copied. If it isn't paid by \(Day.today.adding(7).short()), you are told again") { change(id) { $0.asked = .today } }
+    }
     func reveal(_ v: Invoice) {
         guard let f = v.saved?.file, FileManager.default.fileExists(atPath: full(f)) else { return tell("The PDF isn't there any more. Save it again", problem: true) }
         NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: full(f))])
@@ -298,6 +316,7 @@ struct Note: Equatable { var text: String, canUndo = false, isProblem = false; l
         // Earlier ones went out before the last one was made.
         if let v = sorted.first(where: { !$0.isDraft }), let d = v.toSend { l.append(Need(text: "\(Day(v.saved!.at) < v.date ? "Sync and send" : "Send") invoice \(padded(v.number))", page: "invoices", from: d)) }
         if let d = due { l.append(Need(text: "Invoice \(padded(draft?.number ?? (newest?.number ?? 0) + 1)) is due", page: "invoices", from: d)) }
+        for v in unpaid { l.append(Need(text: "Invoice \(padded(v.number)) \(v.asked == nil ? "isn't paid yet" : "still isn't paid")", page: "invoices", from: v.toAsk(after: details.payIn)!)) }
         return jobs.needs + l + profile.needs
     }
     func current(_ now: Day = .today) -> [Need] { needs.filter { $0.from <= now } }

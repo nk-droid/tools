@@ -48,11 +48,16 @@ enum Sample {
             for f in m.finds.prefix(2) { m.add(f) }
             m.addRow("Small fixes"); m.edit { $0.rows[$0.rows.count - 1].hours = 7 }
         }
+        // Two of the older ones as if they were made here, one of them late.
+        if ["unpaid", "late"].contains(state) {
+            for (i, ago) in [(0, 41), (1, 12)] { let o = m.invoices[i], s = Day.today.adding(-ago); m.invoices[i].imported = false; m.invoices[i].saved = .init(at: s.date, file: "~/Documents/Invoices/Marigold Invoice \(padded(o.number)).pdf", number: o.number, date: o.date, rows: o.rows); m.invoices[i].sent = s }
+            if state == "late" { m.openID = m.invoices[0].id }; m.refresh()
+        }
         if state == "old" { m.openID = m.invoices[1].id; m.refresh() }
         if state == "opened" { m.openedFind = m.finds.first?.id }
         if state == "many" { m.edit { v in v.rows += (1...16).map { Row(name: "Another piece of work that was done, number \($0)", hours: Double($0)) } } }
-        if ["saved", "sync", "sent", "resend"].contains(state) { v = m.open!; m.edit { $0.saved = .init(at: today.date, file: "~/Documents/Invoices/Marigold Invoice 09.pdf", number: 9, date: v.date, rows: v.rows) } }
-        if ["sent", "resend"].contains(state) { m.edit { $0.sent = v.date }; if state == "resend" { m.edit { $0.rows[0].hours = 15 } }; m.refresh() }
+        if ["saved", "sync", "sent", "resend", "paid"].contains(state) { v = m.open!; m.edit { $0.saved = .init(at: today.date, file: "~/Documents/Invoices/Marigold Invoice 09.pdf", number: 9, date: v.date, rows: v.rows) } }
+        if ["sent", "resend", "paid"].contains(state) { m.edit { $0.sent = v.date; if state == "paid" { $0.paid = Day.today.adding(-1) } }; if state == "resend" { m.edit { $0.rows[0].hours = 15 } }; m.refresh() }
         if state == "sync" { m.log.days["2026-12-15"] = [home + "/work/ticket-shop": DayWork(minutes: 95, commits: ["added a waiting list", "fixed the list of sales"])]; m.log.days["2026-12-16"] = [home + "/work/seat-map": DayWork(minutes: 130, commits: ["added a page for groups"])]; m.refresh() }
         if state == "wrong" { m.addRow("Programme Booklet"); m.savePDF() }
         profile(m.profile, state); jobs(m.jobs, state)

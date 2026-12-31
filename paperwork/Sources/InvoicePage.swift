@@ -12,6 +12,7 @@ struct InvoicePage: View {
                         InvoiceHead(model: model, v: v).padding(.horizontal, 20).padding(.top, 28).padding(.bottom, 10)
                         ScrollView {
                             VStack(spacing: 14) {
+                                Unpaid(model: model, v: v)
                                 Facts(model: model, v: v)
                                 RowsCard(model: model, v: v)
                                 if v.takesWork { FindsCard(model: model, v: v) }
@@ -53,9 +54,10 @@ private struct InvoiceHead: View {
             state
             Spacer()
             Menu {
-                ForEach(model.sorted) { i in Button("Invoice \(padded(i.number)), \(i.date.short()), \(i.isDraft ? "draft" : money(i.total))") { model.show(i.id) } }
+                ForEach(model.sorted) { i in Button("Invoice \(padded(i.number)), \(i.date.short()), \(i.isDraft ? "draft" : money(i.total))\(i.paid != nil ? ", paid" : i.isWaiting ? ", not paid yet" : "")") { model.show(i.id) } }
                 Divider()
-                if v.sent != nil { Button("Invoice \(padded(v.number)) wasn't sent") { model.markUnsent() } }
+                if v.paid != nil { Button("Invoice \(padded(v.number)) wasn't paid") { model.markUnpaid() } }
+                else if v.sent != nil { Button("Invoice \(padded(v.number)) wasn't sent") { model.markUnsent() } }
                 Button("Add old invoices…") { pickInvoices(model) }
                 Button("Remove invoice \(padded(v.number))…") { model.askDelete = v.id }
             } label: { Text("All invoices").font(.system(size: 12, weight: .semibold)) }.menuStyle(.borderlessButton).fixedSize().tint(Ink.strong)
@@ -69,9 +71,39 @@ private struct InvoiceHead: View {
     @ViewBuilder private var state: some View {
         if v.imported { Chip(text: "Made before", icon: "lock.fill") }
         else if v.isChanged { Chip(text: v.sent == nil ? "Changed since the PDF" : "Changed since you sent it", icon: "exclamationmark", color: Ink.needs) }
+        else if let d = v.paid { Chip(text: "Paid \(d.short())", icon: "checkmark", color: Ink.good) }
+        else if v.isLate(after: model.details.payIn) { Chip(text: "Not paid after \(count(v.sent!.days(to: .today), "day"))", icon: "exclamationmark", color: Ink.needs).help("Sent \(v.sent!.short())") }
         else if let d = v.sent { Chip(text: "Sent \(d.short())", icon: "paperplane.fill", color: Ink.good).help("If you change it, save it and send it again.") }
         else if let s = v.saved { Chip(text: "Saved \(Day(s.at).short())", icon: "checkmark", color: Ink.good).help("You can still change it. Then save it again.") }
         else { Chip(text: "Draft", color: Ink.link) }
+    }
+}
+
+/// Invoices that were sent and aren't paid yet. Nothing when there are none.
+private struct Unpaid: View {
+    @ObservedObject var model: Model
+    let v: Invoice
+    @State private var paidAt = Date.distantPast
+    var body: some View {
+        // The open one has its button at the bottom, so it is only here to ask for the money.
+        let l = model.unpaid.filter { $0.id != v.id || $0.isLate(after: model.details.payIn) }
+        if !l.isEmpty {
+            Card { ForEach(Array(l.enumerated()), id: \.element.id) { i, u in if i > 0 { Line(inset: 44) }; one(u) } }
+        }
+    }
+    private func one(_ u: Invoice) -> some View {
+        let late = u.isLate(after: model.details.payIn), ask = u.toAsk(after: model.details.payIn)! <= .today, days = u.sent!.days(to: .today)
+        return HStack(spacing: 10) {
+            Button { model.show(u.id) } label: { HStack(spacing: 10) {
+                Image(systemName: ask ? "exclamationmark.circle.fill" : "clock").font(.system(size: 13)).foregroundStyle(ask ? Ink.needs : Ink.quiet).frame(width: 20)
+                Text(u.id == v.id ? "Not paid yet" : "Invoice \(padded(u.number)) isn't paid yet").font(.system(size: 13, weight: .medium)).foregroundStyle(Ink.strong).fixedSize()
+                Text(u.asked.map { "asked \($0 == .today ? "today" : $0.short())" } ?? (days == 0 ? "sent today" : "sent \(count(days, "day")) ago")).font(.system(size: 12)).foregroundStyle(ask ? Ink.needs : Ink.quiet).lineLimit(1)
+                Spacer(minLength: 0)
+            }.frame(height: 44).contentShape(Rectangle()) }.buttonStyle(.plain).disabled(u.id == v.id).help("Sent \(u.sent!.short())")
+            if late { LinkText(text: "Copy a reminder") { model.copyReminder(u.id) }.help("A few polite words to paste into a mail. After that you are told again in a week.") }
+            // The next one moves up to where this one was.
+            if u.id != v.id { Pill(text: "It's paid", icon: "checkmark") { if Date().timeIntervalSince(paidAt) > 1 { model.markPaid(u.id); paidAt = Date() } } }
+        }.padding(.horizontal, 14).frame(height: 44)
     }
 }
 
@@ -294,6 +326,7 @@ private struct FindRow: View {
 private struct Bottom: View {
     @ObservedObject var model: Model
     let v: Invoice
+    @State private var sentAt = Date.distantPast
     var body: some View {
         VStack(spacing: 0) {
             Rectangle().fill(Ink.line).frame(height: 1)
@@ -312,7 +345,10 @@ private struct Bottom: View {
                 else if v.saved != nil, !v.isChanged {
                     Pill(text: "Show in Finder", icon: "folder", large: true) { model.reveal(v) }
                     // It is where "Save PDF" was, so a double click on that one does nothing here.
-                    if v.sent == nil { Pill(text: "I sent it", icon: "paperplane.fill", look: .main, large: true) { if Date().timeIntervalSince(v.saved?.at ?? .distantPast) > 1 { model.markSent() } }.padding(.leading, -6) }
+                    if v.sent == nil { Pill(text: "I sent it", icon: "paperplane.fill", look: .main, large: true) { if Date().timeIntervalSince(v.saved?.at ?? .distantPast) > 1 { model.markSent(); sentAt = Date() } }.padding(.leading, -6) }
+                    // And this one is where "I sent it" was.
+                    else if v.paid == nil { Pill(text: "It's paid", icon: "checkmark", look: .main, large: true) { if Date().timeIntervalSince(sentAt) > 1 { model.markPaid(v.id) } }.padding(.leading, -6) }
+                    else if let d = v.paid { HStack(spacing: 8) { Text("Paid on").font(.system(size: 12)).foregroundStyle(Ink.quiet).fixedSize(); DayField(day: d, name: "Paid on") { x in model.edit { $0.paid = min(x, .today) } } } }
                 }
                 else { Pill(text: v.saved == nil ? "Save PDF" : "Save again", icon: "arrow.down.doc", look: .main, large: true) { model.savePDF() } }
             }.padding(.horizontal, 20).frame(height: 62)

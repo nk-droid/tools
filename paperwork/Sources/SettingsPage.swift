@@ -32,6 +32,7 @@ struct SettingsPage: View {
             row("Rate per hour") { number(model.details.rate) { model.details.rate = $0 }; Spacer() }
             row("Usual hours") { number(model.details.usualHours.map { Int($0) }) { model.details.usualHours = Double($0) } none: { model.details.usualHours = nil }; Text("a month, as a guide only").foregroundStyle(Ink.quiet); Spacer() }
             row("Invoice day") { number(model.details.dueDay) { model.details.dueDay = min(31, max(1, $0)) }; Text("of the month. You get a reminder then").foregroundStyle(Ink.quiet); Spacer() }
+            row("Late after") { number(model.details.payIn) { model.details.payIn = min(365, $0) }; Text("days without the money. You get a reminder then").foregroundStyle(Ink.quiet); Spacer() }
             row("Look for work") { Text("every evening at").foregroundStyle(Ink.quiet); TimePick(minutes: model.details.lookAt, name: "Look for work at") { model.details.lookAt = $0 }; Text("Then Topside tells you what is new").foregroundStyle(Ink.quiet); Spacer() }
             row("Save PDFs in") { Text(model.details.folder).foregroundStyle(Ink.normal).lineLimit(1).truncationMode(.middle); LinkText(text: "Change") { folder { model.details.folder = tilde($0) } }; Spacer() }
             field("File name", \.file)

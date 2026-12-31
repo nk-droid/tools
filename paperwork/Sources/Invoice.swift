@@ -20,6 +20,8 @@ struct Invoice: Codable, Identifiable, Equatable {
     var saved: Saved?, imported = false
     var picked: Bool?                       // its date was chosen. Until then a draft has today's
     var sent: Day?                          // when you sent its PDF
+    var paid: Day?                          // when the money came
+    var asked: Day?                         // when you last asked for it
 
     /// What the last PDF said, to know when it is out of date.
     struct Saved: Codable, Equatable { var at: Date, file: String, number: Int, date: Day, rows: [Row] }
@@ -29,8 +31,12 @@ struct Invoice: Codable, Identifiable, Equatable {
     var hours: Double { rows.compactMap(\.hours).reduce(0, +) }
     var isChanged: Bool { saved.map { $0.number != number || $0.date != date || !same($0.rows, rows) } ?? false }
     var isDraft: Bool { saved == nil && !imported }
-    /// Later work still goes on it. What was sent is done, unless you change it again.
-    var takesWork: Bool { !imported && (sent == nil || isChanged) }
+    /// Later work still goes on it. What was sent is done, unless you change it again. What was paid is done for good.
+    var takesWork: Bool { !imported && paid == nil && (sent == nil || isChanged) }
+    var isWaiting: Bool { !imported && sent != nil && paid == nil }
+    /// When it is time to ask for the money, and a week after each time you did.
+    func toAsk(after days: Int) -> Day? { guard isWaiting, let s = sent else { return nil }; let d = s.adding(days); return asked.map { max($0.adding(7), d) } ?? d }
+    func isLate(after days: Int, _ now: Day = .today) -> Bool { isWaiting && sent!.adding(days) <= now }
     /// Until it is sent: on its date when it was made ahead, or else the day after it was saved.
     var toSend: Day? { guard let s = saved, sent == nil else { return nil }; let d = Day(s.at); return d < date ? date : d.adding(1) }
     private func same(_ a: [Row], _ b: [Row]) -> Bool { a.map { [$0.name, "\($0.hours ?? 0)", "\($0.rate)"] } == b.map { [$0.name, "\($0.hours ?? 0)", "\($0.rate)"] } }
@@ -72,7 +78,7 @@ func readHours(_ text: String) -> Double? {
 struct Details: Codable, Equatable {
     var name = "", address = "", phone = "", email = "", pan = ""
     var billTo = "", bank = "", declaration = ""
-    var rate = 500, usualHours: Double?, dueDay = 18
+    var rate = 500, usualHours: Double?, dueDay = 18, payIn = 30     // payIn: days until one that was sent is late
     var folder = "~/Documents/Invoices", file = "Invoice {number}"
     var workFolders: [String] = []          // work in these can go on an invoice
     var lookAt = 20 * 60                    // when it looks for work every evening, as minutes after midnight
@@ -85,7 +91,7 @@ struct Details: Codable, Equatable {
         func read<T: Decodable>(_ k: CodingKeys, _ v: inout T) { if let x = try? c.decode(T.self, forKey: k) { v = x } }
         read(.name, &name); read(.address, &address); read(.phone, &phone); read(.email, &email); read(.pan, &pan)
         read(.billTo, &billTo); read(.bank, &bank); read(.declaration, &declaration)
-        read(.rate, &rate); usualHours = try? c.decode(Double.self, forKey: .usualHours); read(.dueDay, &dueDay)
+        read(.rate, &rate); usualHours = try? c.decode(Double.self, forKey: .usualHours); read(.dueDay, &dueDay); read(.payIn, &payIn)
         read(.folder, &folder); read(.file, &file); read(.workFolders, &workFolders); read(.lookAt, &lookAt)
     }
     func fileName(_ n: Int) -> String {
