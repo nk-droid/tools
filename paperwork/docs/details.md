@@ -23,16 +23,41 @@ What each part does exactly. For a quick look, see the [README](../README.md).
 
 ## Finding jobs
 
-`finder.py` asks about 200 company boards on Greenhouse, Lever, Ashby, Workable and Y Combinator, and the public lists of Himalayas, Jobicy, We Work Remotely, Hasjob and the monthly "Who is hiring" thread on Hacker News. All of them offer their jobs to programs. It takes less than a minute, runs at the [two times you choose](#every-evening), and can be started with **Search now**. Adzuna is asked too when there is a free key in `jobs/keys.json`.
+`finder.py` asks about 310 companies and a few public lists for their jobs. None of them is read against its rules for programs. It takes a few minutes, runs at the [two times you choose](#every-evening), and can be started with **Search now**.
+
+| Where | What |
+|---|---|
+| Job boards | Greenhouse, Lever, Ashby, Workable, Rippling and Y Combinator |
+| Sites of large companies | Amazon, Apple, Atlassian, D. E. Shaw, Google, Intuit, Palo Alto Networks, and those that use Workday, Eightfold or Oracle, such as Nvidia, Microsoft, Salesforce and Walmart |
+| Public lists | Himalayas, Jobicy, We Work Remotely, Hasjob and the monthly "Who is hiring" thread on Hacker News. Adzuna too, when there is a free key in `jobs/keys.json` |
 
 - It keeps engineering jobs in AI at any company, and in software at AI companies, that are in India or remote and open to it. Posts older than 45 days are left out, or 21 days for Bengaluru.
 - The same job on two sites shows once. A job you have seen isn't new again.
-- The newest week comes first, and in it remote jobs before those in a city. Bengaluru comes last.
+- The newest week comes first, in it remote jobs before those in a city, and then better tiers. Bengaluru comes last.
+- Large sites are searched for machine learning, AI engineer and LLM, and only the first pages are read.
+- The 49 companies on Workday and 4 on Eightfold share a host, which only gets one question at a time, slowly. When it says no twice, it is left alone until the next search. So these companies take turns, and the one that waited longest goes first. When one hasn't answered for two days, the end of the list says so.
+- A search ends after about 5 minutes. What wasn't read by then waits for the next one.
 - **Sorting** works inside each group, and every list remembers its own. What a post doesn't say goes to the end: many give no pay, and some no years. Pay in other currencies is compared in rupees, by the most a job pays. **Applied** can be sorted by the next follow-up, and **Interviews** starts with the next one.
 - What is prepared in the evening is always taken from **Best first**. **Let Claude read** takes the first ones as you sorted them.
 - **Doesn't fit** holds those below your least pay, above your most years, or that Claude read and didn't find right. The rules only use what a post says, so one without a pay stays.
 - A job you prepared is looked up each time. When it is gone, it says **Closed**.
 - **Also search** in Settings looks for the board of a company, and adds it when it has a job you could do from India.
+
+### Tiers
+
+`Resources/jobs/tiers.csv` has about 275 companies that hire for AI and software work. There is no official list, so this one is a judgement:
+
+| Tier | Companies |
+|---|---|
+| **Tier 1** | Those that pay engineers in India the most, going by Levels.fyi, and the best known engineering companies, AI labs and trading firms |
+| **Tier 2** | Other strong product companies, India's large startups, and the engineering centres of banks, retailers and chip makers |
+
+- A company that isn't on the list has no tag, which says nothing about it.
+- Right-click a job, or click the tag on its page, to choose another tier or none. It counts for every job of that company, and is kept in `jobs/rules.json`.
+- The menu above **New** and **To apply** shows all companies, tier 1 and 2, or only tier 1. **Let Claude read** then takes only those. The searches in the evening read and prepare the best of all companies.
+- **Look yourself** in Settings has the companies on the list whose sites don't allow programs or refuse them. To add a job from there, use the plus button.
+
+### Reading
 
 **Reading** gives 12 postings at a time to Claude with your resume and wishes, and gets back a fit, a reason and a catch for each. After a search in the evening this happens by itself. Then the best good fits are prepared, up to the number a day in Settings, and only while fewer than 10 drafts wait for you.
 
@@ -245,7 +270,8 @@ Topside reads `needs.json` in the data folder. Each entry has a text, the page t
 | `profile.json` | Folders of the profile, drafts, and what isn't published yet |
 | `jobs/inbox.json`, `jobs/seen.json` | The jobs that were found, and which were seen before |
 | `jobs/tracks.json` | What became of each job, with the letter and answers |
-| `jobs/about.json`, `jobs/rules.json` | Your details and standard answers for applications, and what to look for |
+| `jobs/about.json`, `jobs/rules.json` | Your details and standard answers for applications, and what to look for, with the tiers you changed |
+| `jobs/sites.json` | When each Workday and Eightfold site answered last, so that they take turns |
 | `jobs/companies.csv`, `jobs/keys.json` | Companies you added, and a key for Adzuna |
 | `jobs/files` | The resumes and letters that were made |
 | `Chrome helper` | The extension that Chrome loads |

@@ -31,13 +31,15 @@ The first time, open **Settings** from the Jobs page. Say what you want under **
 
 | Step | What happens |
 |---|---|
-| **New** | About 200 company job boards and a few public lists are searched twice every evening, at 6 and 10 unless you choose other times. Claude reads what is new, 12 at a time, and says why it fits and what the catch is |
+| **New** | The job pages of about 310 companies and a few public lists are searched twice every evening, at 6 and 10 unless you choose other times. Claude reads what is new, 12 at a time, and says why it fits and what the catch is |
 | **Prepare** | Claude picks the resume to start from, puts the most useful lines and projects first, and writes the summary, a letter and answers. It may only use what your resumes say |
 | **To apply** | Check the four parts. What only you can answer is on top. **Open the form** opens it in Chrome, where **Fill in this form** puts everything in. You press Submit |
 | **Applied** | After 7 days without news you are reminded, with a short message to copy |
 | **Interviews**, **Past** | Set a date and you're reminded the day before |
 
-Above each list you choose how it is sorted: best first, newest, highest pay, fewest years asked, remote first, fewest to answer, or by company. Good fits stay above the rest, and a star keeps a job on top. The plus button adds a job from a link or from its text.
+Above each list you choose how it is sorted: best first, newest, highest pay, fewest years asked, tier 1 first, remote first, fewest to answer, or by company. Good fits stay above the rest, and a star keeps a job on top. The plus button adds a job from a link or from its text.
+
+**Tier 1** and **Tier 2** mark the companies that pay engineers in India best or have a strong name. The menu above the list shows only those. Right-click a job to give its company another tier. About 50 of these companies don't let programs read their jobs: they are links in Settings, under **Look yourself**.
 
 When a post wants the cover letter as a file, press **Save as PDF** under **Letter**. This also works after you applied.
 
