@@ -67,11 +67,15 @@ struct Root: View {
         if !quiet { open() }
         if model.jobs.helperOn { Helper.copy(Bundle.main.resourceURL!.appendingPathComponent("extension")) }
         DistributedNotificationCenter.default().addObserver(forName: Helper.changed, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.model.jobs.takeEvents() } }
-        look()
-        timer = .scheduledTimer(withTimeInterval: 1800, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.look() } }
+        model.isSeen = { [weak self] in self?.sees(.invoices) == true }; model.jobs.isSeen = { [weak self] in self?.sees(.jobs) == true }
+        model.readWork { [weak self] in self?.look() }
+        timer = .scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.look() } }; timer?.tolerance = 10
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in DispatchQueue.main.asyncAfter(deadline: .now() + 20) { self?.look() } }
     }
-    private func look() { model.jobs.look(); model.readWork { [weak self] in self?.refresh(); self?.remind() } }
+    /// The page is in front, and someone is there.
+    private func sees(_ t: Tab) -> Bool { window?.isKeyWindow == true && model.tab == t && CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!) < 120 }
+    /// Every minute. It only searches when it is time to, the rest is over at once.
+    private func look() { model.jobs.look(); model.look(); refresh(); remind() }
 
     // MARK: Window
 
@@ -88,11 +92,11 @@ struct Root: View {
         window?.makeKeyAndOrderFront(nil); NSApp.activate()
     }
     func windowWillClose(_ n: Notification) { NSApp.setActivationPolicy(.accessory) }
-    func windowDidBecomeKey(_ n: Notification) { model.readWork(); model.jobs.takeEvents(); if model.tab == .jobs { model.jobs.looked() } }
+    func windowDidBecomeKey(_ n: Notification) { model.readWork(); model.jobs.takeEvents(); if model.tab == .jobs { model.jobs.looked() } else if model.tab == .invoices { model.looked() } }
     func applicationShouldHandleReopen(_ s: NSApplication, hasVisibleWindows: Bool) -> Bool { open(); return true }
     func applicationShouldTerminateAfterLastWindowClosed(_ s: NSApplication) -> Bool { false }
     /// paperwork://invoices, from Topside.
-    func application(_ a: NSApplication, open urls: [URL]) { open(urls.first?.host()) }
+    func application(_ a: NSApplication, open urls: [URL]) { let p = urls.first?.host(); if p == "jobs" { model.jobs.showNews() } else if p == "invoices" { model.showNews() }; open(p) }
 
     // MARK: Menu bar
 
@@ -151,13 +155,15 @@ struct Root: View {
     /// Once for each thing, and not at night.
     private func remind() {
         let hour = Calendar.current.component(.hour, from: Date())
-        let new = model.current().filter { n in told[n.text] == nil && (9..<22).contains(hour) }
+        let new = model.current().filter { n in told[n.key] == nil && (n.at != nil || (9..<22).contains(hour)) }
         guard !new.isEmpty, window?.isKeyWindow != true, Bundle.main.bundleIdentifier != nil else { return }
-        for n in new { told[n.text] = Day.today.text }
+        let old = Day.today.adding(-60).text; told = told.filter { $0.value > old }.merging(new.map { ($0.key, Day.today.text) }) { $1 }
+        // Topside shows it at the notch.
+        guard NSRunningApplication.runningApplications(withBundleIdentifier: "local.topside").isEmpty else { return }
         let c = UNUserNotificationCenter.current()
         c.requestAuthorization(options: [.alert, .sound]) { ok, _ in
             guard ok else { return }
-            let x = UNMutableNotificationContent(); x.title = new.count == 1 ? new[0].text : "Paperwork needs you"; x.body = new.count == 1 ? "Open Paperwork to finish it" : new.map(\.text).joined(separator: "\n")
+            let x = UNMutableNotificationContent(); x.title = new.count == 1 ? new[0].title ?? new[0].text : "Paperwork needs you"; x.body = new.count == 1 ? new[0].detail ?? (new[0].title == nil ? "Open Paperwork to finish it" : new[0].text) : new.map(\.text).joined(separator: "\n")
             c.add(UNNotificationRequest(identifier: UUID().uuidString, content: x, trigger: nil))
         }
     }
