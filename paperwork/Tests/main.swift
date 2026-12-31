@@ -13,7 +13,7 @@ if part == "claude" {
 }
 try! fm.createDirectory(atPath: tmp + "/home/.local/bin", withIntermediateDirectories: true)
 setenv("PAPERWORK_USER", tmp + "/home", 1); setenv("PAPERWORK_HOME", tmp + "/data", 1)
-Page.fontFolder = URL(fileURLWithPath: CommandLine.arguments[2])
+Page.fontFolder = URL(fileURLWithPath: CommandLine.arguments[2]); Tiers.file = Page.fontFolder.deletingLastPathComponent().appendingPathComponent("jobs/tiers.csv")
 
 var failed = 0, passed = 0
 func check(_ ok: Bool, _ name: String) { print((ok ? "ok    " : "FAIL  ") + name); if ok { passed += 1 } else { failed += 1 } }
@@ -427,7 +427,7 @@ final class Quiet: NSWindow { override var canBecomeKey: Bool { true } }
         h.click(600, 216); h.type("9"); equal(m.jobs.rules.perDay, 5, "At most 5 drafts a day"); h.type("0"); equal(m.jobs.rules.perDay, 0, "Or none"); h.click(600, 260); h.type(""); equal(m.jobs.rules.minimum, nil, "Any pay")
         h.click(900, 145); h.spin(); let box = h.w.firstResponder as? NSTextView; equal(box?.selectedRange(), NSRange(location: (m.jobs.rules.roles as NSString).length, length: 0), "Opens with nothing selected, so one key can't wipe it"); h.type("Maps, remote only"); equal(m.jobs.rules.roles, "Maps, remote only", "Changed what I want"); (h.w.firstResponder as? NSTextView)?.doCommand(by: #selector(NSResponder.cancelOperation(_:))); h.spin(0.4); h.click(1140, 198); h.type(" Kiteday ", enter: true); equal(m.jobs.rules.avoid, ["Old Employer", "Kiteday"], "Another company to leave out")
         h.click(1140, 198); h.type("Kiteday", enter: true); equal(m.jobs.rules.avoid.count, 2, "Not twice"); m.jobs.rules.avoid.removeLast(); h.spin(); h.click(1061, 198); equal(m.jobs.rules.avoid, [], "Clicked the cross of one")
-        h.click(950, 330); h.click(1000, 366); h.type("Usha"); equal(m.jobs.about.first, "Usha", "Changed the first name"); h.click(950, 330)
+        h.click(950, 374); h.click(1000, 410); h.type("Usha"); equal(m.jobs.about.first, "Usha", "Changed the first name"); h.click(950, 374)
         h.click(900, 566); h.type("15 days"); equal(m.jobs.about.answers.first?.answer, "15 days", "Changed an answer"); h.click(1194, 607); equal(m.jobs.about.answers.map(\.question).contains("Expected salary"), false, "Removed one"); h.click(1200, 532); equal(m.jobs.about.answers.last?.question, "", "Added one")
         h.click(670, 392); equal(m.jobs.helperOn, false, "The helper is off"); h.click(670, 392); equal(m.jobs.helperOn, true, "And on")
         // Profile.

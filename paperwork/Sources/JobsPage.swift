@@ -46,7 +46,7 @@ private struct List: View {
             HStack(spacing: 6) { ForEach(Shelf.allCases, id: \.self) { tile($0) } }
             if !jobs.trouble.isEmpty { HStack(alignment: .firstTextBaseline, spacing: 8) { Image(systemName: "exclamationmark.triangle.fill"); Text(jobs.trouble).lineLimit(3); Spacer(); LinkText(text: "Close", color: Ink.quiet) { jobs.trouble = "" } }.font(.system(size: 12)).foregroundStyle(Ink.needs).padding(.horizontal, 4) }
             let groups = jobs.groups
-            if groups.map(\.jobs.count).reduce(0, +) > 1 { sort.padding(.top, -2).padding(.bottom, -6) }
+            if groups.map(\.jobs.count).reduce(0, +) > 1 || jobs.canChoose && jobs.only != nil { sort.padding(.top, -2).padding(.bottom, -6) }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 14) {
                     ForEach(groups) { group($0) }
@@ -62,9 +62,14 @@ private struct List: View {
             Menu(jobs.order.rawValue) { Picker("", selection: Binding(get: { jobs.order }, set: { jobs.order = $0 })) { ForEach(Order.all(jobs.shelf), id: \.self) { Text($0.rawValue).tag($0) } }.pickerStyle(.inline).labelsHidden() }
                 .menuStyle(.borderlessButton).fixedSize().font(.system(size: 12, weight: .medium)).accessibilityLabel("Sort by, now \(jobs.order.rawValue)")
             Spacer()
+            if jobs.canChoose {
+                Menu(only(jobs.only)) { Picker("", selection: Binding(get: { jobs.only }, set: { jobs.only = $0 })) { ForEach([nil, 2, 1], id: \.self) { Text(only($0)).tag($0) } }.pickerStyle(.inline).labelsHidden() }
+                    .menuStyle(.borderlessButton).fixedSize().font(.system(size: 12, weight: .medium)).accessibilityLabel("Show, now \(only(jobs.only))")
+            }
         }.foregroundStyle(Ink.quiet).padding(.horizontal, 4).frame(height: 20)
     }
-    private var empty: String { switch jobs.shelf { case .new: return "Nothing new. The next search is at \(Clock.text(Clock.next(jobs.rules.searches)))"; case .ready: return "Prepare a job, and it waits here"; case .applied: return "Nothing sent yet"; case .talks: return "No interviews yet"; case .past: return "Nothing here" } }
+    private func only(_ n: Int?) -> String { n == nil ? "All companies" : n == 1 ? "Tier 1 only" : "Tier 1 and 2" }
+    private var empty: String { if jobs.canChoose, jobs.only != nil, jobs.number(jobs.shelf) > 0 { return "None at these companies now" }; switch jobs.shelf { case .new: return "Nothing new. The next search is at \(Clock.text(Clock.next(jobs.rules.searches)))"; case .ready: return "Prepare a job, and it waits here"; case .applied: return "Nothing sent yet"; case .talks: return "No interviews yet"; case .past: return "Nothing here" } }
     private func tile(_ s: Shelf) -> some View {
         let n = jobs.number(s), on = jobs.shelf == s
         return Button { jobs.show(s) } label: {
@@ -79,7 +84,7 @@ private struct List: View {
         VStack(spacing: 4) {
             if !g.name.isEmpty {
                 Heading(text: g.name, note: "\(g.jobs.count)", color: g.name == "Good fit" ? Ink.good : Ink.quiet) {
-                    if g.canRead, jobs.work == nil, !jobs.unread.isEmpty { LinkText(text: "Let Claude read \(min(JobsModel.batch, jobs.unread.count))") { jobs.read() } }
+                    if g.canRead, jobs.work == nil, case let n = jobs.toRead.count, n > 0 { LinkText(text: "Let Claude read \(n)") { jobs.read() } }
                     if g.jobs.count > few { LinkText(text: all ? "Show fewer" : g.folded ? "Show" : "Show all", color: Ink.quiet) { if all { open.remove(g.name) } else { open.insert(g.name) } } }
                 }
             }
@@ -95,6 +100,17 @@ private struct Letter: View {
 }
 func ago(_ d: Day?, _ now: Day = .today) -> String { guard let d else { return "" }; let n = d.days(to: now); return n <= 0 ? "today" : n == 1 ? "yesterday" : n < 14 ? "\(n) days ago" : n < 60 ? "\(n / 7) weeks ago" : "\(n / 30) months ago" }
 
+private struct TierTag: View {
+    let tier: Int
+    var body: some View { Text("Tier \(tier)").font(.system(size: 9.5, weight: .semibold)).foregroundStyle(tier == 1 ? Ink.link : Ink.normal).padding(.horizontal, 6).frame(height: 15).background(Capsule().fill(tier == 1 ? Ink.link.opacity(0.16) : Color.white.opacity(0.1))).fixedSize() }
+}
+/// To put a company where you think it belongs.
+private struct TierPick: View {
+    @ObservedObject var jobs: JobsModel
+    let company: String
+    var body: some View { Picker(company, selection: Binding(get: { jobs.rules.tier(company) ?? 0 }, set: { jobs.rules.set($0 == 0 ? nil : $0, for: company) })) { Text("Tier 1").tag(1); Text("Tier 2").tag(2); Text("No tier").tag(0) }.pickerStyle(.inline) }
+}
+
 private struct JobRow: View {
     @ObservedObject var jobs: JobsModel
     let job: Job, t: Track
@@ -105,8 +121,10 @@ private struct JobRow: View {
                 HStack(spacing: 5) { if t.star == true, [.new, .ready].contains(JobsModel.shelf(t)) { Image(systemName: "star.fill").font(.system(size: 9.5)).foregroundStyle(Ink.quiet) }; Text(job.title).font(.system(size: 13, weight: .medium)).foregroundStyle(Ink.strong).lineLimit(1) }
                 Text(under).font(.system(size: 11.5)).foregroundStyle(Ink.quiet).lineLimit(1)
             }
-            Spacer(minLength: 4); end
+            Spacer(minLength: 4)
+            VStack(alignment: .trailing, spacing: 4) { if let n = jobs.rules.tier(job.company) { TierTag(tier: n) }; end }
         }.padding(.horizontal, 12).frame(height: 52).background(Color.white.opacity(jobs.pick == job.id ? 0.09 : 0)).contentShape(Rectangle()).onTapGesture { jobs.show(job.id) }
+            .contextMenu { TierPick(jobs: jobs, company: job.company) }
             .accessibilityElement(children: .combine).accessibilityAddTraits(.isButton)
     }
     private var under: String { let s = JobsModel.shelf(t), f = jobs.fact(job); return ([job.company, f.isEmpty ? job.place.replacingOccurrences(of: "India, outside Bengaluru", with: "India") : f] + (s == .new || s == .ready ? [ago(job.posted)] : [])).filter { !$0.isEmpty }.joined(separator: ", ") }
@@ -144,7 +162,13 @@ private struct Detail: View {
                     if [.new, .ready].contains(JobsModel.shelf(t)) { IconButton(icon: t.star == true ? "star.fill" : "star", name: t.star == true ? "Take the star away" : "Keep it at the top") { jobs.star(job.id) }.padding(.top, -3) }
                     if let u = URL(string: job.url), !job.url.isEmpty { LinkText(text: "Open the post") { if !jobs.isSample { NSWorkspace.shared.open(u) } }.padding(.top, 4) }
                 }
-                let l = chips; if !l.isEmpty { Flow { ForEach(l, id: \.0) { Chip(text: $0.0, color: $0.1) } } }
+                let l = chips, n = jobs.rules.tier(job.company)
+                if !l.isEmpty || n != nil {
+                    Flow {
+                        if let n { Menu { TierPick(jobs: jobs, company: job.company) } label: { Chip(text: "Tier \(n)", color: n == 1 ? Ink.link : Ink.normal) }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().help("Change the tier of \(job.company)") }
+                        ForEach(l, id: \.0) { Chip(text: $0.0, color: $0.1) }
+                    }
+                }
                 if !why.isEmpty { VStack(alignment: .leading, spacing: 7) { ForEach(why, id: \.1) { i, s, k in HStack(alignment: .firstTextBaseline, spacing: 8) { Image(systemName: i).font(.system(size: 11, weight: .semibold)).foregroundStyle(k).frame(width: 14); Text(s).font(.system(size: 13)).foregroundStyle(Ink.normal).lineLimit(3) } } }.textSelection(.enabled) }
                 if t.application != nil { HStack(spacing: 6) { tab("answers", "Answers", left.count); tab("resume", "Resume"); tab("letter", "Letter"); tab("post", "Post"); Spacer() } }
             }.padding(.horizontal, 22).padding(.top, 28).padding(.bottom, 12).layoutPriority(1)       // no fixed heights here: they would make the window grow
@@ -427,6 +451,13 @@ struct JobSettings: View {
             Setting(icon: "building.2", name: "Also search", info: "The job board of a company. It is added when it has a job you could do from India.") {
                 if jobs.work == .add { ProgressView().controlSize(.small) } else if !company.isEmpty { LinkText(text: "Add", action: add) }
                 AddBox(hint: "Add a company", name: "Also search", text: $company, add: add)
+            }
+            let l = Tiers.all.companies.filter { !$0.look.isEmpty && !r.avoids($0.name) }
+            Fold(icon: "hand.point.up.left", name: "Look yourself", says: count(l.count, "company", "companies"), open: $open) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Their sites don't let the search in. Click one to see its jobs.").font(.system(size: 12.5)).foregroundStyle(Ink.quiet)
+                    ForEach([1, 2], id: \.self) { n in Text("Tier \(n)").font(.system(size: 12, weight: .semibold)).foregroundStyle(Ink.normal).padding(.top, 2); Flow { ForEach(l.filter { $0.tier == n }) { c in ChipButton(text: c.name, icon: "arrow.up.right") { if !jobs.isSample, let u = URL(string: c.look) { NSWorkspace.shared.open(u) } } } } }
+                }
             }
         }
     }

@@ -19,8 +19,8 @@ struct Job: Codable, Identifiable, Equatable {
         (company, title) = p.count > 2 && p[0].lowercased() == name.lowercased() ? (p[0], p[1]) : (name, p.joined(separator: ", "))
         place = place.replacingOccurrences(of: " (check India is allowed)", with: "")
     }
-    /// The remote ones and the newest first, and Bengaluru at the end.
-    func order(_ now: Day = .today) -> [Int] { let a = posted.map { max(0, $0.days(to: now)) } ?? 999; return [rank == 0 ? 1 : 0, a / 7, -rank, a] }
+    /// The remote ones and the newest first, and Bengaluru at the end. A few sites don't say when: those count as three weeks old.
+    func order(_ now: Day = .today, tier: Int? = nil) -> [Int] { let a = posted.map { max(0, $0.days(to: now)) } ?? 21; return [rank == 0 ? 1 : 0, a / 7, -rank, tier ?? 9, a] }
     var form: String {
         if url.contains("jobs.ashbyhq.com/"), !url.hasSuffix("/application") { return url.components(separatedBy: "?")[0] + "/application" }
         if url.contains("jobs.lever.co/"), !url.hasSuffix("/apply") { return url.components(separatedBy: "?")[0] + "/apply" }
@@ -37,11 +37,11 @@ enum Shelf: String, CaseIterable { case new = "New", ready = "To apply", applied
 
 /// How a list is sorted. The first of each list is how it starts.
 enum Order: String, CaseIterable {
-    case best = "Best first", latest = "Latest change", next = "Next interview", followUp = "Next follow-up", answers = "Fewest to answer", newest = "Newest", pay = "Highest pay", years = "Fewest years asked", remote = "Remote first", company = "Company, A to Z"
+    case best = "Best first", tier = "Tier 1 first", latest = "Latest change", next = "Next interview", followUp = "Next follow-up", answers = "Fewest to answer", newest = "Newest", pay = "Highest pay", years = "Fewest years asked", remote = "Remote first", company = "Company, A to Z"
     static func all(_ s: Shelf) -> [Order] {
         switch s {
-        case .new: return [.best, .newest, .pay, .years, .remote, .company]
-        case .ready: return [.best, .answers, .newest, .pay, .years, .remote, .company]
+        case .new: return [.best, .tier, .newest, .pay, .years, .remote, .company]
+        case .ready: return [.best, .tier, .answers, .newest, .pay, .years, .remote, .company]
         case .applied: return [.latest, .followUp, .pay, .company]
         case .talks: return [.next, .latest, .pay, .company]
         case .past: return [.latest, .company]
@@ -89,6 +89,7 @@ struct JobRules: Codable, Equatable {
     var minimum: Int?, maxYears: Int?       // lakhs a year, and years of experience
     var roles = "", avoid: [String] = [], browser = ""
     var watch: [String] = []                // for the search: tell when these close
+    var tiers: [String: Int]?               // yours, by the company's key, and 0 for none
     var searches: [Int] { get { let l = times ?? []; return l.count == 2 ? l : [18 * 60, 22 * 60] } set { times = newValue } }
 
     /// Why a job isn't worth reading, going by what is known without reading it.
@@ -126,7 +127,9 @@ enum Pay {
 
 /// Finds a posting again from the address of its form.
 enum Link {
-    private static let numbers = [#/(?:gh_jid=|[?&]token=|greenhouse\.io/[^?]*/jobs/)(\d{5,})/#, #/(?:ashbyhq\.com|lever\.co)/[^/?#]+/([0-9a-f-]{36})/#, #/workable\.com/(?:[\w-]+/)?j/(\w+)/#]
+    private static let numbers = [#/(?:gh_jid=|[?&]token=|greenhouse\.io/[^?]*/jobs/)(\d{5,})/#, #/(?:ashbyhq\.com|lever\.co)/[^/?#]+/([0-9a-f-]{36})/#, #/workable\.com/(?:[\w-]+/)?j/(\w+)/#,
+                                  #/myworkdayjobs\.com/.*/job/(?:[^/?#]+/)?([^/?#]+_[^/?#]+)/#, #/ats\.rippling\.com/.*/jobs/([0-9a-f-]{36})/#, #/apple\.com/[\w-]+/details/([\d-]+)/#, #/amazon\.jobs/(?:[\w-]+/)?jobs/(\d+)/#, #/careers/applications/jobs/results/(\d{6,})/#,
+                                  #/careers/details/(\d+)/#, #/(?:/careers|oraclecloud\.com/.*|hcmUI/.*)/job/(\d+)/#, #/^https://jobs\.[^/]+/(?:[\w-]+/)?job/[^/]+/[^/]+/\d+/(\d+)/#]
     static func number(_ url: String) -> String? { numbers.lazy.compactMap { url.firstMatch(of: $0).map { String($0.1) } }.first }
     static func same(_ url: String, _ j: Job, form: String = "") -> Bool {
         guard let n = number(url) else { return !url.isEmpty && [j.url, form].contains { !$0.isEmpty && bare($0) == bare(url) } }
