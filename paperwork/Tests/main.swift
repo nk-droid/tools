@@ -132,11 +132,22 @@ final class Quiet: NSWindow { override var canBecomeKey: Bool { true } }
         let next = Invoice(number: 10, date: Day("2027-01-18")!, start: Day("2026-12-11")!); equal(all(next, [v]), [], "What is on another invoice isn't found again")
         equal(all(Invoice(number: 11, date: Sample.today, start: Day("2026-11-18")!), hidden: [home + "/work/slot-booking", "meeting|live session"]).map(\.name), ["Grading Portal", "Course Meetings"], "What is never suggested")
         var b = Invoice(number: 12, date: Sample.today, start: Day("2026-11-18")!); b.rows = [Row()]; _ = Finds.add(f[1], to: &b, rate: 700); check(b.rows.count == 1 && b.rows[0].rate == 700, "A blank row is used first")
+        // Rows that are there already.
+        var u = Invoice(number: 13, date: Day("2027-01-16")!, start: Day("2026-11-18")!); for x in all(u) { _ = Finds.add(x, to: &u, rate: 500) }
+        func split() -> (updates: [Update], new: [Find]) { Finds.split(all(u), u) }
+        equal(split().updates.count + split().new.count, 0, "Up to date at first"); let start = u.rows[0].hours!, was = u.rows[0].from.values.reduce(0, +)
+        for d in 1...9 { log.days["2027-01-0\(d)"] = [home + "/work/grading-portal": DayWork(minutes: 17)]; for x in split().updates { _ = Finds.add(x.find, to: &u, rate: 500) } }
+        equal(u.rows[0].hours! - start, ((was + 9 * 17 / 60) * 2).rounded() / 2 - (was * 2).rounded() / 2, "A little every day adds up to what it was, and not to half an hour each")
+        u.rows[0].hours = 40; log.days["2027-01-12"] = [home + "/work/grading-portal": DayWork(minutes: 120), home + "/work/slot-new": DayWork(minutes: 60)]; let s = split()
+        equal(s.updates.map(\.row), [u.rows[0].id], "New hours belong to their row"); equal(s.new.map(\.name), ["Worked on slot-new"], "A new project doesn't"); check((1.5...2.5).contains(s.updates[0].hours), "Two hours more"); _ = Finds.add(s.updates[0].find, to: &u, rate: 500); equal(u.rows[0].hours, 40 + s.updates[0].hours, "On top of the hours that were typed")
+        var c = Invoice(number: 14, date: Sample.today, start: Day("2026-11-18")!); func met(_ n: Int) -> [Find] { Finds.all(c, others: [], log: WorkLog(), meetings: Array(Sample.meetings.prefix(n)), roots: roots, names: [:]) }
+        _ = Finds.add(met(1)[0], to: &c, rate: 500); equal(c.rows[0].name, "Course Meetings", "One meeting"); _ = Finds.add(met(3)[0], to: &c, rate: 500); equal([c.rows[0].name, "\(c.rows[0].hours!)", "\(c.rows.count)"], ["Course Meetings (x3)", "3.5", "1"], "Later ones go into the same row, and are counted")
+        c.rows[0].name = "Course Meetings with the team"; equal(Finds.row(of: met(4)[0], in: c), nil, "With another name it can't tell"); c.rows[0].name = "course meetings"; _ = Finds.add(met(4)[0], to: &c, rate: 500); equal(c.rows[0].name, "course meetings", "A name you typed stays")
         equal(Finds.usedNames(Sample.old(), without: nil), ["Course Meetings", "Grading Portal", "Live Session", "Question Paper Review", "Emails and small tasks"], "Names used before, without the times")
     }
 
     static func model() {
-        let m = Model(); m.load(); check(m.invoices.isEmpty && m.needs.isEmpty, "Starts empty")
+        let m = Model(); m.load(); m.discard = { try? fm.removeItem(atPath: $0) }; check(m.invoices.isEmpty && m.needs.isEmpty, "Starts empty")
         let dir = tmp + "/made"; var d = Sample.details; d.folder = tmp + "/old"
         for v in Sample.old() + [Invoice(number: 8, date: Day("2026-11-18")!, start: Day("2026-10-18")!, rows: [Row(name: "First version", hours: 1)])] { write(dir + "/\(v.number)-\(v.rows.count).pdf", ""); try! Page.pdf(v, d, signature: Sample.signature).write(to: URL(fileURLWithPath: dir + "/\(v.number)-\(v.rows.count).pdf")) }
         write(dir + "/notes.pdf", "x")
@@ -162,6 +173,16 @@ final class Quiet: NSWindow { override var canBecomeKey: Bool { true } }
         let later = Model(); later.load(); equal(later.invoices.map(\.date), [.today, Day.today.adding(-9), Day.today.adding(-9)], "A draft has today's date until one is chosen")
         m.log = Sample.log; m.details.workFolders = ["~/work"]; m.invoices = []; let v = Invoice(number: 9, date: Sample.today, start: Day("2026-11-18")!, picked: true); m.invoices = [v]; m.show(v.id); equal(m.finds.count, 2, "Finds work for the open invoice"); m.addAll(); equal(m.open?.rows.count, 2, "Adds all of it")
         m.edit { $0.rows[0].name = "Grading Portal, new pages" }; m.renamed(m.open!.rows[0].id); equal(m.names[home + "/work/grading-portal"], "Grading Portal, new pages", "A project keeps the name it was given"); m.undo()
+        // A saved one stays open for changes.
+        m.details.folder = tmp + "/later"; m.addAll(); m.savePDF(); let nine = tmp + "/later/Test Invoice 09.pdf", saved = m.open!; check(!saved.isChanged && saved.saved != nil && fm.fileExists(atPath: nine), "Saved"); m.isSample = true
+        m.sync(); equal(m.note?.text, "Everything is up to date", "Nothing to sync"); equal(m.open, saved, "And nothing changed")
+        m.log.days["2026-12-15"] = [home + "/work/grading-portal": DayWork(minutes: 95)]; m.log.days["2026-12-16"] = [home + "/work/slot-booking": DayWork(minutes: 130), home + "/work/quiz": DayWork(minutes: 60)]; m.refresh()
+        equal(m.updates.map(\.hours), [2.5, 2], "New hours for a saved invoice"); equal(m.finds.map(\.name), ["Worked on quiz"], "And a new project"); m.sync()
+        equal(m.note?.text, "Added 4.5 h to 2 rows. 1 new thing below", "Says what it added"); equal(m.open!.hours, saved.hours + 4.5, "In the rows"); check(m.open!.isChanged && m.updates.isEmpty && m.finds.count == 1 && m.open!.rows.count == 2, "The new project waits to be chosen")
+        m.undo(); equal(m.open, saved, "Undone"); m.take([m.updates[0]]); equal(m.note?.text, "Added 2.5 h to Worked on slot-booking. 1 new thing below", "One row alone"); equal(m.updates.count, 1, "The other one waits")
+        m.edit { $0.date = Day("2026-12-20")! }; m.backToSaved(); check(m.open?.rows == saved.rows && m.open?.date == saved.date && !m.open!.isChanged && m.updates.count == 2, "Back to what is in the PDF"); m.undo(); check(m.open!.isChanged && m.open?.date == Day("2026-12-20"), "And that can be undone")
+        m.edit { $0.number = 19 }; m.savePDF(); check(fm.fileExists(atPath: tmp + "/later/Test Invoice 19.pdf") && !fm.fileExists(atPath: nine), "With another number, the PDF of the old one goes"); equal(OldInvoice.read(tmp + "/later/Test Invoice 19.pdf")?.total, m.open!.total, "And the new one has the new hours")
+        m.edit { $0.number = 9; $0.date = saved.date }; let old9 = Sample.old()[0]; m.invoices.append(old9); m.show(old9.id); m.sync(); check(m.updates.isEmpty && m.finds.isEmpty && m.open == old9, "One made before is left alone"); m.show(saved.id); m.isSample = false
         m.edit { $0.end = Day("2026-11-30")! }; m.edit { $0.rows = [] }; equal(m.finds.map(\.hours), [7.5], "Only work in the chosen time")
     }
 
@@ -256,7 +277,7 @@ final class Quiet: NSWindow { override var canBecomeKey: Bool { true } }
     /// Clicks and types in the real window, which is off the screen and doesn't take the keyboard.
     static func window() {
         _ = NSApplication.shared; NSApp.setActivationPolicy(.accessory); NSApp.appearance = NSAppearance(named: .darkAqua)
-        let m = Model(); Sample.fill(m, ""); m.details.folder = tmp + "/made"
+        let m = Model(); m.discard = { try? fm.removeItem(atPath: $0) }; Sample.fill(m, ""); m.details.folder = tmp + "/made"
         let w = Quiet(contentRect: NSRect(x: -20000, y: -20000, width: 1240, height: 800), styleMask: [.borderless], backing: .buffered, defer: false), v = NSHostingView(rootView: Root(model: m)); w.contentView = v; w.orderFrontRegardless(); w.makeKey()
         func spin(_ s: Double = 0.25) { RunLoop.main.run(until: Date().addingTimeInterval(s)) }
         @MainActor func send(_ t: NSEvent.EventType, _ x: Double, _ y: Double) { w.sendEvent(NSEvent.mouseEvent(with: t, location: NSPoint(x: x, y: 800 - y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!) }
@@ -271,6 +292,8 @@ final class Quiet: NSWindow { override var canBecomeKey: Bool { true } }
         click(245, 346); check(m.open!.rows.count == 4, "Added a row"); click(330, 343); type("Question papers"); click(566, 343); type("3h 15m"); check(m.open!.rows[3].name == "Question papers" && m.open!.rows[3].hours == 3.25, "Filled it in")
         let n = m.finds.count; for y in stride(from: 430.0, through: 480, by: 4) where m.finds.count == n { click(743, y) }; check(m.finds.count == n - 1 && m.open!.rows.count == 5, "Added what was found")
         click(735, 769); spin(0.5); let f = tmp + "/made/Northwind Invoice 09.pdf"; check(OldInvoice.read(f)?.total == m.open!.total && m.open!.saved != nil, "Saved the PDF")
+        m.log.days["2026-12-15"] = [home + "/work/grading-portal": DayWork(minutes: 120)]; m.refresh(); spin(); let h = m.open!.hours; click(495, m.open!.rows.firstIndex { $0.id == m.updates.first?.row }.map { 226 + 39 * Double($0) } ?? 0); check(m.open!.hours == h + 2 && m.updates.isEmpty, "Clicked the new hours of a saved invoice"); m.undo(); spin()
+        click(760, 160); check(m.open!.hours == h + 2 && m.open!.isChanged, "Synced"); click(735, 769); spin(0.5); check(OldInvoice.read(f)?.total == m.open!.total && !m.open!.isChanged, "Saved it again")
         click(90, 172); check(m.tab == .profile, "Went to Profile"); click(90, 774); check(m.tab == .settings && m.settings == .profile, "Went to Settings, to those of the profile"); click(426, 94); check(m.settings == .invoices, "And to those of invoices"); click(700, 181); type("Asha R. Rao"); check(m.details.name == "Asha R. Rao", "Changed the name on invoices")
         m.tab = .profile; Sample.profile(m.profile, "draft"); spin(); click(1060, 171); type("Booking for Courses"); check(m.profile.drafts.first?.kicker == "Booking for Courses", "Changed a draft"); click(1116, 103); check(m.profile.drafts.first?.places.contains("resume:Software.tex") == true || m.profile.shownPlace == "resume:Software.tex", "Picked another resume")
     }
