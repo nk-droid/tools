@@ -1,0 +1,226 @@
+import AppKit
+import SwiftUI
+import Combine
+
+enum Tab: String, CaseIterable { case invoices = "Invoices", profile = "Profile", settings = "Settings"
+    var icon: String { self == .invoices ? "doc.text" : self == .profile ? "person.text.rectangle" : "gearshape" }
+}
+
+/// What was just done, with a way back.
+struct Note: Equatable { var text: String, canUndo = false, isProblem = false; let id = UUID() }
+
+@MainActor final class Model: ObservableObject {
+    @Published var tab = Tab.invoices
+    @Published var details = Details() { didSet { if details != oldValue { save("details.json", details); refresh() } } }
+    @Published var invoices: [Invoice] = [] { didSet { if invoices != oldValue { save("invoices.json", invoices); refresh() } } }
+    @Published var names: [String: String] = [:] { didSet { if names != oldValue { save("names.json", names); refresh() } } }
+    @Published var hidden: Set<String> = [] { didSet { if hidden != oldValue { save("hidden.json", hidden.sorted()); refresh() } } }
+    @Published var calendars: Set<String> = [] { didSet { if calendars != oldValue { save("calendars.json", calendars.sorted()); readMeetings() } } }
+    @Published var log = WorkLog()
+    @Published var meetings: [Meeting] = []
+    @Published var finds: [Find] = []
+    @Published var openID: UUID?
+    @Published var openedFind: String?
+    @Published var note: Note?
+    @Published var reading = false
+    @Published var calendarOn = false
+    @Published var calendarRefused = false
+    @Published var signature: CGImage?
+    @Published var askDelete: UUID?
+    @Published var opensAtLogin = false
+    let profile = ProfileModel()
+    var isSample = false
+    var toggleLogin: () -> Void = {}
+    private var before: [Invoice]?, noteTimer: Timer?, readAt = Date.distantPast, links = Set<AnyCancellable>()
+
+    init() { profile.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &links) }
+
+    // MARK: Files
+
+    func load() {
+        details = Files.read("details.json", Details.self) ?? Details()
+        invoices = Files.read("invoices.json", [Invoice].self) ?? []
+        names = Files.read("names.json", [String: String].self) ?? [:]
+        hidden = Set(Files.read("hidden.json", [String].self) ?? [])
+        calendars = Set(Files.read("calendars.json", [String].self) ?? [])
+        log = Files.read("work.json", WorkLog.self) ?? WorkLog()
+        signature = (try? Data(contentsOf: Files.url("signature.png"))).flatMap(picture)
+        openID = (invoices.filter(\.isDraft).max { $0.number < $1.number } ?? newest)?.id
+        profile.load(); keepToday()
+        refresh()
+    }
+    private func save<T: Encodable>(_ name: String, _ v: T) {
+        guard !isSample else { return }
+        if !Files.write(name, v) { tell("Couldn't save. Is the disk full?", problem: true) }
+    }
+
+    // MARK: Work and meetings
+
+    var roots: [String] { details.workFolders.map(full) }
+    func readWork(_ then: @escaping () -> Void = {}) {
+        guard !reading, !isSample, Date().timeIntervalSince(readAt) > 20 else { return then() }
+        reading = true; readAt = Date()
+        let roots = roots, old = log
+        DispatchQueue.global(qos: .utility).async {
+            var l = old; l.update(roots: roots)
+            DispatchQueue.main.async { [self] in
+                reading = false
+                if l != old { log = l; if !Files.write("work.json", l) { tell("Couldn't save the work log", problem: true) } }
+                readMeetings(); profile.look(); then()
+            }
+        }
+    }
+    func readAgain() { readAt = .distantPast; readWork() }
+    /// A draft that was started last week is still about everything until today.
+    private func keepToday() { for i in invoices.indices where invoices[i].isDraft && invoices[i].picked != true && invoices[i].date < .today { invoices[i].date = .today } }
+    func readMeetings() {
+        guard !isSample else { return refresh() }
+        keepToday()
+        calendarOn = Calendars.isAllowed; calendarRefused = Calendars.wasRefused
+        let days = [open].compactMap { $0 }
+        meetings = days.flatMap { Calendars.meetings(from: $0.start, to: $0.until, chosen: calendars) }
+        refresh()
+    }
+    func connectCalendar() {
+        if Calendars.wasRefused { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars")!); return }
+        Calendars.ask { ok in
+            if ok, self.calendars.isEmpty { self.tab = .settings; self.tell("Now choose which calendars have your meetings") }
+            self.readMeetings()
+        }
+    }
+    func refresh() {
+        guard let v = open, !v.imported, v.saved == nil || v.isChanged else { if !finds.isEmpty { finds = [] }; return }
+        let f = Finds.all(v, others: invoices, log: log, meetings: meetings, roots: roots, names: names, hidden: hidden)
+        if f != finds { finds = f }
+    }
+
+    // MARK: Invoices
+
+    var sorted: [Invoice] { invoices.sorted { ($0.number, $0.date) > ($1.number, $1.date) } }
+    var newest: Invoice? { sorted.first }
+    var draft: Invoice? { sorted.first(where: \.isDraft) }
+    var open: Invoice? { openID.flatMap { id in invoices.first { $0.id == id } } }
+    /// Not before the last one is a month old.
+    var due: Day? { let l = sorted.first { !$0.isDraft }; return l.map { nextDue(after: $0.date, on: details.dueDay) } }
+
+    func show(_ id: UUID) { openID = id; tab = .invoices; openedFind = nil; askDelete = nil; readMeetings() }
+    func create() {
+        if let d = draft { return show(d.id) }
+        let last = newest
+        let v = Invoice(number: (last?.number ?? 0) + 1, date: .today, start: last?.date ?? Day.today.adding(-1, .month))
+        invoices.append(v); show(v.id)
+    }
+    /// Changes the open invoice.
+    func edit(_ f: (inout Invoice) -> Void) {
+        guard let i = invoices.firstIndex(where: { $0.id == openID }), !invoices[i].imported else { return }
+        var v = invoices[i]; f(&v)
+        if v != invoices[i] { invoices[i] = v }
+    }
+    func addRow(_ name: String = "") {
+        edit { v in
+            let r = Row(name: name, rate: details.rate)
+            if !name.isEmpty, let i = v.rows.firstIndex(where: \.isBlank) { v.rows[i].name = name } else { v.rows.append(r) }
+        }
+    }
+    func removeRow(_ id: UUID) {
+        guard let r = open?.rows.first(where: { $0.id == id }) else { return }
+        if r.isBlank { edit { $0.rows.removeAll { $0.id == id } }; return }
+        undoable("Removed \(r.name.isEmpty ? "a row" : r.name)") { edit { $0.rows.removeAll { $0.id == id } } }
+    }
+    func move(_ id: UUID, by n: Int) { edit { v in
+        guard let i = v.rows.firstIndex(where: { $0.id == id }), v.rows.indices.contains(i + n) else { return }
+        v.rows.swapAt(i, i + n)
+    } }
+    /// A project keeps the name it was given.
+    func renamed(_ id: UUID) {
+        guard let r = open?.rows.first(where: { $0.id == id }), let p = Finds.project(of: r) else { return }
+        let n = r.name.trimmingCharacters(in: .whitespaces)
+        if !n.isEmpty, n != Finds.defaultName(p) { names[p] = n }
+    }
+    func add(_ f: Find) { edit { _ = Finds.add(f, to: &$0, rate: details.rate) }; openedFind = nil }
+    func addAll() { let l = finds; undoable("Added \(count(l.count, "row"))") { for f in l { edit { _ = Finds.add(f, to: &$0, rate: details.rate) } } } }
+    /// Only the names. The hours are different every month.
+    func copyRows(_ from: Invoice) {
+        let used = Set((open?.rows ?? []).map { $0.name.lowercased() }), l = from.rows.filter { !used.contains($0.name.lowercased()) }
+        guard !l.isEmpty else { return tell("Those rows are here already") }
+        undoable("Copied \(count(l.count, "row")) from invoice \(padded(from.number)). Fill in the hours") { edit { v in v.rows.removeAll(where: \.isBlank); v.rows += l.map { Row(name: $0.name, rate: $0.rate) } } }
+    }
+    func delete(_ id: UUID) {
+        guard let v = invoices.first(where: { $0.id == id }) else { return }
+        askDelete = nil
+        undoable("Removed invoice \(padded(v.number))" + (v.saved == nil ? "" : ". Its PDF is still there")) { invoices.removeAll { $0.id == id } }
+        if openID == id { openID = newest?.id; readMeetings() }
+    }
+
+    func pdf(_ v: Invoice) -> Data { Page.pdf(v, details, signature: signature) }
+    func savePDF() {
+        guard var v = open, !v.imported else { return }
+        if let p = v.problem(others: invoices) { return tell(p, problem: true) }
+        v.rows.removeAll(where: \.isBlank)
+        let fm = FileManager.default, dir = full(details.folder), path = dir + "/" + details.fileName(v.number)
+        do {
+            try fm.createDirectory(atPath: dir, withIntermediateDirectories: true)
+            let mine = v.saved.map { full($0.file) == path } ?? false
+            if fm.fileExists(atPath: path) {
+                // A file of that name that isn't from here is left alone.
+                guard mine else { return tell("\(details.fileName(v.number)) is there already, and isn't from here", problem: true) }
+                try? fm.trashItem(at: URL(fileURLWithPath: path), resultingItemURL: nil)
+            }
+            try pdf(v).write(to: URL(fileURLWithPath: path), options: .withoutOverwriting)
+        } catch { return tell("Couldn't save the PDF in \(tilde(dir))", problem: true) }
+        v.saved = .init(at: .whole, file: tilde(path), number: v.number, date: v.date, rows: v.rows)
+        edit { $0 = v }
+        tell("Saved \((path as NSString).lastPathComponent)")
+    }
+    func reveal(_ v: Invoice) {
+        guard let f = v.saved?.file, FileManager.default.fileExists(atPath: full(f)) else { return tell("The PDF isn't there any more. Save it again", problem: true) }
+        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: full(f))])
+    }
+
+    /// Reads invoices that were made elsewhere. Numbers that exist are left alone, except that the higher of two versions wins.
+    func importOld(_ paths: [String]) -> String {
+        let read = paths.sorted().compactMap { p in OldInvoice.read(p).map { (p, $0) } }
+        var all = invoices, new = Set<Int>()
+        for (_, o) in read {
+            if let i = all.firstIndex(where: { $0.number == o.invoice.number }) {
+                if all[i].imported, o.invoice.total > all[i].total { all[i] = o.invoice; new.insert(o.invoice.number) }
+            } else { all.append(o.invoice); new.insert(o.invoice.number) }
+        }
+        let l = all.filter(\.imported).sorted { $0.number < $1.number }
+        for (a, b) in zip(l, l.dropFirst()) where b.number == a.number + 1 { if let i = all.firstIndex(where: { $0.id == b.id }) { all[i].start = a.date } }
+        invoices = all
+        if let (path, last) = read.max(by: { $0.1.invoice.number < $1.1.invoice.number }) {
+            if details.isEmpty { var d = last.details; d.folder = details.folder; d.file = details.file; d.workFolders = details.workFolders; d.dueDay = Int(last.invoice.date.text.suffix(2)) ?? 18; details = d }
+            if signature == nil, let s = OldInvoice.signature(path) { setSignature(s) }
+        }
+        if open == nil { openID = newest?.id }
+        let bad = paths.count - read.count, odd = read.flatMap(\.1.warnings)
+        return new.isEmpty && bad == 0 ? "Those invoices are here already" : "Read \(count(new.count, "invoice"))" + (bad > 0 ? ", couldn't read \(bad)" : "") + (odd.isEmpty ? "" : ". " + odd[0])
+    }
+    func setSignature(_ s: CGImage?) {
+        signature = s
+        guard !isSample else { return }
+        if let s, let d = pngData(s) { Files.write("signature.png", data: d) } else { try? FileManager.default.removeItem(at: Files.url("signature.png")) }
+    }
+
+    // MARK: Notes
+
+    func tell(_ s: String, problem: Bool = false) { before = nil; show(Note(text: s, isProblem: problem)) }
+    private func undoable(_ s: String, _ f: () -> Void) { let old = invoices; f(); before = old; show(Note(text: s, canUndo: true)) }
+    private func show(_ n: Note) {
+        note = n; noteTimer?.invalidate()
+        noteTimer = .scheduledTimer(withTimeInterval: n.canUndo ? 10 : 6, repeats: false) { [weak self] _ in MainActor.assumeIsolated { self?.note = nil } }
+    }
+    func undo() { if let b = before { invoices = b; before = nil; note = nil; if open == nil { openID = newest?.id } } }
+
+    // MARK: What needs you
+
+    /// Also read by Topside. `from` is the first day it counts.
+    struct Need: Codable, Equatable { var text: String, page: String, from: Day }
+    var needs: [Need] {
+        var l: [Need] = []
+        if let d = due { l.append(Need(text: "Invoice \(padded(draft?.number ?? (newest?.number ?? 0) + 1)) is due", page: "invoices", from: d)) }
+        return l + profile.needs
+    }
+    func current(_ now: Day = .today) -> [Need] { needs.filter { $0.from <= now } }
+}
