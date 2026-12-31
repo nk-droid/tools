@@ -42,6 +42,8 @@ Claude Code runs without any tools and answers in a fixed form, so whatever a po
 
 You can edit the headline, summary and letter, and swap the projects. The PDF is built again when you stop typing.
 
+**Save as PDF** under **Letter** makes a page with your name, your contact details from **On every application**, the greeting, the letter and your name again. It suggests a name like `Asha_Rao_Lumenfjord_Cover_Letter.pdf`, and starts in Downloads or where you saved the last one. The Chrome helper attaches the same page by itself when a form asks for a letter as a file.
+
 ## Answers
 
 Questions are filled in from three places: your details, your **standard answers** in Settings, and what Claude found in your resumes. Greenhouse, Lever and Workable show their questions in advance. Those on Ashby come in when you open the form.

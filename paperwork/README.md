@@ -37,6 +37,8 @@ The first time, open **Settings** from the Jobs page. Say what you want under **
 
 A star keeps a job on top. The plus button adds a job from a link or from its text.
 
+When a post wants the cover letter as a file, press **Save as PDF** under **Letter**. This also works after you applied.
+
 ### Filling in forms
 
 The Chrome helper works on Greenhouse, Ashby, Lever and Workable. To set it up once:
@@ -47,7 +49,7 @@ The Chrome helper works on Greenhouse, Ashby, Lever and Workable. To set it up o
 
 It fills in a form only after you press **Fill in this form**. It keeps what you typed, and leaves questions about things like gender or disability, and boxes that agree to something, for you. It never presses Submit. For a form on another site, press its button in the toolbar of Chrome, and it fills in what it recognizes.
 
-LinkedIn, Naukri, Cutshort, Instahyre, Wellfound and similar sites don't allow programs, so it doesn't work there. Copy the answers from Paperwork.
+LinkedIn, Naukri, Cutshort, Instahyre, Wellfound and similar sites don't allow programs, so it doesn't work there. Copy the answers from Paperwork, and save the letter with **Save as PDF** if they want a file.
 
 ## Invoices
 
@@ -88,7 +90,7 @@ LinkedIn doesn't allow programs to change a profile, so its text is only copied 
 | Command + N | New invoice |
 | Command + Return | Add a row |
 | Command + R | Sync |
-| Command + S | Save the PDF |
+| Command + S | Save the PDF of the invoice, or of the letter that is open |
 | Command + 1, 2, 3 | Jobs, Invoices, Profile |
 | Command + comma | Settings |
 
