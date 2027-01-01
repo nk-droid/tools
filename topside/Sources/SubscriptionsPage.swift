@@ -2,6 +2,34 @@ import SwiftUI
 
 // The Subscriptions page: trials that need a decision, other trials, what is paid for, and what was cancelled.
 
+/// What the columns of a row say.
+struct SubscriptionCells {
+    var about = "", remark = false, projects = ""       // remark: something to know, in place of the plan
+    var before = "", price = "", after = ""
+    var day = "", month = "", left = ""
+    /// Words without a period, such as "pay as you go", go over both columns of the price.
+    var words: Bool { after.isEmpty && price.first?.isLetter == true && price != "Free" && price != "No charge" }
+}
+
+/// Each column is as wide as the longest thing in it, so prices, periods and dates line up in every section.
+struct SubscriptionColumns {
+    static let day: CGFloat = 16, gap: CGFloat = 4, apart: CGFloat = 18
+    private(set) var name: CGFloat = 0, price: CGFloat = 0, every: CGFloat = 0, month: CGFloat = 0, left: CGFloat = 0
+    var cost: CGFloat { price + (every == 0 ? 0 : Self.gap + every) }
+
+    init(_ rows: [SubscriptionCells] = [], names: [String] = []) {
+        func wide(_ s: String, _ size: CGFloat, _ w: NSFont.Weight = .regular) -> CGFloat { s.isEmpty ? 0 : (s as NSString).size(withAttributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: size, weight: w)]).width.rounded(.up) + 1 }
+        func most(_ f: (SubscriptionCells) -> CGFloat) -> CGFloat { rows.map(f).max() ?? 0 }
+        func amount(_ r: SubscriptionCells) -> CGFloat { (r.before.isEmpty ? 0 : wide(r.before, 11.5) + Self.gap) + wide(r.price, 12.5, .semibold) }
+        price = most { $0.words ? 0 : amount($0) }; every = most { wide($0.after, 11.5) }; month = most { wide($0.month, 12) }; left = most { wide($0.left, 12, .semibold) }
+        // A long name only gets room that the plans and projects don't need.
+        let about = most { r in [wide(r.about, 12), r.projects.isEmpty ? 0 : 16 + wide(r.projects, 12)].filter { $0 > 0 }.reduce(0) { $0 + $1 + ($0 > 0 ? 10 : 0) } }
+        let right = max(cost, most { $0.words ? amount($0) : 0 }) + (month == 0 ? 0 : Self.apart + Self.day + Self.gap + month) + (left == 0 ? 0 : Self.apart + left) + 20
+        let room = Metrics.width - Metrics.side * 2 - 24 - SubscriptionsPlan.logo - Metrics.iconGap - Columns.gap * 2
+        name = Columns.width(names, most: max(150, room - right - about))
+    }
+}
+
 struct SubscriptionsPlan {
     static let done = "t:finished", tile = NumberTile.height, row: CGFloat = 36, logo: CGFloat = 24, chips: CGFloat = 32, empty: CGFloat = 104
     let broken: Bool, opened: Set<String>, needsLogin: Bool, writing: Bool
@@ -12,6 +40,7 @@ struct SubscriptionsPlan {
     let decide: [Subscription], trials: [Subscription], active: [Subscription], free: [Subscription], cancelled: [Subscription]
     let bill: CloudBill?, billOff: Bool, billProblem: String?, readingBill: Bool
     private let cloud: String?      // the entry the bill belongs to
+    private(set) var columns = SubscriptionColumns()
 
     init(_ store: SessionStore, _ model: BoardModel, now: Date = Date()) {
         bill = store.bill.flatMap { $0.lines.isEmpty ? nil : $0 }; billOff = store.billOff; readingBill = store.readingBill; cloud = store.cloud?.id
@@ -37,6 +66,24 @@ struct SubscriptionsPlan {
         }
         decide = pick(.decide); trials = pick(.trial); active = pick(.active); free = pick(.free); cancelled = pick(.cancelled)
         needsLogin = !model.opensAtLogin && there.contains { $0 != .free }
+        let list = groups.flatMap(\.list)
+        columns = SubscriptionColumns(list.map { cells($0, now) }, names: (list + cancelled).map(\.name))
+    }
+    /// What a row says, apart from the name.
+    func cells(_ t: Subscription, _ now: Date = Date()) -> SubscriptionCells {
+        var c = SubscriptionCells(), b = bill(t)
+        (c.before, c.price, c.after) = t.amount()
+        if let b, b.charges() { (c.before, c.price, c.after) = ("", cents(b.toPay(), b.currency), "this month") }
+        if let b { c.about = b.charges() ? "Google is charging you" : t.spending(b) }
+        else if t.overdue() || t.nextDay(now) == nil && !t.isFree { c.about = t.next(now) }
+        c.remark = !c.about.isEmpty
+        if !c.remark {
+            c.about = t.plan.caseInsensitiveCompare(c.price) == .orderedSame ? "" : t.plan      // not "Free" twice
+            c.projects = t.projects.isEmpty ? "" : ProjectNames.short(t.projects)
+        }
+        if let d = t.nextDay(now) { (c.day, c.month) = dayAndMonth(d, now: now) }
+        c.left = t.countdown(now)
+        return c
     }
     var isEmpty: Bool { all.isEmpty }
     /// The form takes the place of the list. An empty list shows it right away.
@@ -58,7 +105,7 @@ struct SubscriptionsPlan {
     func details(_ t: Subscription) -> SubscriptionDetails {
         SubscriptionDetails(t, bill: bill(t), problem: billProblem, isCloud: isCloud(t), steps: isCloud(t) && showsSteps ? [billProblem ?? "Google shares spending through an export, which is off. To turn it on:"] + BillReader.steps : [], reading: readingBill)
     }
-    var names: CGFloat { Columns.width(groups.flatMap { $0.list.map(\.name) } + cancelled.map(\.name)) }
+    var names: CGFloat { columns.name }
     func height(_ t: Subscription) -> CGFloat { Self.row + (opened.contains(t.id) ? details(t).height : 0) }
     var height: CGFloat {
         if broken { return Self.empty }
@@ -138,30 +185,38 @@ struct SubscriptionsView: View {
     private func row(_ t: Subscription, soon: Bool) -> some View {
         let open = plan.opened.contains(t.id), urgent = t.status == .active ? ChargeAlert.stage(t) != nil : soon && (t.daysLeft() ?? 0) <= 1
         let bill = plan.bill(t), pays = bill?.charges() ?? false, charging = pays || bill.flatMap { t.creditPart($0) } ?? 0 >= 0.8
-        let cost = pays ? (before: "", price: cents(bill!.toPay(), bill!.currency), after: "this month") : t.amount(), safe = t.isFree || !t.charges, missing = t.status == .active && !t.isFree && t.cost == nil
+        let safe = t.isFree || !t.charges, missing = t.status == .active && !t.isFree && t.cost == nil, c = plan.cells(t), w = plan.columns
         return VStack(spacing: 0) {
             Hover(picked: model.selected == t.id, action: { model.toggle(t.id) }) {
                 HStack(spacing: 0) {
                     LogoTile(name: t.name, size: SubscriptionsPlan.logo).padding(.trailing, Metrics.iconGap)
-                    Name(text: t.name)
-                    HStack(alignment: .firstTextBaseline, spacing: 10) {
-                        if let r = remark(t) { Text(r).foregroundStyle(charging || t.nextDay() == nil && !safe || t.overdue() ? SessionState.needsYou.color : Ink.normal) }
-                        else {
-                            if !t.plan.isEmpty { Text(t.plan).foregroundStyle(Ink.normal).layoutPriority(1) }
-                            if !open, !t.projects.isEmpty { HStack(alignment: .firstTextBaseline, spacing: 4) { Image(systemName: "folder").font(.system(size: 9.5)); Text(ProjectNames.short(t.projects)) }.foregroundStyle(Ink.quiet) }
+                    HStack(alignment: .firstTextBaseline, spacing: 0) {
+                        Name(text: t.name)
+                        HStack(alignment: .firstTextBaseline, spacing: 10) {
+                            if c.remark { Text(c.about).foregroundStyle(charging || t.nextDay() == nil && !safe || t.overdue() ? SessionState.needsYou.color : Ink.normal) }
+                            else {
+                                if !c.about.isEmpty { Text(c.about).foregroundStyle(Ink.normal).layoutPriority(1) }
+                                if !open, !c.projects.isEmpty { HStack(alignment: .firstTextBaseline, spacing: 4) { Image(systemName: "folder").font(.system(size: 9.5))
+                                    ViewThatFits(in: .horizontal) { Text(c.projects); if t.projects.count > 1 { Text("\(t.projects[0]) and \(t.projects.count - 1) more"); Text("\(t.projects.count) projects") } } }.foregroundStyle(Ink.quiet) }
+                            }
+                        }
+                        Spacer(minLength: Columns.gap)
+                        HStack(alignment: .firstTextBaseline, spacing: SubscriptionColumns.gap) {
+                            if !c.before.isEmpty { Text(c.before).font(.system(size: 11.5)).foregroundStyle(Ink.quiet) }
+                            Text(c.price).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(pays || missing ? SessionState.needsYou.color : safe ? Ink.good : t.price == nil ? Ink.normal : Ink.strong)
+                        }
+                        .fixedSize().frame(width: c.words ? w.cost : w.price, alignment: .trailing)
+                        if !c.words, w.every > 0 { Text(c.after).font(.system(size: 11.5)).foregroundStyle(Ink.quiet).fixedSize().frame(width: w.every, alignment: .leading).padding(.leading, SubscriptionColumns.gap) }
+                        if w.month > 0 {
+                            Text(c.day).foregroundStyle(Ink.quiet).fixedSize().frame(width: SubscriptionColumns.day, alignment: .trailing).padding(.leading, SubscriptionColumns.apart)
+                            Text(c.month).foregroundStyle(Ink.quiet).fixedSize().frame(width: w.month, alignment: .leading).padding(.leading, SubscriptionColumns.gap)
+                        }
+                        if w.left > 0 {
+                            Text(c.left).fontWeight(soon || urgent ? .semibold : .regular).foregroundStyle(urgent ? SessionState.needsYou.color : soon ? Ink.strong : Ink.quiet)
+                                .fixedSize().frame(width: w.left, alignment: .trailing).padding(.leading, SubscriptionColumns.apart)
                         }
                     }
                     .font(.system(size: 12))
-                    Spacer(minLength: 12)
-                    HStack(alignment: .firstTextBaseline, spacing: 4) {
-                        if !cost.before.isEmpty { Text(cost.before).foregroundStyle(Ink.quiet) }
-                        Text(cost.price).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(pays || missing ? SessionState.needsYou.color : safe ? Ink.good : t.price == nil ? Ink.normal : Ink.strong)
-                        if !cost.after.isEmpty { Text(cost.after).foregroundStyle(Ink.quiet) }
-                    }
-                    .font(.system(size: 11.5)).fixedSize()
-                    Text(t.nextDay().map { shortDay($0) } ?? "").font(.system(size: 12)).foregroundStyle(Ink.quiet).fixedSize().frame(minWidth: 48, alignment: .trailing).padding(.leading, 8)
-                    Text(t.countdown()).font(.system(size: 12, weight: soon || urgent ? .semibold : .regular)).foregroundStyle(urgent ? SessionState.needsYou.color : soon ? Ink.strong : Ink.quiet)
-                        .fixedSize().frame(minWidth: 106, alignment: .trailing)
                     chevron(open).frame(width: 12).padding(.leading, 8)
                 }
                 .lineLimit(1).monospacedDigit().padding(.horizontal, 12).frame(height: SubscriptionsPlan.row)
@@ -182,12 +237,6 @@ struct SubscriptionsView: View {
                 .padding(.leading, SubscriptionDetails.text).padding(.trailing, 12).frame(height: SubscriptionDetails.buttons)
             }
         }
-    }
-
-    /// Instead of the plan, when there is more to say than a date can.
-    private func remark(_ t: Subscription) -> String? {
-        if let b = plan.bill(t) { return b.charges() ? "Google is charging you" : t.spending(b) }
-        return t.overdue() || t.nextDay() == nil && !t.isFree ? t.next() : nil
     }
 
     @ViewBuilder private var cancelled: some View {

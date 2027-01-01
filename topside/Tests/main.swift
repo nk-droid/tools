@@ -1034,4 +1034,24 @@ MainActor.assumeIsolated {
     check(board([s("a", "storefront", .needsYou), s("b", "api", .idle)], room: 900).names == Columns.width(["storefront"]), "all sections have the same columns")
 }
 
+// The columns of the Subscriptions page.
+MainActor.assumeIsolated {
+    let now = parseDay("2027-01-02")!, after = { (n: Int) in Calendar.current.date(byAdding: .day, value: n, to: now)! }
+    check([1, 346, 364, 365, 382, -20].map { let d = dayAndMonth(after($0), now: now); return d.day + " " + d.month } == ["3 Jan", "14 Dec", "1 Jan", "2 Jan 2028", "19 Jan 2028", "13 Dec"], "a date only has a year when it isn't the next one")
+    func c(_ f: (inout SubscriptionCells) -> Void) -> SubscriptionCells { var x = SubscriptionCells(); f(&x); return x }
+    let month = c { $0.price = "₹499"; $0.after = "a month"; $0.month = "Jan"; $0.left = "tomorrow" }, year = c { $0.price = "₹10,000"; $0.after = "a year"; $0.month = "Jan 2028"; $0.left = "in 382 days" }, go = c { $0.before = "then"; $0.price = "pay as you go" }
+    let a = SubscriptionColumns([month]), b = SubscriptionColumns([year]), both = SubscriptionColumns([month, year])
+    check(both.price == b.price && both.price > a.price && both.every == a.every && both.every > b.every && both.month == b.month && both.left == max(a.left, b.left), "each column is as wide as the longest thing in it")
+    check(go.words && !month.words && !c { $0.price = "Free" }.words && SubscriptionColumns([month, go]).price == a.price, "words instead of a price don't make the prices wider")
+    let long = ["Netflix", "Cloudflare (a-long-domain.dev)"], plain = SubscriptionColumns([month, year], names: long), busy = SubscriptionColumns([month, year, c { $0.about = String(repeating: "busy ", count: 30) }], names: long)
+    check(plain.name == Columns.width(long, most: 999) && plain.name > 150 && busy.name == 150 && SubscriptionColumns([month], names: ["Jio TV"]).name == Columns.width(["Jio TV"]), "a long name gets the room that plans and projects leave")
+    let none = SubscriptionColumns([c { $0.price = "Free" }]); check(none.every == 0 && none.month == 0 && none.left == 0 && none.cost == none.price, "and an empty column takes none")
+
+    let store = SessionStore(), model = BoardModel(), list = SubscriptionList.read(Data(#"{"subscriptions":[{"name":"Mesh","plan":"free","status":"active","charges":false},{"name":"Films","plan":"Standard","renews":"2026-12-03","price":499,"currency":"INR","every":"month","projects":["a","b"]},{"name":"Lost","status":"trial","price":5}]}"#.utf8))!
+    store.subscriptions = list; let plan = SubscriptionsPlan(store, model, now: now)
+    func cells(_ n: String) -> SubscriptionCells { plan.cells(list.first { $0.name == n }!, now) }
+    check(cells("Mesh").about == "" && cells("Mesh").price == "Free" && cells("Mesh").day == "" && cells("Films").about == "Standard" && cells("Films").projects == ProjectNames.short(["a", "b"]) && cells("Films").day == "3" && cells("Films").month == "Jan" && cells("Films").left == "tomorrow", "a free plan doesn't say so twice")
+    check(cells("Lost").remark && cells("Lost").about == "End date missing" && plan.names == plan.columns.name && plan.columns.price > 0, "and what is missing takes the place of the plan")
+}
+
 print(failed == 0 ? "All passed" : "\(failed) failed"); exit(failed == 0 ? 0 : 1)

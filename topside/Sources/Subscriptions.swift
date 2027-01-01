@@ -118,6 +118,11 @@ func dayText(_ d: Date) -> String { dayFormat.string(from: d) }
 func shortDay(_ d: Date, now: Date = Date()) -> String {
     let f = DateFormatter(); f.locale = Locale(identifier: "en_GB"); f.dateFormat = abs(d.timeIntervalSince(now)) > 300 * 86400 ? "d MMM yyyy" : "d MMM"; return f.string(from: d)
 }
+/// "19" and "Jan", and the year if it isn't the next 19 January.
+func dayAndMonth(_ d: Date, now: Date = Date()) -> (day: String, month: String) {
+    let f = DateFormatter(); f.locale = Locale(identifier: "en_GB"); f.dateFormat = "d"; let day = f.string(from: d)
+    f.dateFormat = (-300...364).contains(days(from: now, to: d)) ? "MMM" : "MMM yyyy"; return (day, f.string(from: d))
+}
 /// "$10", "$9.99", "₹499"
 func money(_ v: Double, _ currency: String) -> String {
     let f = NumberFormatter(); f.locale = Locale(identifier: currency.uppercased() == "INR" ? "en_IN" : "en_US"); f.numberStyle = .currency; f.currencyCode = currency.uppercased()

@@ -201,7 +201,7 @@ One list for everything that charges a card or UPI, or will. An entry is one of 
 - **Free:** an app you use on its free plan. Nothing is charged, so there is no date, price or alert.
 - **Cancelled:** folded at the bottom, with Undo.
 
-Each row has the logo, the plan and the projects that use it, the price, and when something happens next. Something that needs attention, like a missing date, takes the place of the plan. Click it for the rest: a bar that shows how much of the paid period has passed, what it adds up to in a year (or in a month, for a yearly plan), the account, the card or UPI, and the projects.
+Each row has the logo, the plan and the projects that use it, the price, and when something happens next. A date has a year when it is more than a year away. Something that needs attention, like a missing date, takes the place of the plan. Click it for the rest: a bar that shows how much of the paid period has passed, what it adds up to in a year (or in a month, for a yearly plan), the account, the card or UPI, and the projects.
 
 The logos of about 100 well-known services come with the app, in `logos.json`, so no website is asked about what is in your list. Others show their first letter. To add one, copy its shape and colour from [Simple Icons](https://simpleicons.org), where these are from. The logos belong to their owners.
 
