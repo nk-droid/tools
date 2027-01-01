@@ -12,6 +12,7 @@ What each part does exactly. For a quick look, see the [README](../README.md).
 - [The money](#the-money)
 - [Old invoices](#old-invoices)
 - [The places of a profile](#the-places-of-a-profile)
+- [Preview](#preview)
 - [Drafts](#drafts)
 - [Updates](#updates)
 - [Approving and publishing](#approving-and-publishing)
@@ -197,6 +198,23 @@ Names count as the same when only capitals, spaces and dashes differ. A project 
 
 **Not on your profile** lists repositories in your project folders that have at least 10 commits by you, one of them in the last 4 months, and aren't mentioned anywhere.
 
+## Preview
+
+Open it with **Preview** next to **What is where**, with the name of a place there, or with the button at the top of a draft, a missing project or a removal.
+
+| Place | What you see |
+|---|---|
+| Resume | The PDF next to the `.tex` file. With a change, a new PDF that is made in a temporary folder |
+| LinkedIn | Every `.md` file in the folder, one tab each. Texts in a block have a button that copies them |
+| GitHub | `README.md`, with its links, tables, badges and pictures |
+
+- No file changes by looking. **Approve** is still the only thing that writes.
+- While you type, a resume is made again after a short pause. A longer one says so, like **3 pages, it was 2**, because it [wouldn't be taken](#approving-and-publishing).
+- The green line is for words that aren't there now. What goes away is only in the list of changes on the right.
+- Nothing is loaded from the internet. Badges are drawn by Paperwork, and other pictures from the web are only named.
+- A link to a picture, film, PDF or text opens. Any other file is only shown in the Finder.
+- The portfolio has no preview, because it's a site and looks different on every screen. Its name opens the file.
+
 ## Drafts
 
 **Write it up** starts `claude -p` without any tools, so it can't open files or run anything. It gets the README, the kinds of files, the names of the top folders, the last 120 commit titles, and one entry from each place as an example of how you write. Names of files that usually hold secrets are left out.
@@ -317,7 +335,7 @@ The program is `/Applications/Paperwork.app/Contents/MacOS/Paperwork`.
 | `--import old1.pdf old2.pdf` | Takes over old invoices |
 | `--pdf 16 file.pdf` | Writes invoice 16 to a file, without marking it as saved |
 | `--login on` or `off` | Opens at login, or not |
-| `--render file.png --tab profile --state draft` | A picture of the window with made-up data. In the settings, `-open Bank` opens that line |
+| `--render file.png --tab profile --state draft` | A picture of the window with made-up data. In the settings, `-open Bank` opens that line. `--state seeresume`, `seelinkedin` and `seegithub` show a preview, which needs `--wait 3` for a resume |
 
 The search also works without the app: `python3 Resources/jobs/finder.py some/folder run`. Its first lines say what else it does.
 

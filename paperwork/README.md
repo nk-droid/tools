@@ -90,8 +90,10 @@ Hours from sessions are marked **estimate** until you change them or click the m
 | **Doesn't agree** | A project that is missing somewhere, other dates for a job, or a PDF that is older than its source | Fix it, or say that's fine |
 | **Waiting for your OK** | Drafts by Claude Code | Edit them, choose the places, see what changes, and approve |
 | **Changed since you wrote about it** | Projects that got a lot of new work since their text was written | Have an update written, or say that's fine until it has changed a lot again |
-| **What is where** | Every project and the places it is in | Click a check to remove it there, or the cross to remove it from several places at once |
+| **What is where** | Every project and the places it is in | Click the name of a place to see it, a check to remove the project there, or the cross to remove it from several places at once |
 | **Not on your profile** | Repositories with real work in them | Write one up, or leave it out |
+
+**Preview** shows your resumes as PDFs, and your LinkedIn texts and GitHub page the way others read them. With a draft open it shows the result before you approve it: what is new has a green line next to it, and **Before** and **After** switch between the two. [How it works](docs/details.md#preview).
 
 Before a project is removed, you see every line that goes. **Remove and publish** changes the files on this Mac, makes the PDFs of your resumes again, and pushes your portfolio and GitHub profile. **Only on this Mac** leaves the publishing for later. The project's own repository stays as it is.
 
@@ -107,6 +109,7 @@ LinkedIn doesn't allow programs to change a profile. A new text is only copied f
 | Command + S | Save the PDF of the invoice, or of the letter that is open |
 | Command + 1, 2, 3 | Jobs, Invoices, Profile |
 | Command + comma | Settings |
+| Esc | Back from a preview |
 
 ## In Topside
 
