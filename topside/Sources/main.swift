@@ -919,6 +919,9 @@ if let i = args.firstIndex(of: "--render"), i + 1 < args.count {
             let x = s(["storefront", "api", "a-project-with-a-very-long-name", "website"][i % 4], ["Inference performance benchmarks for every model", "Coupons and refunds", "Fix", "Automated search"][i % 4], state == .needsYou ? asks[i % 3] : "Reading the log of the last deploy and comparing it with the one before", state, Double(420 * (i + 1) * (i + 1)), i % 2 == 0 ? .left(3700, 9000) : .overdue, by: i % 5 == 0 ? .codex : .claude)
             return Session(id: "\(i)", provider: x.provider, pid: 0, project: x.project, title: x.title, detail: x.detail, state: x.state, since: x.since, eta: x.eta, cwd: "")
         }
+        // Limits that were just reset, which have the longest numbers.
+        func full(_ five: Double?, _ week: Double?) -> Limits { Limits(fiveHour: Limit(used: 0, resets: five.map { Date().addingTimeInterval($0) }, window: 18000), weekly: Limit(used: 0, resets: week.map { Date().addingTimeInterval($0) }, window: 604800), asOf: Date()) }
+        let fresh: [Provider: Limits] = [.claude: full(17930, 604000), .codex: full(17990, 86390), .antigravity: full(nil, nil)]
         let store = SessionStore(sessions: args.contains("--crowded") ? crowd : [
             s("storefront", "Checkout redesign", "The new checkout is ready and tested on phone and desktop. Want me to push it to main, or wait until the sale ends?", .needsYou, 260),
             s("api", "Rate limits", "Ran out of Codex usage before finishing", .needsYou, 45, by: .codex),
@@ -935,7 +938,7 @@ if let i = args.firstIndex(of: "--render"), i + 1 < args.count {
             s("scripts", "Backup job", "The backup runs nightly.", .idle, 280000),
             s("maps", "Route planner", "Asked for permission: Install the map library", .needsYou, 95, by: .antigravity),
             s("reports", "Yearly charts", "Editing charts.py", .working, 200, .left(60, 400), by: .antigravity)],
-            limits: [.claude: Limits(fiveHour: Limit(used: 61, resets: Date().addingTimeInterval(9000), window: 18000),
+            limits: args.contains("--fresh") ? fresh : [.claude: Limits(fiveHour: Limit(used: 61, resets: Date().addingTimeInterval(9000), window: 18000),
                                      weekly: Limit(used: 38, resets: Date().addingTimeInterval(273700), window: 604800), asOf: Date()),
                      .codex: Limits(fiveHour: Limit(used: 100, resets: Date().addingTimeInterval(2900), window: 18000),
                                     weekly: Limit(used: 71, resets: Date().addingTimeInterval(90000), window: 604800), asOf: Date().addingTimeInterval(-1500)),

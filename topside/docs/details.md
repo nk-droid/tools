@@ -356,7 +356,7 @@ The app makes no network requests, except for the speed test and the pushes you 
 
 | Page | Options |
 |---|---|
-| Sessions | `--pending` with `--opened`, `--prompts`, `--several`, `--long`, `--offer`, `--codex`, `--antigravity`, `--other` for the limits of its other models, `--idle`, `--away` with `--times` or `--back`, `--review` with `--picked`, `--crowded` for many sessions with long names and questions, `--small` for the closed notch |
+| Sessions | `--pending` with `--opened`, `--prompts`, `--several`, `--long`, `--offer`, `--codex`, `--antigravity`, `--other` for the limits of its other models, `--idle`, `--away` with `--times` or `--back`, `--review` with `--picked`, `--fresh` for limits that were just reset, `--crowded` for many sessions with long names and questions, `--small` for the closed notch |
 | `--today`, `--week` | `--more` opens a project |
 | `--push`, commits on the Summary page | `--more`, `--asks` |
 | `--night`, Tonight | `--none`, `--running` with `--started`, `--over` with `--more`, `--battery`, `--problem`, `--missing`, `--empty`, `--only` |

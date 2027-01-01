@@ -1013,6 +1013,9 @@ MainActor.assumeIsolated {
     var extra = limits(limit(24, 1), limit(9, 50, 604800)); extra.other = .init(fiveHour: limit(52, 1), weekly: limit(88, 50, 604800))
     check(extra.otherInUse?.tighter(now)?.left(now) == 12 && LimitsCard.height(two.merging([.antigravity: extra]) { $1 }) == 86 && LimitsCard.height([.antigravity: extra]) == NumberTile.height * 2 + Metrics.gap, "the second pair of Antigravity is one line with the tighter one, and tiles of its own when it is alone")
 
+    func wide(_ s: String, _ size: CGFloat, _ w: NSFont.Weight) -> CGFloat { (s as NSString).size(withAttributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: size, weight: w)]).width }
+    check((0...100).allSatisfy { wide("\($0)%", 12, .semibold) <= LimitNumbers.percent } && (["unused", "now"] + stride(from: 60, to: 7 * 86400, by: 60).map { longTime($0) }).allSatisfy { wide($0, 11, .regular) <= LimitNumbers.reset }, "every number of a limit fits in its column")
+
     func s(_ id: String, _ p: String, _ st: SessionState, _ d: String = "x", helpers: Int = 0) -> Session {
         var x = Session(id: id, provider: .claude, pid: 0, project: p, title: "t", detail: d, state: st, since: now, cwd: "")
         x.helpers = (0..<helpers).map { BackgroundTask(kind: .agent, started: now, name: "a\($0)") }; return x

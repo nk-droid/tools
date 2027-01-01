@@ -163,10 +163,11 @@ struct LimitsCard: View {
 /// What is left, and when it is full again.
 struct LimitNumbers: View {
     let limit: Limit, now: Date
+    static let percent: CGFloat = 38, reset: CGFloat = 49      // room for "100%" and "23h 59m"
     var body: some View {
         let left = limit.left(now)
-        Text("\(left)%").font(.system(size: 12, weight: .semibold)).foregroundStyle(left < 15 ? Ink.low : Ink.strong).frame(width: 34, alignment: .trailing)
-        Text(limit.reset(now)).font(.system(size: 11)).foregroundStyle(Ink.quiet).frame(width: 46, alignment: .trailing)
+        Text("\(left)%").font(.system(size: 12, weight: .semibold)).foregroundStyle(left < 15 ? Ink.low : Ink.strong).fixedSize().frame(width: Self.percent, alignment: .trailing)
+        Text(limit.reset(now)).font(.system(size: 11)).foregroundStyle(Ink.quiet).fixedSize().frame(width: Self.reset, alignment: .trailing)
     }
 }
 
