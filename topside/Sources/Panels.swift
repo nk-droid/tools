@@ -70,20 +70,23 @@ struct TodayPlan {
     static let tiles: CGFloat = 52, line: CGFloat = 23, second: CGFloat = 14
     let loaded: Bool, yesterday: Bool
     let projects: [ProjectDay], waiting: [Session], opened: Set<String>
+    let push: PushPlan              // empty for yesterday
 
     init(_ store: SessionStore, _ model: BoardModel) {
         let today = dayStart(Date())
         loaded = store.work != nil; yesterday = model.span == .yesterday; opened = model.openedProjects
         projects = projectDays(store.work ?? [], from: yesterday ? dayStart(today.addingTimeInterval(-6 * 3600)) : today, to: yesterday ? today : .distantFuture)
         waiting = yesterday ? [] : waitingOnYou(store.work ?? [], open: store.sessions, away: store.away)
+        push = PushPlan(yesterday ? [] : store.unpushed ?? [], pushed: yesterday ? [] : store.pushed, states: store.pushStates, failed: store.pushFailed, opened: opened)
     }
+    var isEmpty: Bool { projects.isEmpty && waiting.isEmpty && push.isEmpty }
 
     static func twoLines(_ f: Finish) -> Bool { (f.text as NSString).size(withAttributes: [.font: Metrics.detailFont]).width > 543 }
     static func height(_ f: Finish) -> CGFloat { line + (twoLines(f) ? second : 0) }
     func height(_ p: ProjectDay) -> CGFloat { Metrics.row + (opened.contains(p.name) ? p.done.map(Self.height).reduce(0, +) + 8 : 0) }
     var height: CGFloat {
-        guard loaded, !projects.isEmpty || !waiting.isEmpty else { return 64 }
-        return Self.tiles + (waiting.isEmpty ? 0 : Metrics.header + waiting.map { Board.rowHeight($0, .full) }.reduce(0, +))
+        guard loaded, !isEmpty else { return 64 }
+        return Self.tiles + push.height + (waiting.isEmpty ? 0 : Metrics.header + waiting.map { Board.rowHeight($0, .full) }.reduce(0, +))
             + (projects.isEmpty ? 0 : Metrics.header + projects.map(height).reduce(0, +))
     }
 }
@@ -93,7 +96,7 @@ struct TodayView: View {
     @ObservedObject var model: BoardModel
 
     var body: some View {
-        if !plan.loaded || plan.projects.isEmpty && plan.waiting.isEmpty {
+        if !plan.loaded || plan.isEmpty {
             Text(plan.loaded ? "Nothing finished \(plan.yesterday ? "yesterday" : "yet today")" : "Reading your sessions")
                 .font(.system(size: 12.5)).foregroundStyle(Ink.quiet).frame(maxWidth: .infinity).frame(height: 64)
         } else {
@@ -107,6 +110,7 @@ struct TodayView: View {
                     Header(text: "Waiting on you", color: SessionState.needsYou.color)
                     card(Ink.alert) { Rows(sessions: plan.waiting, density: .full, tagged: tagged, selected: selected, model: model) }
                 }
+                if !plan.push.isEmpty { PushView(plan: plan.push, selected: selected, model: model) }
                 if !plan.projects.isEmpty {
                     Header(text: plan.yesterday ? "Finished yesterday" : "Finished today")
                     card { ForEach(Array(plan.projects.enumerated()), id: \.element.id) { i, p in project(p, first: i == 0) } }

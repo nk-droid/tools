@@ -127,7 +127,10 @@ struct Board {
         case .sessions:
             return (paper == nil ? [] : [Pick(id: Self.paperID) { model.openPaper() }]) + open(SessionState.allCases.filter { $0 != .idle }.flatMap(group)) + (idle.isEmpty ? [] : [Pick(id: "idle") { model.showIdle.toggle() }]) + (showIdle ? open(idle) : [])
         case .today:
-            return model.span == .week ? WeekPlan(store, model).groups.flatMap { $0.projects.map { toggle($0.id) } } : open(waiting) + TodayPlan(store, model).projects.map { toggle($0.name) }
+            return model.span == .week ? WeekPlan(store, model).groups.flatMap { $0.projects.map { toggle($0.id) } } : {
+                let p = TodayPlan(store, model)
+                return open(p.waiting) + p.push.rows.map { u in Pick(id: PushPlan.id(u)) { model.toggle(PushPlan.id(u)) } } + (p.push.folded > 0 ? [Pick(id: PushPlan.more) { model.toggle(PushPlan.more) }] : []) + p.projects.map { toggle($0.name) }
+            }()
         case .subscriptions:
             let p = SubscriptionsPlan(store, model)
             if p.showsForm { return [Pick(id: "form") { model.type(.name) }] }
@@ -878,6 +881,8 @@ final class BoardModel: ObservableObject {
     var type: (SubscriptionForm.Field) -> Void = { _ in }
     var remove: (String) -> Void = { _ in }
     var openPage: (URL) -> Void = { _ in }
+    var push: (Unpushed) -> Void = { _ in }
+    var openLine: (String, Int?) -> Void = { _, _ in }      // a file, at a line
     var putBack: (Moved) -> Void = { _ in }
     func toggle(_ project: String) { if openedProjects.remove(project) == nil { openedProjects.insert(project) } }
     @Published var stopping: [String: Date] = [:]     // servers asked to stop

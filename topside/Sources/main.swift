@@ -45,6 +45,16 @@ func madeUpPanels(_ store: SessionStore) {
                   w("storefront", .codex, [f(40, 9, "Fixed the two failing cart tests.")]),
                   w("website", .claude, [f(11, 14, "Dark mode is on every page and all tests pass.")]),
                   w("reports", .codex, [f(50, 6, "The monthly report is drafted.", "Should I send it to the finance folder?")])]
+    func c(_ l: [String], _ ago: Double) -> [Unpushed.Commit] { l.enumerated().map { i, t in .init(hash: "\(i)a7f31c\(t.count)", title: t, at: Date().addingTimeInterval(-(ago + Double(i) * 40) * 60)) } }
+    let hub = URL(string: "https://github.com/asha/storefront")
+    store.unpushed = [Unpushed(root: "/p/storefront", name: "storefront", branch: "main", remote: "origin", page: hub, follows: true, commits: c(["moved refunds to the new payment service", "added coupons at checkout", "made the order page faster", "added tests for coupons"], 12), open: 2),
+                      Unpushed(root: "/p/api", name: "api", branch: "rate-limits", remote: "origin", page: hub, isNew: true, commits: c(["added limits for each customer", "read the limits from the settings"], 45)),
+                      Unpushed(root: "/p/website", name: "website", branch: "main", remote: "origin", page: hub, follows: true, commits: c(["added dark mode to every page"], 90), behind: 3),
+                      Unpushed(root: "/p/game", name: "game", branch: "main", commits: c((1...9).map { "level \(10 - $0) is done" }, 1500)),
+                      Unpushed(root: "/p/scripts", name: "scripts", branch: "main", remote: "origin", commits: c(["cleaned up"], 90000)), Unpushed(root: "/p/notes", name: "notes", branch: "main", remote: "origin", commits: c(["first try"], 120000))]
+    store.pushStates = ["/p/storefront": .ready([PushFinding(what: "Something like a password", file: "tests/login.ts", line: 14, commit: "1a7f31c", level: .look)]), "/p/website": .ready([]), "/p/scripts": .ready([]), "/p/notes": .checking,
+                        "/p/api": .ready([PushFinding(what: "An AWS key", file: "src/config.ts", line: 12, commit: "1a7f31c"), PushFinding(what: "A private file", file: ".env", commit: "0a7f31c"), PushFinding(what: "Middle dots between words", file: "README.md", line: 3, commit: "0a7f31c", level: .style, times: 4)])]
+    store.pushed = [Pushed(root: "/p/docs", name: "docs", count: 3, server: "GitHub", page: hub)]
     func s(_ id: String, _ n: String, _ d: String, _ p: [Int], _ hours: Double) -> Server { Server(id: id, name: n, detail: d, ports: p, web: Set(p), since: Date().addingTimeInterval(-hours * 3600)) }
     var tunnel = s("t", "ngrok", "Port 5173 is open to the internet", [], 3); tunnel.isPublic = true
     var boxes = s("c", "reports", "3 containers", [3001, 5433], 220); boxes.web = [3001]; boxes.containers = ["a", "b", "c"]
@@ -160,7 +170,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.tabChanged = { [weak self] in
             guard let self else { return }
             self.stopTyping(); self.dropEmptyForm(); self.model.snoozing = nil
-            self.store.tab = self.model.tab; self.store.week = self.model.span == .week
+            self.store.tab = self.model.tab; self.store.span = self.model.span
             if sample == nil { self.store.lookAgain() }
         }
         model.testSpeed = { [weak self] in
@@ -226,12 +236,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if sample == nil { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(r.message, forType: .string) } else { self.copied = r.message }
             self.model.openSession(s)
         }
-        model.openFile = { [weak self] r, f in
+        model.openFile = { [weak self] r, f in self?.model.openLine(r.folder + "/" + f.file, f.line) }
+        model.openLine = { [weak self] path, line in
             self?.collapse()
-            let path = r.folder + "/" + f.file
             guard sample == nil, FileManager.default.fileExists(atPath: path) else { return }
-            var u = URLComponents(); u.scheme = "vscode"; u.host = "file"; u.path = path + (f.line.map { ":\($0)" } ?? "")
+            var u = URLComponents(); u.scheme = "vscode"; u.host = "file"; u.path = path + (line.map { ":\($0)" } ?? "")
             if let url = u.url, NSWorkspace.shared.urlForApplication(toOpen: url) != nil { NSWorkspace.shared.open(url) } else { NSWorkspace.shared.open(URL(fileURLWithPath: path)) }
+        }
+        model.push = { [weak self] u in
+            guard let self, self.confirmed(PushPlan.id(u)) else { return }
+            if sample == nil { self.store.push(u) } else { self.store.unpushed?.removeAll { $0.id == u.id }; self.store.pushed.append(Pushed(root: u.root, name: u.name, count: u.commits.count, server: u.server, page: u.page)) }
         }
         model.openPaper = { [weak self] in
             guard let self, let u = Paper.link(self.store.papers) else { return }
@@ -471,6 +485,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard !p.showsForm, all.count > 1 else { return false }
             model.category = all[(all.firstIndex(of: p.category)! + 1) % all.count]
             first()
+        case kVK_ANSI_P where model.tab == .today && model.selected?.hasPrefix("g:") == true:
+            let p = TodayPlan(store, model).push
+            guard let u = p.rows.first(where: { PushPlan.id($0) == model.selected }), u.remote != nil, u.behind == 0, case .ready? = p.states[u.root] else { return false }
+            if p.stops(u).isEmpty || p.isOpen(u) { model.push(u) } else { model.toggle(PushPlan.id(u)) }
         case kVK_ANSI_T where model.tab == .mac:
             model.testSpeed()
         default:
@@ -811,6 +829,16 @@ if args.contains("--dump") {
         print("  \(p.title), \(p.eta().map { "\($0)" } ?? "no time")"); p.left.forEach { print("  left: \($0)") }; p.you.forEach { print("  for you: \($0)") }
         print(String(format: "  read %d steps in %.1fs, asked in %.1fs", log.state.count, read.timeIntervalSince(t), Date().timeIntervalSince(read)))
     }
+    if args.contains("--push") {        // what isn't pushed yet and what is in it. With --dry and a name, git asks the server but sends nothing.
+        let t = Date(), repos = PushReader.repos(in: SessionStore.projectFolders(list)), t1 = Date(), l = PushReader.all(repos, names: SessionStore.aliases()), own = PushCheck.own()
+        print(String(format: "  \(repos.count) repositories found in %.1fs, read in %.1fs", t1.timeIntervalSince(t), Date().timeIntervalSince(t1)))
+        for u in l {
+            let t = Date(), hashes = u.commits.map(\.hash), known = u.remote == nil ? [:] : PushCheck.look(u.root, hashes, own: own)
+            print(String(format: "  \(u.name) \(u.branch): \(hashes.count) not on \(u.remote == nil ? "any server" : u.server)\(u.isNew ? ", a new branch" : ""), \(u.behind) newer there, \(u.open) open, newest \(shortTime(-u.at.timeIntervalSinceNow)) old, checked in %.1fs", Date().timeIntervalSince(t)))
+            if let known { for f in PushCheck.sum(hashes, known).prefix(12) { print("      \(f.level): \(f.text)  \(f.file) \(f.commit.prefix(7))") } } else { print("      couldn't be checked") }
+            if let i = args.firstIndex(of: "--dry"), i + 1 < args.count, args[i + 1] == u.name { print("      dry run: \(Pusher.run(u, dry: true) ?? "would work")") }
+        }
+    }
     if args.contains("--bill") { let t = Date(), f = BillReader.find(); print("  export: \(f.table ?? f.problem ?? "off")", f.table.map { "\(BillReader.read($0))" } ?? "", String(format: "in %.1fs", Date().timeIntervalSince(t))) }
     if args.contains("--cleanup") {
         let t = Date(), tops = SessionStore.projectFolders(list) + [CodexSessions.dir + "/worktrees"]
@@ -856,6 +884,7 @@ if let i = args.firstIndex(of: "--render"), i + 1 < args.count {
         if args.contains("--more") { model.openedProjects = ["storefront"]; model.showFolders = !args.contains("--cleanup") }
         if args.contains("--cleanup") { model.showCleanup = true; model.askStop = "l:builds:website:/website/node_modules" }
         if args.contains("--today") { model.tab = .today }
+        Metrics.maxList = args.contains("--tall") ? 1600 : Metrics.maxList
         if args.contains("--week") { model.tab = .today; model.span = .week; if args.contains("--more") { model.openedProjects = ["w:Claude:storefront"] } }
         if args.contains("--paper") { store.papers = [Paper(text: "Invoice 09 is due", page: "invoices", from: "")] + (args.contains("--several") ? [Paper(text: "x", page: "", from: "")] : []); model.selected = args.contains("--picked") ? Board.paperID : nil }
         if args.contains("--offer") { model.answersOn = false; model.offerHidden = false }
@@ -889,6 +918,11 @@ if let i = args.firstIndex(of: "--render"), i + 1 < args.count {
         if args.contains("--mac"), !args.contains("--plain") { model.askStop = "e"; model.stopping = ["a": Date(), "b": Date().addingTimeInterval(-9)] }
         if args.contains("--disk") { store.disk = Disk(free: 6.2e9, total: 494e9) }
         madeUpPanels(store)
+        if args.contains("--push") {
+            model.tab = .today
+            if args.contains("--more") { model.openedProjects = ["g:/p/storefront", "g:/p/api", PushPlan.more]; model.selected = "g:/p/storefront" }
+            if args.contains("--asks") { model.askStop = "g:/p/storefront"; store.pushFailed["/p/website"] = "GitHub didn't accept the login"; store.unpushed![2].behind = 0 }
+        }
         if args.contains("--moved") { store.moved = [Moved(project: "storefront", bytes: 3.1e9, at: Date(), items: [])]; store.leftovers?.removeFirst() }
         if args.contains("--many") { store.leftovers! += (1...14).map { Leftover(kind: .builds, project: "project \($0)", paths: ["/p\($0)/node_modules"], bytes: 7.5e7, lastUsed: Date().addingTimeInterval(-86400 * 40)) } }
         if args.contains("--subscriptions") {

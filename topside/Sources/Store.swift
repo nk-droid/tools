@@ -88,12 +88,20 @@ final class SessionStore: ObservableObject {
     @Published var kept: [Kept] = []
     @Published var moved: [Moved] = []
     @Published var moving = Set<String>()             // groups on their way to the Trash
-    var week = false                                  // the Summary page shows the week
+    var span = BoardModel.Span.today                  // what the Summary page shows
     let desk = AnswerDesk()
     private let usage = UsageReader()
     private var useAt = Date.distantPast, readingUse = false, cleanAt: Date?
     @Published var looking = false
     @Published var papers: [Paper] = []               // what Paperwork is waiting for
+    @Published var unpushed: [Unpushed]?              // projects with commits that are only here
+    @Published var pushStates: [String: PushState] = [:]       // by folder
+    @Published var pushFailed: [String: String] = [:]
+    @Published var pushed: [Pushed] = []              // in the last minutes
+    private var repos: [String] = [], reposAt = Date.distantPast, readingPushes = false, pushesAt = Date.distantPast
+    private var checked: [String: [String: [PushFinding]]] = [:]      // what is in each commit, by folder
+    private var uncheckable: [String: String] = [:]   // the newest commit there when git couldn't tell
+    private let checks = DispatchQueue(label: "push checks", qos: .utility)
     private var papersRead: (at: Date?, list: [Paper])?
     @Published var subscriptions: [Subscription]?     // nil until there is a list
     @Published var listBroken = false
@@ -410,7 +418,8 @@ final class SessionStore: ObservableObject {
         if cloud != nil, now.timeIntervalSince(billAt) > 600, now.timeIntervalSince(bill?.readAt ?? .distantPast) > (onScreen && tab == .subscriptions ? 3600 : 6 * 3600) { readBill() }
         meter.add(SpeedMeter.counts(), at: now)     // always, so the page has a number when it opens
         if onScreen, tab == .mac, meter.speed != speed { speed = meter.speed }
-        if onScreen, tab == .today, week, !readingUse, now.timeIntervalSince(useAt) > 20 {
+        if onScreen, tab == .today, span == .today { readPushes(now) }
+        if onScreen, tab == .today, span == .week, !readingUse, now.timeIntervalSince(useAt) > 20 {
             readingUse = true; useAt = now
             DispatchQueue.global(qos: .userInitiated).async {
                 let u = self.usage.load()
@@ -443,6 +452,69 @@ final class SessionStore: ObservableObject {
         }
     }
     func lookAgain() { read = [:]; refreshPanels() }
+
+    // MARK: Commits that are only here
+
+    private func readPushes(_ now: Date) {
+        guard !readingPushes, now.timeIntervalSince(pushesAt) > 8, !sessions.isEmpty else { return }
+        readingPushes = true; pushesAt = now
+        let tops = Self.projectFolders(sessions), old = now.timeIntervalSince(reposAt) > 600 ? nil : repos
+        DispatchQueue.global(qos: .userInitiated).async {
+            let repos = old ?? PushReader.repos(in: tops), list = PushReader.all(repos, names: Self.aliases())
+            DispatchQueue.main.async {
+                self.readingPushes = false
+                if old == nil { self.repos = repos; self.reposAt = now }
+                self.take(list)
+            }
+        }
+    }
+    private func take(_ list: [Unpushed]) {
+        let busy = pushStates.filter { $0.value == .pushing }
+        for u in list where self.unpushed?.first(where: { $0.id == u.id })?.head != u.head { pushFailed[u.root] = nil }
+        // One that is being pushed stays as it is until that is over.
+        let new = list.filter { busy[$0.root] == nil } + (unpushed ?? []).filter { busy[$0.root] != nil }
+        unpushed = new.sorted { ($0.at, $1.root) > ($1.at, $0.root) }
+        pushed.removeAll { $0.at.timeIntervalSinceNow < -600 }
+        var states = busy
+        for u in new where u.remote != nil && busy[u.root] == nil {
+            let known = checked[u.root] ?? [:], missing = u.commits.map(\.hash).filter { known[$0] == nil }
+            states[u.root] = missing.isEmpty ? .ready(PushCheck.sum(u.commits.map(\.hash), known)) : .checking
+            if uncheckable[u.root] == u.head { states[u.root] = .ready([Self.unchecked]) }
+            else if !missing.isEmpty, pushStates[u.root] != .checking { check(u, missing) }
+        }
+        if states != pushStates { pushStates = states }
+    }
+    private static let unchecked = PushFinding(what: "These commits couldn't be checked")
+    private func check(_ u: Unpushed, _ missing: [String]) {
+        checks.async {
+            let found = PushCheck.look(u.root, missing, own: PushCheck.own())
+            DispatchQueue.main.async {
+                if let found { self.checked[u.root, default: [:]].merge(found) { $1 } }
+                // More may have been committed in the meantime. Then this stays and the next look checks the rest.
+                let now = self.unpushed?.first { $0.id == u.id } ?? u, known = self.checked[u.root] ?? [:]
+                guard self.pushStates[u.root] == .checking else { return }
+                if found == nil { self.uncheckable[u.root] = u.head; self.pushStates[u.root] = .ready([Self.unchecked]) }
+                else if now.commits.allSatisfy({ known[$0.hash] != nil }) { self.pushStates[u.root] = .ready(PushCheck.sum(now.commits.map(\.hash), known)) }
+                else { self.pushStates[u.root] = nil; self.pushesAt = .distantPast }
+            }
+        }
+    }
+    /// Only what was checked goes out.
+    func push(_ u: Unpushed) {
+        guard case .ready? = pushStates[u.root], unpushed?.contains(where: { $0.id == u.id && $0.head == u.head }) == true else { return }
+        pushStates[u.root] = .pushing; pushFailed[u.root] = nil
+        DispatchQueue.global(qos: .userInitiated).async {
+            let problem = Pusher.run(u)
+            DispatchQueue.main.async {
+                self.pushStates[u.root] = nil; self.pushFailed[u.root] = problem
+                if problem == nil {
+                    self.unpushed?.removeAll { $0.id == u.id }
+                    self.pushed.removeAll { $0.id == u.id }; self.pushed.append(Pushed(root: u.root, name: u.name, count: u.commits.count, server: u.server, page: u.page))
+                }
+                self.pushesAt = .distantPast
+            }
+        }
+    }
 
     func testSpeed() {
         guard !testingSpeed else { return }

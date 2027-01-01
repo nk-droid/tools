@@ -50,6 +50,66 @@ do {
 }
 check(Paper.day(Date(timeIntervalSince1970: 1_800_000_000)).hasPrefix("2027-01-1"), "the day of a date")
 
+do {        // commits that are only here, with repositories and a server on this disk
+    let lab = URL(fileURLWithPath: NSTemporaryDirectory()).resolvingSymlinksInPath().path.replacingOccurrences(of: "/var/", with: "/private/var/").replacingOccurrences(of: "/private/private", with: "/private") + "/topside-push-\(getpid())", files = FileManager.default
+    defer { try? files.removeItem(atPath: lab) }
+    @discardableResult func git(_ r: String, _ a: String...) -> String {
+        let g = PushReader.git(lab + "/" + r, ["-c", "user.name=Asha Rao", "-c", "user.email=asha@example.com", "-c", "init.defaultBranch=main", "-c", "commit.gpgsign=false", "-c", "protocol.file.allow=always"] + a)
+        return String(decoding: (g?.out ?? Data()), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+    func put(_ p: String, _ s: String) { let f = lab + "/" + p; try? files.createDirectory(atPath: (f as NSString).deletingLastPathComponent, withIntermediateDirectories: true); try! Data(s.utf8).write(to: URL(fileURLWithPath: f)) }
+    func commit(_ r: String, _ m: String) { git(r, "add", "-A", "-f"); git(r, "commit", "-qm", m) }
+    for d in ["server.git", "work/shop/frontend", "work/lone", "work/deep/node_modules/x", "work/.hidden/y"] { try! files.createDirectory(atPath: lab + "/" + d, withIntermediateDirectories: true) }
+    git("server.git", "init", "-q", "--bare"); ["work/shop/frontend", "work/lone", "work/deep/node_modules/x", "work/.hidden/y"].forEach { git($0, "init", "-q") }
+    let shop = lab + "/work/shop/frontend", r = "work/shop/frontend"
+    put(r + "/a.txt", "one\n"); commit(r, "started the shop"); git(r, "remote", "add", "origin", "../../../server.git")
+    check(PushReader.repos(in: [lab + "/work"]) == [lab + "/work/lone", shop], "repositories are found, without packages and hidden folders")
+    check(PushReader.read(lab + "/work/lone") == nil, "one without commits is left out")
+    var u = PushReader.read(shop)!
+    check(u.isNew && u.commits.map(\.title) == ["started the shop"] && u.name == "shop/frontend" && u.server == "the other copy" && u.page == nil && !u.follows, "a branch that was never pushed has all its commits")
+    check(Pusher.run(u) == nil && PushReader.read(shop) == nil && git(r, "rev-parse", "--abbrev-ref", "main@{u}") == "origin/main" && git("server.git", "log", "--format=%s", "main") == "started the shop", "a push sends them, and the branch follows the one over there")
+    put(r + "/a.txt", "one\ntwo\n"); commit(r, "added two"); put(r + "/b.txt", "x"); u = PushReader.read(shop)!
+    check(!u.isNew && u.follows && u.commits.count == 1 && u.open == 1 && u.behind == 0, "then only the new one, and a file that isn't committed")
+    put(r + "/c.txt", "x\n"); commit(r, "added more"); check(Pusher.run(u) == nil && git("server.git", "log", "-1", "--format=%s", "main") == "added two" && PushReader.read(shop)?.commits.count == 1, "a commit made after the check isn't pushed with it")
+    git("work", "clone", "-q", lab + "/server.git", "other"); put("work/other/d.txt", "d\n"); commit("work/other", "from elsewhere"); git("work/other", "push", "-q", "origin", "main"); u = PushReader.read(shop)!
+    check(Pusher.run(u) == "the other copy has newer commits, pull them first" && git("server.git", "log", "-1", "--format=%s", "main") == "from elsewhere", "newer commits over there are never overwritten")
+    git(r, "fetch", "-q"); check(PushReader.read(shop)?.behind == 1, "and are noticed once they were fetched"); git(r, "-c", "pull.rebase=false", "merge", "-q", "-m", "merged", "origin/main")
+    git(r, "checkout", "-q", "-b", "feature", "--track", "origin/main"); put(r + "/e.txt", "e\n"); commit(r, "tried something"); u = PushReader.read(shop)!
+    check(u.isNew && u.branch == "feature" && Pusher.arguments(u).last == u.head + ":refs/heads/feature", "a branch that follows another one is never pushed to that one")
+    put(r + "/.git/hooks/pre-push", "#!/bin/sh\nexit 1\n"); chmod(shop + "/.git/hooks/pre-push", 0o755); check(Pusher.run(u) == "The project's own check before a push failed" && git("server.git", "branch") == "* main", "the project's own check still counts"); try! files.removeItem(atPath: shop + "/.git/hooks/pre-push")
+    git(r, "checkout", "-q", "--detach"); check(PushReader.read(shop) == nil, "without a branch there is nothing to push"); git(r, "checkout", "-q", "feature")
+    put("work/lone/a.txt", "a\n"); commit("work/lone", "kept here"); let lone = PushReader.read(lab + "/work/lone")!
+    check(lone.remote == nil && lone.commits.count == 1 && Pusher.run(lone) == "There is nowhere to push to", "a project that is only on this Mac")
+
+    // What the commits add. The made-up keys are put together here, or this file would look like it has some.
+    func p(_ url: String) -> String { let x = PushReader.place(url); return "\(x.server) \(x.page?.absoluteString ?? "")" }
+    check(p("git@github.com:asha/shop.git") == "GitHub https://github.com/asha/shop" && p("https://github.com/asha/shop") == "GitHub https://github.com/asha/shop" && p("git@github-work:asha/shop.git") == "GitHub https://github.com/asha/shop" && p("ssh://git@git.example.com:2222/asha/shop.git") == "git.example.com https://git.example.com/asha/shop" && p("https://asha@gitlab.com/a/b/c.git") == "GitLab https://gitlab.com/a/b/c", "where a repository is on the web")
+    let word = "Hk29" + "xLq8", aws = "AK" + "IAQ7Z3M9X2B8K4T1WP", hub = "gh" + "p_a8Kd02LmZx93QwErTy71UiOpAs56DfGh40Jk", key = "-----BEGIN RSA PRIV" + "ATE KEY-----", ai = "sk-" + "ant-api03-Zk29Lm4Qx81TrWb7Yc53Nv60Hd", own = PushCheck.own(Data(#"{"phone":"+91 98765 01234","pan":"ABCDE1234F","bank":"Made-up Bank\nAccount 123456789012","address":"12 Made-up Street\nPune"}"#.utf8))
+    put(r + "/src/config.ts", "// keys\nexport const a = '\(aws)'\nexport const b = 1\n"); put(r + "/.env", "PORT=3000\n"); put(r + "/.env.example", "API_KEY=your-key-here-12345\n"); commit(r, "added settings")
+    put(r + "/src/config.ts", "// keys\nexport const b = 1\n"); put(r + "/notes.txt", "one\ncall 98765-01234\npan abcde1234f\nto 1234 5678 9012\nat 12 made-up street\n"); commit(r, "took the key out again")
+    put(r + "/k.txt", "\(key)\nMIIEpAIBAAKCAQEA\n"); put(r + "/code.swift", "let r = \"\(key)\"\nlet token = \"\(hub)\"\nlet c = \"\(ai)\"\nlet password = \"forgot-password-page\"\nlet secret = \"q8Zt41LmXv90\"\nlet n = \"a \u{B7} b\"\n")
+    put(r + "/db.py", "A = 'postgres://app:\(word)@db.fernway.net:5432/shop'\nB = 'postgres://app:\(word)@localhost/shop'\nC = 'postgres://app:${PW}@db.fernway.net/shop'\nD = 'postgres://app:\\(password)@db.fernway.net/shop'\n"); commit(r, "added more \u{B7} things\n\nCo-Authored-By: Claude <noreply@anthropic.com>")
+    u = PushReader.read(shop)!; let hashes = u.commits.map(\.hash), known = PushCheck.look(shop, hashes, own: own) ?? [:], all = PushCheck.sum(hashes, known)
+    func at(_ w: String) -> [String] { all.filter { $0.what == w }.map { "\(($0.file as NSString).lastPathComponent):\($0.line ?? 0)" } }
+    check(Set(known.keys) == Set(hashes) && at("An AWS key") == ["config.ts:2"], "a key that was taken out again is still in the commits")
+    check(at("A private key") == ["k.txt:1"] && at("A GitHub token") == ["code.swift:2"] && at("An AI service key") == ["code.swift:3"], "keys and tokens are found at their line, and a search for one isn't")
+    check(at("A database address with its password") == ["db.py:1"], "a password in an address, but not on this Mac or from a setting")
+    check(at("A private file") == [".env:0"], "a file with passwords, but not its example")
+    check(at("Your phone number") == ["notes.txt:2"] && at("Your PAN") == ["notes.txt:3"] && at("Your bank account number") == ["notes.txt:4"] && at("Your address") == ["notes.txt:5"], "your own details, however they are written")
+    check(at("Something like a password") == ["code.swift:5"] && all.last?.level == .style && Set(all.filter { $0.level == .style }.map(\.text)) == ["Middle dots between words, in 2 places", "An AI tool is named as author"], "things worth a look come after that")
+    check(all.allSatisfy { !$0.text.contains("AKIA") && !$0.text.contains("98765") } && all.first?.level == .stop && all.first { $0.what == "An AWS key" }?.text == "An AWS key in config.ts:2" && all.first { $0.what == "A private file" }?.text == "A private file, .env", "it says what and where, never the key itself")
+    git(r, "checkout", "-q", "-b", "side", "HEAD~3"); put(r + "/e.txt", "side\n"); commit(r, "changed it here"); git(r, "checkout", "-q", "feature"); put(r + "/e.txt", "main\n"); commit(r, "and there"); git(r, "merge", "-q", "side"); put(r + "/e.txt", "both\nk = '\(aws)'\n"); commit(r, "joined")
+    let merge = git(r, "rev-parse", "HEAD"); check(PushCheck.look(shop, [merge], own: [])?[merge]?.map(\.text) == ["An AWS key in e.txt:2"], "also when it was added while joining two branches")
+    check(PushCheck.look(shop, ["0000000000000000000000000000000000000001"], own: []) == nil, "commits that can't be read don't count as checked")
+    _ = files.createFile(atPath: shop + "/big.bin", contents: nil); truncate(shop + "/big.bin", 60_000_000); commit(r, "added a big file"); let big = git(r, "rev-parse", "HEAD")
+    check(PushCheck.look(shop, [big], own: [])?[big] == [PushFinding(what: "60 MB", file: "big.bin", commit: big, level: .look)], "a big file")
+    check(Pusher.why("remote: error: GH013: Repository rule violations found", "GitHub") == "GitHub found a key or password in the commits" && Pusher.why("git@github.com: Permission denied (publickey).", "GitHub") == "GitHub didn't accept the login" && Pusher.why("ssh: Could not resolve hostname github.com", "GitHub") == "No connection to GitHub" && Pusher.why("remote: error: GH006: Protected branch update failed", "GitHub") == "This branch is protected on GitHub" && Pusher.why("odd", "GitHub") == "The push didn't work, try it in Terminal", "what went wrong, in plain words")
+    func one(_ n: String, _ days: Double) -> Unpushed { Unpushed(root: "/" + n, name: n, branch: "main", remote: "origin", commits: [.init(hash: n, title: n, at: Date().addingTimeInterval(-days * 86400))]) }
+    let many = (1...7).map { one("p\($0)", Double($0)) } + [one("old", 60)], few = PushPlan(many, pushed: [], states: [:], opened: []), more = PushPlan(many, pushed: [], states: [:], opened: [PushPlan.more, "g:/p1"])
+    check(few.rows.count == 5 && few.folded == 3 && few.height == Metrics.header + 5 * Metrics.row + Metrics.oneLine && more.rows.count == 8 && more.height == Metrics.header + 8 * Metrics.row + PushPlan.line + 8 + Metrics.oneLine, "many projects fit, the rest behind one line")
+    check(PushPlan([], pushed: [], states: [:], opened: []).height == 0, "and nothing takes no room")
+}
+
 check(estimate(elapsed: 10, past: [1, 2, 3]) == nil, "no estimate from too little history")
 check(estimate(elapsed: 60, past: [10, 20, 100, 160, 400, 500]) == .left(40, 440), "estimate uses only longer runs")
 check(rangeText(130, 1500) == "2 to 25m left" && rangeText(540, 7300) == "9m to 2h left" && rangeText(20, 300) == "up to 5m left"
