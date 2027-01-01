@@ -98,6 +98,14 @@ final class SessionStore: ObservableObject {
     @Published var pushStates: [String: PushState] = [:]       // by folder
     @Published var pushFailed: [String: String] = [:]
     @Published var pushed: [Pushed] = []              // in the last minutes
+    @Published var offers: [NightOffer] = []          // what could be done tonight
+    @Published var offersLoaded = false
+    @Published var night = UserDefaults.standard.data(forKey: "night").flatMap { try? JSONDecoder().decode(Night.self, from: $0) }
+    @Published var nightJobs: [NightJob] = []
+    @Published var noLineup = false
+    @Published var onBattery = false
+    @Published var startingNight = false
+    @Published var nightProblem: String?
     private var repos: [String] = [], reposAt = Date.distantPast, readingPushes = false, pushesAt = Date.distantPast
     private var checked: [String: [String: [PushFinding]]] = [:]      // what is in each commit, by folder
     private var uncheckable: [String: String] = [:]   // the newest commit there when git couldn't tell
@@ -419,6 +427,7 @@ final class SessionStore: ObservableObject {
         meter.add(SpeedMeter.counts(), at: now)     // always, so the page has a number when it opens
         if onScreen, tab == .mac, meter.speed != speed { speed = meter.speed }
         if onScreen, tab == .today, span == .today { readPushes(now) }
+        readNight(now)
         if onScreen, tab == .today, span == .week, !readingUse, now.timeIntervalSince(useAt) > 20 {
             readingUse = true; useAt = now
             DispatchQueue.global(qos: .userInitiated).async {
@@ -451,7 +460,97 @@ final class SessionStore: ObservableObject {
             }
         }
     }
-    func lookAgain() { read = [:]; refreshPanels() }
+    func lookAgain() { read = [:]; nightAt = Date(); refreshPanels() }
+
+    // MARK: Tonight
+
+    var nightHour: Int?                               // when to ask, nil for never
+    var nightSoon: () -> Void = {}
+    private(set) var nightAsk: (title: String, text: String)?
+    private var nightAt = Date.distantPast, nightRead = Date.distantPast, asking = Set<String>(), askWhenRead = false
+
+    private func readNight(_ now: Date) {
+        let shown = onScreen && tab == .today && span == .tonight
+        guard shown || now.timeIntervalSince(nightRead) > 30 else { return }
+        nightRead = now
+        if night?.isOld(now) == true { setNight(nil) }
+        let jobs = night.map { Tonight.jobs($0) } ?? []
+        if jobs != nightJobs { nightJobs = jobs }
+        if Tonight.news(night, jobs, now: now) != nil { nightSoon() }
+        if shown {
+            let none = Tonight.lineup() == nil, battery = Tonight.onBattery()
+            if noLineup != none { noLineup = none }
+            if onBattery != battery { onBattery = battery }
+            // Passing over the page shouldn't use anything.
+            if !none, work != nil, now.timeIntervalSince(nightAt) > 0.8 { findOffers() }
+        }
+        // Once an evening, and only when someone is there to answer.
+        let d = UserDefaults.standard
+        guard let evening = Tonight.evening(now, hour: nightHour), d.string(forKey: "nightAsked") != evening, night?.isOver(now) ?? true, !sessions.isEmpty, Tonight.lineup() != nil,
+              CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!) < 120 else { return }
+        d.set(evening, forKey: "nightAsked")
+        DispatchQueue.global(qos: .utility).async {
+            let w = self.day.load()
+            DispatchQueue.main.async { self.work = w; self.askWhenRead = true; self.findOffers() }
+        }
+    }
+    private func setNight(_ n: Night?) { night = n; UserDefaults.standard.set(n.flatMap { try? JSONEncoder().encode($0) }, forKey: "night") }
+
+    /// Three logs at a time. What was read stays until the session goes on.
+    private func findOffers() {
+        let l = Tonight.sessions(open: sessions, work: work ?? [], away: away, night: night).prefix(12).map { s in
+            let new = NightOffer(session: s); var o = offers.first { $0.id == new.id } ?? new
+            o.session.title = s.title; return o
+        }
+        if l != offers { offers = l }
+        if !offersLoaded { offersLoaded = true }
+        for o in offers where o.reading && !asking.contains(o.id) && asking.count < 3 {
+            if let x = [limits[o.session.provider]?.fiveHour, limits[o.session.provider]?.weekly].compactMap({ $0 }).first(where: { $0.left(Date()) == 0 }) {
+                took(o.id) { $0.reading = false; $0.problem = "\(o.session.provider.rawValue) has no usage left" + (x.resets.map { ", back in \(longTime($0.timeIntervalSinceNow))" } ?? "") }
+                continue
+            }
+            asking.insert(o.id)
+            DispatchQueue.global(qos: .userInitiated).async {
+                let r = Tonight.read(o)
+                DispatchQueue.main.async { self.asking.remove(o.id); self.took(o.id) { $0 = r }; self.findOffers() }
+            }
+        }
+        if askWhenRead, asking.isEmpty { askWhenRead = false; nightAsk = Tonight.ask(offers); if nightAsk != nil { nightSoon() } }
+    }
+    private func took(_ id: String, _ change: (inout NightOffer) -> Void) { if let i = offers.firstIndex(where: { $0.id == id }) { change(&offers[i]) } }
+
+    /// One task in Lineup for each session.
+    func startNight(_ picked: [(NightOffer, [String])]) {
+        guard !startingNight, !picked.isEmpty, let program = Tonight.lineup() else { return }
+        startingNight = true; nightProblem = nil
+        DispatchQueue.global(qos: .userInitiated).async {
+            let r = picked.map { (o, items) in (o, items.count, Tonight.add(o, items, to: program)) }
+            DispatchQueue.main.async {
+                self.startingNight = false
+                let now = Date(), old = self.night.flatMap { $0.isOver(now) ? nil : $0 }
+                let new = r.compactMap { (o, n, a) in (try? a.get()).map { Night.Task(id: $0, session: o.session.id, project: o.session.project, count: n) } }
+                for case (let o, _, .failure(let e)) in r { self.nightProblem = "\(o.session.project): \(e.text)"; break }
+                guard !new.isEmpty else { return }
+                self.setNight(Night(at: now, tasks: (old?.tasks ?? []) + new))
+                self.nightJobs = Tonight.jobs(self.night!); self.findOffers()
+                Self.openLineup(program, show: false)
+            }
+        }
+    }
+    /// Lineup is a menu bar app, so opening it shows nothing. Asked again while it runs, it shows its list.
+    static func openLineup(_ program: String, show: Bool) {
+        let app = URL(fileURLWithPath: program).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let runs = Bundle(url: app)?.bundleIdentifier.map { !NSRunningApplication.runningApplications(withBundleIdentifier: $0).isEmpty } ?? false
+        guard show || !runs else { return }
+        let c = NSWorkspace.OpenConfiguration(); c.activates = false
+        NSWorkspace.shared.openApplication(at: app, configuration: c) { _, _ in if show, !runs { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { NSWorkspace.shared.openApplication(at: app, configuration: c) } } }
+    }
+    /// What to say at the notch. Each only once.
+    func takeNightNews() -> (title: String, text: String, good: Bool)? {
+        if let n = Tonight.news(night, nightJobs) { var x = night!; x.told = true; setNight(x); return n }
+        if let a = nightAsk { nightAsk = nil; return (a.title, a.text, true) }
+        return nil
+    }
 
     // MARK: Commits that are only here
 

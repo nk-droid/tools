@@ -207,24 +207,31 @@ enum PendingReader {
         return Reader(path: path, from: size > 20_000_000 ? size - 20_000_000 : 0)
     }
 
-    /// Runs in the background. Returns `p` with the answer in it.
-    static func run(_ s: Session, _ log: Reader<PendingLog>, _ old: Pending, started: @escaping (Process) -> Void) -> Pending {
-        var p = old; p.problem = nil
-        let now = Date(), by = s.provider
-        func failed(_ why: String) -> Pending { p.problem = why; return p }
-        guard let program = Tool.path(by == .codex ? "codex" : "claude") else { return failed("\(by.rawValue) isn't installed") }
-        log.update()
-        guard !log.state.messages.isEmpty || log.state.count > 0 else { return failed("There is nothing in the log yet") }
+    struct Problem: Error { let text: String }
+    typealias Answer = (left: [String], you: [String], from: Double?, to: Double?)
+    /// One question to the tool, which sees nothing but that text.
+    static func ask(_ by: Provider, _ text: String, started: @escaping (Process) -> Void) -> Result<Answer, Problem> {
+        guard let program = Tool.path(by == .codex ? "codex" : "claude") else { return .failure(Problem(text: "\(by.rawValue) isn't installed")) }
         let fm = FileManager.default, tmp = fm.temporaryDirectory.appendingPathComponent("topside-pending-" + UUID().uuidString)
         try? fm.createDirectory(at: tmp, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         defer { try? fm.removeItem(at: tmp) }
         let rules = tmp.appendingPathComponent("schema.json"), answer = tmp.appendingPathComponent("answer.json")
         try? Data(schema.utf8).write(to: rules)
-        guard let r = Tool.run(program, arguments(by, folder: tmp.path, schemaFile: rules.path, answerFile: answer.path), input: Data(prompt(log.state, s, now: now).utf8), folder: tmp.path, seconds: 60, started: started) else { return failed("\(by.rawValue) couldn't be started") }
-        guard let a = parse(by, by == .codex ? (try? Data(contentsOf: answer)) ?? Data() : r.out) else {
-            return failed(r.timedOut ? "\(by.rawValue) took too long" : Reviewer.why(by, Reviewer.errors(by, r), what: "check"))
+        guard let r = Tool.run(program, arguments(by, folder: tmp.path, schemaFile: rules.path, answerFile: answer.path), input: Data(text.utf8), folder: tmp.path, seconds: 60, started: started) else { return .failure(Problem(text: "\(by.rawValue) couldn't be started")) }
+        if let a = parse(by, by == .codex ? (try? Data(contentsOf: answer)) ?? Data() : r.out) { return .success(a) }
+        return .failure(Problem(text: r.timedOut ? "\(by.rawValue) took too long" : Reviewer.why(by, Reviewer.errors(by, r), what: "check")))
+    }
+
+    /// Runs in the background. Returns `p` with the answer in it.
+    static func run(_ s: Session, _ log: Reader<PendingLog>, _ old: Pending, started: @escaping (Process) -> Void) -> Pending {
+        var p = old; p.problem = nil
+        let now = Date(), by = s.provider
+        log.update()
+        guard !log.state.messages.isEmpty || log.state.count > 0 else { p.problem = "There is nothing in the log yet"; return p }
+        switch ask(by, prompt(log.state, s, now: now), started: started) {
+        case .success(let a): p.at = now; p.left = a.left; p.you = a.you; p.from = a.from; p.to = a.to
+        case .failure(let e): p.problem = e.text
         }
-        p.at = now; p.left = a.left; p.you = a.you; p.from = a.from; p.to = a.to
         return p
     }
 }

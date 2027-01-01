@@ -103,9 +103,9 @@ struct Board {
         let f = model.filter
         sessions = store.sessions.filter { f == nil || $0.provider == f }
         tab = model.tab
-        panel = tab == .today ? model.span == .week ? WeekPlan(store, model).height : TodayPlan(store, model).height : tab == .mac ? MacPlan(store, model).height : tab == .subscriptions ? SubscriptionsPlan(store, model).height : nil
+        panel = tab == .today ? model.span == .week ? WeekPlan(store, model).height : model.span == .tonight ? NightPlan(store, model).height : TodayPlan(store, model).height : tab == .mac ? MacPlan(store, model).height : tab == .subscriptions ? SubscriptionsPlan(store, model).height : nil
         room = Metrics.maxList + Metrics.limitsHeight(store.limits)
-        waiting = tab == .today && model.span != .week ? TodayPlan(store, model).waiting : []
+        waiting = tab == .today && (model.span == .today || model.span == .yesterday) ? TodayPlan(store, model).waiting : []
         offer = tab == .sessions && model.offersAnswers && sessions.contains { $0.provider == .claude }
         paper = tab == .sessions ? Paper.line(store.papers) : nil
         most = Metrics.maxList - (offer ? Metrics.offer : 0) - (paper == nil ? 0 : Metrics.offer)
@@ -127,6 +127,7 @@ struct Board {
         case .sessions:
             return (paper == nil ? [] : [Pick(id: Self.paperID) { model.openPaper() }]) + open(SessionState.allCases.filter { $0 != .idle }.flatMap(group)) + (idle.isEmpty ? [] : [Pick(id: "idle") { model.showIdle.toggle() }]) + (showIdle ? open(idle) : [])
         case .today:
+            if model.span == .tonight { return NightPlan(store, model).picks(model) }
             return model.span == .week ? WeekPlan(store, model).groups.flatMap { $0.projects.map { toggle($0.id) } } : {
                 let p = TodayPlan(store, model)
                 return open(p.waiting) + p.push.rows.map { u in Pick(id: PushPlan.id(u)) { model.toggle(PushPlan.id(u)) } } + (p.push.folded > 0 ? [Pick(id: PushPlan.more) { model.toggle(PushPlan.more) }] : []) + p.projects.map { toggle($0.name) }
@@ -748,16 +749,17 @@ struct SessionList: View {
 
 /// Something worth telling: sessions are done, or can go on after a limit.
 struct Notice {
-    enum Kind { case ask, done, usage, snooze, disk, charge, bill, review, paper }
+    enum Kind { case ask, done, usage, snooze, disk, charge, bill, review, paper, night }
     let kind: Kind
     let sessions: [Session]
-    var disk: Disk?, ask: Ask?, charges: [Subscription] = [], bill: (title: String, text: String)?, review: Review?, papers: [Paper] = []
+    var disk: Disk?, ask: Ask?, charges: [Subscription] = [], bill: (title: String, text: String)?, review: Review?, papers: [Paper] = [], night: (title: String, text: String, good: Bool)?
 
-    var state: SessionState { if let review { return review.findings.isEmpty ? .finished : .needsYou }; return kind == .bill || kind == .paper || kind == .disk || kind == .ask || kind == .charge || kind == .snooze ? .needsYou : kind == .done && sessions.contains { $0.state == .needsYou } ? .needsYou : .finished }
-    var icon: String { kind == .paper ? papers.first?.icon ?? "doc.text.fill" : kind == .review ? "eyeglasses" : kind == .bill ? "cloud.fill" : kind == .disk ? "internaldrive.fill" : kind == .charge ? "creditcard.fill" : kind == .usage ? "arrow.clockwise" : kind == .snooze ? "alarm.fill" : state == .needsYou ? "exclamationmark.bubble.fill" : "checkmark" }
+    var state: SessionState { if let night { return night.good ? .finished : .needsYou }; if let review { return review.findings.isEmpty ? .finished : .needsYou }; return kind == .bill || kind == .paper || kind == .disk || kind == .ask || kind == .charge || kind == .snooze ? .needsYou : kind == .done && sessions.contains { $0.state == .needsYou } ? .needsYou : .finished }
+    var icon: String { kind == .night ? "moon.fill" : kind == .paper ? papers.first?.icon ?? "doc.text.fill" : kind == .review ? "eyeglasses" : kind == .bill ? "cloud.fill" : kind == .disk ? "internaldrive.fill" : kind == .charge ? "creditcard.fill" : kind == .usage ? "arrow.clockwise" : kind == .snooze ? "alarm.fill" : state == .needsYou ? "exclamationmark.bubble.fill" : "checkmark" }
     var title: String {
         if let disk { return disk.level == 2 ? "The disk is nearly full" : "Disk space is getting low" }
         if let bill { return bill.title }
+        if let night { return night.title }
         if kind == .paper { return Paper.note(papers).title }
         if let review { if case .failed = review.state { return "No review of \(review.project)" }; return "\(review.title) in \(review.project)" }
         if kind == .charge {
@@ -782,6 +784,7 @@ struct Notice {
         }
         if let disk { return "\(gigabytes(disk.free)) free of \(gigabytes(disk.total))" }
         if let bill { return bill.text }
+        if let night { return night.text }
         if kind == .paper { return Paper.note(papers).text }
         if let review { return review.findings.first?.title ?? (review.state == .done([]) ? "It read \(review.files) changed file\(review.files == 1 ? "" : "s")" : review.title) }
         guard sessions.count == 1 else {
@@ -850,7 +853,7 @@ final class BoardModel: ObservableObject {
     @Published var category: Category?                // and nil every category
     @Published var showFolders = false
     @Published var tab = Tab.sessions { didSet { if tab != oldValue { askStop = nil; tabChanged() } } }
-    enum Span: String, CaseIterable { case today = "Today", yesterday = "Yesterday", week = "Week" }
+    enum Span: String, CaseIterable { case today = "Today", yesterday = "Yesterday", week = "Week", tonight = "Tonight" }
     @Published var span = Span.today { didSet { if span != oldValue { openedProjects = []; tabChanged() } } }
     @Published var openedProjects = Set<String>()     // on the Summary page, showing everything
     @Published var showCleanup = false
@@ -881,6 +884,16 @@ final class BoardModel: ObservableObject {
     var type: (SubscriptionForm.Field) -> Void = { _ in }
     var remove: (String) -> Void = { _ in }
     var openPage: (URL) -> Void = { _ in }
+    @Published var chosen = Set<String>()             // what should go on tonight
+    func choose(_ o: NightOffer, _ i: Int?) {         // nil: all of the session
+        let all = o.left.indices.map { NightPlan.id(o, $0) }
+        if let i { if chosen.remove(all[i]) == nil { chosen.insert(all[i]) } } else if chosen.isSuperset(of: all) { chosen.subtract(all) } else { chosen.formUnion(all) }
+    }
+    var startNight: () -> Void = {}
+    var openLineup: () -> Void = {}
+    @Published var nightHour = UserDefaults.standard.object(forKey: "nightHour") as? Int ?? Tonight.usual {      // -1: never
+        didSet { UserDefaults.standard.set(nightHour, forKey: "nightHour") }
+    }
     var push: (Unpushed) -> Void = { _ in }
     var openLine: (String, Int?) -> Void = { _, _ in }      // a file, at a line
     var putBack: (Moved) -> Void = { _ in }
@@ -1008,6 +1021,7 @@ struct BoardView: View {
         let view = Group {
             if board.tab == .mac { MacView(plan: MacPlan(store, model), model: model) }
             else if board.tab == .subscriptions { SubscriptionsView(plan: SubscriptionsPlan(store, model), model: model) }
+            else if model.span == .tonight { TonightView(plan: NightPlan(store, model), selected: model.selected, model: model) }
             else if model.span == .week { WeekView(plan: WeekPlan(store, model), model: model) }
             else { TodayView(plan: TodayPlan(store, model), tagged: both, selected: model.selected, model: model) }
         }
@@ -1108,6 +1122,11 @@ struct BoardView: View {
                     Button(model.opensAtLogin ? "Don't open at login" : "Open at login") { model.toggleLogin() }
                     Toggle("Answer Claude's prompts here", isOn: Binding(get: { model.answersOn }, set: { model.setAnswers($0) }))
                     Toggle("Check what is left by itself", isOn: $model.checksPending)
+                    Picker("Ask what goes on at night", selection: $model.nightHour) {
+                        Text("Never").tag(-1)
+                        ForEach(Tonight.hours, id: \.self) { h in Text("At \(h == 0 ? "midnight" : Tonight.name(h))").tag(h) }
+                    }
+                    .pickerStyle(.menu)
                     if let p = model.problem { Text(p) }
                     Divider()
                     if model.answersOn { Toggle("Alert when Claude asks something", isOn: $model.askAlerts) }

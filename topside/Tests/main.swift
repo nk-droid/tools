@@ -50,6 +50,59 @@ do {
 }
 check(Paper.day(Date(timeIntervalSince1970: 1_800_000_000)).hasPrefix("2027-01-1"), "the day of a date")
 
+do {        // what goes on at night
+    let now = Date(timeIntervalSince1970: 1_800_000_000), cal = Calendar.current, files = FileManager.default
+    func at(_ h: Int, _ day: Int = 0) -> Date { cal.date(byAdding: .day, value: day, to: cal.date(bySettingHour: h, minute: 10, second: 0, of: now)!)! }
+    func s(_ id: String, _ state: SessionState, _ ago: Double, _ change: (inout Session) -> Void = { _ in }) -> Session { var x = Session(id: id, pid: 1, project: id, title: "T", detail: "", state: state, since: now.addingTimeInterval(-ago * 3600), cwd: "/p/" + id); change(&x); return x }
+    func w(_ id: String, _ ago: Double, running: Bool = false, cwd: String = "/p/w") -> Work { Work(id: id, provider: .codex, project: id, title: "W", cwd: cwd, inVSCode: false, done: [Finish(at: now.addingTimeInterval(-ago * 3600), took: 90, text: "x", question: nil)], running: running) }
+    let open = [s("done", .finished, 2), s("busy", .working, 1), s("asks", .needsYou, 3), s("old", .idle, 30), s("away", .idle, 1) { $0.away = Away(at: now) }, s("prompt", .needsYou, 1) { $0.waiting = true }, s("tmp", .finished, 1) { $0.cwd = "/private/tmp/x" }]
+    let work = [w("done", 2), w("closed", 5), w("long ago", 26), w("still", 1, running: true), w("put away", 1), w("busy", 2)]
+    func ids(_ n: Night?) -> [String] { Tonight.sessions(open: open, work: work, away: ["put away": Away(at: now)], night: n, now: now).map(\.id) }
+    check(ids(nil) == ["done", "asks", "closed"], "sessions that stopped within a day, also closed ones, newest first")
+    check(ids(Night(at: now, tasks: [.init(id: "1", session: "asks", project: "asks", count: 1)])) == ["done", "closed"] && ids(Night(at: now.addingTimeInterval(-4 * 3600), tasks: [.init(id: "1", session: "asks", project: "asks", count: 1)])).contains("asks"), "one that was handed over comes back when it did something new")
+
+    var o = NightOffer(session: open[2], folder: "/p/asks", left: ["Write the tests", "Update the README"], you: ["Push it"], background: "THE LOG", log: "/log.jsonl", reading: false)
+    let text = Tonight.task(o, ["Write the tests"])
+    check(text.contains("1. Write the tests\n") && !text.contains("README") && text.contains("only in /p/asks") && text.contains("Don't push") && text.contains("THE LOG") && text.contains("/log.jsonl") && text.contains("Claude"), "the task has only what was ticked, the rules and the log")
+    check(Tonight.arguments(o, o.left, file: "F") == ["add", "--in", "/p/asks", "--with", "claude", "--title", "asks: Write the tests, and 1 more", "--file", "F", "--may", "auto", "--tonight"], "how Lineup gets it")
+    o.session.provider = .codex; check(Tonight.arguments(o, [o.left[0]], file: "F").contains("careful") && Tonight.title(o, [o.left[0]]) == "asks: Write the tests", "Codex stays in its sandbox"); o.session.provider = .claude
+
+    let lab = NSTemporaryDirectory() + "topside-night-\(getpid())"; defer { try? files.removeItem(atPath: lab) }
+    func put(_ p: String, _ t: String) { let f = lab + "/" + p; try? files.createDirectory(atPath: (f as NSString).deletingLastPathComponent, withIntermediateDirectories: true); try! Data(t.utf8).write(to: URL(fileURLWithPath: f)) }
+    check(Tonight.lineup(lab) == nil, "without Lineup there is nothing to start")
+    put("lineup", "#!/bin/sh\n[ \"$3\" = /p/asks ] || { echo \"There is no folder $3\" >&2; exit 1; }\nwhile [ $# -gt 0 ]; do [ \"$1\" = --file ] && cp \"$2\" \"$(dirname $0)/got\"; shift; done\necho '{\"id\":\"n1\",\"state\":\"waiting\"}'\n"); chmod(lab + "/lineup", 0o755); put("command-path", lab + "/lineup\n")
+    func added(_ o: NightOffer) -> String { switch Tonight.add(o, ["Write the tests"], to: Tonight.lineup(lab) ?? "") { case .success(let id): return id; case .failure(let e): return e.text } }
+    check(added(o) == "n1" && (try? String(contentsOfFile: lab + "/got", encoding: .utf8)) == text, "a task is handed over")
+    o.folder = "/gone"; check(added(o) == "There is no folder /gone", "and what Lineup says against it is passed on"); o.folder = "/p/asks"
+
+    let ms = Int(now.timeIntervalSince1970 * 1000)
+    put("tasks/a/task.json", #"{"id":"a","title":"shop: Write the tests","state":"done","folder":"/p","text":"x","provider":"claude","worked":2460.5,"commits":2,"finished":\#(ms),"result":"**The tests are there.**\n\nDone:\n- 14 tests\n\nFor you: say which one to keep"}"#)
+    put("tasks/b/task.json", #"{"id":"b","title":"api: Fix it","state":"running","folder":"/p","text":"x","provider":"codex","startedAt":\#(ms)}"#); put("inbox/c/request.json", "{}")
+    var night = Night(at: at(23), tasks: [.init(id: "a", session: "1", project: "shop", count: 1), .init(id: "b", session: "2", project: "api", count: 1), .init(id: "c", session: "3", project: "docs", count: 1), .init(id: "gone", session: "4", project: "x", count: 1)])
+    var jobs = Tonight.jobs(night, lab)
+    check(jobs.map(\.id) == ["a", "b", "c"] && jobs.map(\.line) == ["The tests are there.", "Fix it", "Waiting"] && jobs[1].started == now && jobs[0].commits == 2, "tasks are read from Lineup, without removed ones")
+    check(jobs[0].lines.map(\.text) == ["Done", "14 tests", "For you", "Say which one to keep"] && jobs[0].lines.map(\.isName) == [true, false, true, false], "the result in lines")
+    check(night.morning == cal.date(bySettingHour: 8, minute: 0, second: 0, of: at(23, 1)) && Night(at: at(3), tasks: []).morning == cal.date(bySettingHour: 8, minute: 0, second: 0, of: at(3)), "the morning after, also for a start after midnight")
+    check(Tonight.news(night, jobs, now: at(2, 1)) == nil && !night.isOver(at(7, 1)) && Tonight.news(night, jobs, now: at(8, 1)).map { "\($0)|\($1)|\($2)" } == "Last night: 1 done, 1 still working, 1 waiting|shop: The tests are there.|true", "in the morning it says how it went")
+    jobs = [jobs[0], { var x = jobs[1]; x.state = .needsYou; x.note = "It wasn't allowed to push"; return x }()]
+    check(Tonight.news(night, jobs, now: at(2, 1)).map { "\($0)|\($1)|\($2)" } == "Tonight: 1 done, 1 needs you|api: It wasn't allowed to push|false", "or sooner, once everything has ended")
+    night.told = true; check(Tonight.news(night, jobs, now: at(9, 1)) == nil && !night.isOld(at(19, 1)) && night.isOld(at(21, 1)), "and only once. In the evening the list is gone")
+    check((try? JSONDecoder().decode(Night.self, from: JSONEncoder().encode(night))) == night, "it is remembered")
+
+    check(Tonight.evening(at(2), hour: 3) == nil && Tonight.evening(at(3), hour: 3) != nil && Tonight.evening(at(5), hour: 3) == Tonight.evening(at(3), hour: 3) && Tonight.evening(at(6), hour: 3) == nil && Tonight.evening(at(3), hour: nil) == nil, "it asks from the chosen hour on, for three hours")
+    check(Tonight.evening(at(23), hour: 23) == Tonight.evening(at(1, 1), hour: 23) && Tonight.evening(at(23), hour: 23) != Tonight.evening(at(23, 1), hour: 23), "once an evening, across midnight")
+    check(Tonight.ask([o, NightOffer(session: open[0], you: ["x"], reading: false)]).map { "\($0)|\($1)" } == "2 things can go on tonight|asks" && Tonight.ask([NightOffer(session: open[0], you: ["x"], reading: false)]) == nil, "only when something can be done without you")
+
+    let store = SessionStore(), model = BoardModel(), rest = NightOffer(session: open[0], reading: false)
+    store.offers = [o, rest]; store.offersLoaded = true
+    var plan = NightPlan(store, model)
+    check(plan.tasks == 0 && plan.rest == "Nothing left in done" && plan.height == NightPlan.bar + 8 + Metrics.oneLine + 3 * NightPlan.line + 7 + Metrics.oneLine, "nothing is ticked at first")
+    model.choose(o, 1); plan = NightPlan(store, model); check(plan.tasks == 1 && plan.rows[0].chosen == [1], "one thing can be ticked"); model.choose(o, nil); check(NightPlan(store, model).rows[0].chosen == [0, 1], "or all of a session"); model.choose(o, nil); check(NightPlan(store, model).tasks == 0, "and nothing again")
+    check(plan.picks(model).map(\.id) == [NightPlan.start, NightPlan.id(o), NightPlan.id(o, 0), NightPlan.id(o, 1)], "the arrow keys go through what can be ticked")
+    var again = o; again.session.since = now; model.choose(o, 0); store.offers = [again]; check(NightPlan(store, model).tasks == 0, "a tick doesn't stay when the session went on")
+    store.offers = []; check(NightPlan(store, model).height == 64 && NightPlan(store, model).rest == "No session stopped in the last day", "nothing to do")
+}
+
 do {        // commits that are only here, with repositories and a server on this disk
     let lab = URL(fileURLWithPath: NSTemporaryDirectory()).resolvingSymlinksInPath().path.replacingOccurrences(of: "/var/", with: "/private/var/").replacingOccurrences(of: "/private/private", with: "/private") + "/topside-push-\(getpid())", files = FileManager.default
     defer { try? files.removeItem(atPath: lab) }

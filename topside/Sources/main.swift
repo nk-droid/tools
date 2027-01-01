@@ -153,6 +153,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if notice.kind == .bill { self.expand(); self.model.tab = .subscriptions; if let id = self.store.cloud?.id { self.model.openedProjects.insert(id) }; return }
             if notice.kind == .review { self.expand(); self.model.selected = notice.sessions.first?.id; return }
             if notice.kind == .charge { self.expand(); self.model.tab = .subscriptions; self.model.openedProjects.formUnion(notice.charges.prefix(1).map(\.id)); return }
+            if notice.kind == .night { self.expand(); self.model.tab = .today; self.model.span = .tonight; return }
             if notice.kind == .paper { self.morph { self.model.notice = nil }; if let u = Paper.link(notice.papers) { if sample == nil { if !NSWorkspace.shared.open(u) { NSSound.beep() } } else { self.openedPaper = u } }; return }
             if notice.ask != nil, let s = notice.sessions.first { self.morph { self.model.notice = nil }; Opener.open(s); return }
             let list = notice.sessions
@@ -166,6 +167,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         store.reviewed = { [weak self] s, r in self?.doneReviews.append((s, r)); self?.startNotices() }
         store.chargeSoon = { [weak self] in self?.startNotices() }
         store.paperSoon = { [weak self] in self?.startNotices() }
+        store.nightSoon = { [weak self] in self?.startNotices() }
         store.diskLow = { [weak self] in self?.lowDisk = $0; self?.startNotices() }
         model.tabChanged = { [weak self] in
             guard let self else { return }
@@ -243,6 +245,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             var u = URLComponents(); u.scheme = "vscode"; u.host = "file"; u.path = path + (line.map { ":\($0)" } ?? "")
             if let url = u.url, NSWorkspace.shared.urlForApplication(toOpen: url) != nil { NSWorkspace.shared.open(url) } else { NSWorkspace.shared.open(URL(fileURLWithPath: path)) }
         }
+        model.startNight = { [weak self] in
+            guard let self else { return }
+            let picked = NightPlan(self.store, self.model).rows.filter { !$0.chosen.isEmpty }.map { r in (r.offer, r.chosen.sorted().map { r.offer.left[$0] }) }
+            guard !picked.isEmpty else { NSSound.beep(); return }
+            self.model.chosen = []
+            if sample == nil { self.store.startNight(picked) } else { self.store.offers.removeAll { o in picked.contains { $0.0.id == o.id } }; self.store.nightJobs += picked.map { NightJob(id: $0.0.id, project: $0.0.session.project) } }
+        }
+        model.openLineup = { [weak self] in self?.collapse(); if sample == nil, let p = Tonight.lineup() { SessionStore.openLineup(p, show: true) } }
+        sinks.append(model.$nightHour.sink { [weak self] h in self?.store.nightHour = h < 0 ? nil : h })
         model.push = { [weak self] u in
             guard let self, self.confirmed(PushPlan.id(u)) else { return }
             if sample == nil { self.store.push(u) } else { self.store.unpushed?.removeAll { $0.id == u.id }; self.store.pushed.append(Pushed(root: u.root, name: u.name, count: u.commits.count, server: u.server, page: u.page)) }
@@ -609,6 +620,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let b = store.dueBill(), model.chargeAlerts, !model.expanded {
             store.toldBill(b.keys); show(Notice(kind: .bill, sessions: [], bill: (b.title, b.text))); return
         }
+        if !model.expanded, let n = store.takeNightNews() { show(Notice(kind: .night, sessions: [], night: n)); return }
         let papers = store.newPapers()
         if !papers.isEmpty, model.paperAlerts, !model.expanded {
             store.told(papers); show(Notice(kind: .paper, sessions: [], papers: papers)); return
@@ -630,7 +642,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func show(_ n: Notice) {
         morph(to: Board.noticeSize(n, notch: model.notch)) { model.notice = n }
         shown += 1
-        hideNotice(shown, after: n.ask == nil && n.kind != .charge && n.kind != .bill && n.kind != .paper ? 12 : 30)
+        hideNotice(shown, after: n.ask == nil && n.kind != .charge && n.kind != .bill && n.kind != .paper && n.kind != .night ? 12 : 30)
     }
 
     private var shown = 0
@@ -829,6 +841,15 @@ if args.contains("--dump") {
         print("  \(p.title), \(p.eta().map { "\($0)" } ?? "no time")"); p.left.forEach { print("  left: \($0)") }; p.you.forEach { print("  for you: \($0)") }
         print(String(format: "  read %d steps in %.1fs, asked in %.1fs", log.state.count, read.timeIntervalSince(t), Date().timeIntervalSince(read)))
     }
+    if args.contains("--night") {       // what could go on tonight. Asks a small model about each session, and starts nothing.
+        let l = Tonight.sessions(open: list, work: DayReader().load(), away: [:], night: nil)
+        for s in l.prefix(8) {
+            let t = Date(), o = Tonight.read(NightOffer(session: s))
+            print("  \(s.project), \(s.title), stopped \(shortTime(-s.since.timeIntervalSinceNow)) ago, in \(o.folder.replacingOccurrences(of: home, with: "~")), \(o.problem ?? "read in \(shortTime(-t.timeIntervalSinceNow))")"); o.left.forEach { print("    left: \($0)") }; o.you.forEach { print("    for you: \($0)") }
+            if args.contains("--text"), !o.left.isEmpty { print(Tonight.task(o, o.left).prefix(2500)); print(Tonight.arguments(o, o.left, file: "FILE")) }
+        }
+        print("  Lineup: \(Tonight.lineup() ?? "not built"), on battery: \(Tonight.onBattery())")
+    }
     if args.contains("--push") {        // what isn't pushed yet and what is in it. With --dry and a name, git asks the server but sends nothing.
         let t = Date(), repos = PushReader.repos(in: SessionStore.projectFolders(list)), t1 = Date(), l = PushReader.all(repos, names: SessionStore.aliases()), own = PushCheck.own()
         print(String(format: "  \(repos.count) repositories found in %.1fs, read in %.1fs", t1.timeIntervalSince(t), Date().timeIntervalSince(t1)))
@@ -918,6 +939,23 @@ if let i = args.firstIndex(of: "--render"), i + 1 < args.count {
         if args.contains("--mac"), !args.contains("--plain") { model.askStop = "e"; model.stopping = ["a": Date(), "b": Date().addingTimeInterval(-9)] }
         if args.contains("--disk") { store.disk = Disk(free: 6.2e9, total: 494e9) }
         madeUpPanels(store)
+        if args.contains("--night") {
+            model.tab = .today; model.span = .tonight; store.offersLoaded = true; store.onBattery = args.contains("--battery"); store.noLineup = args.contains("--missing")
+            func o(_ i: Int, _ left: [String], _ you: [String], reading: Bool = false, problem: String? = nil) -> NightOffer { NightOffer(session: store.sessions[i], folder: "/p/" + store.sessions[i].project, left: left, you: you, reading: reading, problem: problem) }
+            store.offers = [o(0, ["Write the tests for coupons", "Update the README with the new payment service", "Make the order page faster on phones"], ["Decide whether the old checkout can go", "Push to main"]), o(1, ["Finish the limits for each customer", "Read the limits from the settings"], []), o(5, [], ["Approve the deploy of dark mode"]), o(6, [], []), o(7, [], [], reading: args.contains("--reading"), problem: args.contains("--problem") ? "Claude has no usage left, back in 2h 10m" : nil)]
+            if !args.contains("--none") { model.chosen = [NightPlan.id(store.offers[0], 0), NightPlan.id(store.offers[0], 1), NightPlan.id(store.offers[1], 0), NightPlan.id(store.offers[1], 1)] }
+            if args.contains("--empty") { store.offers = args.contains("--reading") ? [store.offers[4]] : [] ; store.offersLoaded = args.contains("--reading") || args.contains("--looked") }
+            if args.contains("--running") || args.contains("--over") {
+                let over = args.contains("--over"); store.night = Night(at: Date().addingTimeInterval(over ? -86400 * 0.9 : -3600), tasks: [])
+                var a = NightJob(id: "1", project: "storefront"), b = NightJob(id: "2", project: "api"), c = NightJob(id: "3", project: "website")
+                a.title = "storefront: Write the tests for coupons, and 1 more"; a.state = .done; a.worked = 2460; a.commits = 2; a.result = "The coupons have tests and the README describes the new payment service.\n\nDone:\n- 14 tests for coupons, all of them pass\n- README: refunds, test cards and the two new settings\n\nNot done:\n- The order page on phones. It needs the real photos, which aren't in the project.\n\nFor you: decide whether an expired coupon should say so, or just not count. I let it say so."
+                b.title = "api: Finish the limits for each customer"; b.state = over ? .needsYou : .running; b.note = "It wasn't allowed to start the database"; b.worked = over ? 700 : 0; b.started = Date().addingTimeInterval(-500)
+                c.state = over ? .done : .waiting; c.result = "The links are checked, and two were broken."; c.worked = over ? 340 : 0
+                store.nightJobs = [a, b, c]; if args.contains("--more") { model.openedProjects = ["j:1"] }
+                if args.contains("--only") { store.offers = [] }
+            }
+            if args.contains("--picked") { model.selected = NightPlan.id(store.offers[0], 1) }
+        }
         if args.contains("--push") {
             model.tab = .today
             if args.contains("--more") { model.openedProjects = ["g:/p/storefront", "g:/p/api", PushPlan.more]; model.selected = "g:/p/storefront" }
@@ -961,6 +999,7 @@ if let i = args.firstIndex(of: "--render"), i + 1 < args.count {
         else if args.contains("--notice"), args.contains("--cloud") { model.expanded = false; model.notice = Notice(kind: .bill, sessions: [], bill: BillAlert.due(store.cloud!, store.bill!, told: []).map { ($0.title, $0.text) }) }
         else if args.contains("--notice"), args.contains("--subscriptions") { model.expanded = false; model.notice = Notice(kind: .charge, sessions: [], charges: [store.subscriptions![args.contains("--yearly") ? 5 : 0]]) }
         else if args.contains("--notice"), args.contains("--paper") { model.expanded = false; model.notice = Notice(kind: .paper, sessions: [], papers: args.contains("--work") ? [Paper(text: "4.5 h of new work for invoice 09", page: "invoices", from: "", detail: "Ticket Shop, Seat Map")] : [Paper(text: "3 applications to check, and 2 new jobs fit you", page: "jobs", from: "", title: "Time to apply")]) }
+        else if args.contains("--notice"), args.contains("--night") { model.expanded = false; model.notice = Notice(kind: .night, sessions: [], night: args.contains("--over") ? ("Last night: 2 done, 1 needs you", "api: It wasn't allowed to start the database", false) : ("5 things can go on tonight", "storefront, api", true)) }
         else if args.contains("--notice"), args.contains("--away") { model.expanded = false; model.notice = Notice(kind: .snooze, sessions: [store.sessions.first { $0.id == "blog" }!]) }
         else if args.contains("--notice") { model.expanded = false; model.notice = Notice(kind: args.contains("--done") ? .done : .usage, sessions: [store.sessions[args.contains("--done") ? 5 : 1]]) }
         let plain = args.contains("--plain")       // only the board, for the README
