@@ -30,7 +30,9 @@ When the board was opened with the pointer, typing still goes to the app in fron
 
 **Sessions**
 
-- **The list:** Limits at the top, then sessions by state. Click a row to go to its window. For Antigravity, see [Antigravity](#antigravity). Idle sessions stay folded into one line. When there are too many sessions to fit, what is left goes first, then working rows shrink to one line, then agents are only counted, and after that the list scrolls.
+- **Limits:** One tile for each tool, with how much of the 5-hour and weekly limit is left and when it is full again. The top right corner only says something when it matters: that the limit runs out before then, when a used up one is back, or how old the numbers are. With one tool, each limit has its own tile.
+- **The list:** Sessions by state, one line each: the project, what it is about and what it is doing, the logo of the tool, and the time. A session that needs you has a second line, so its question fits. If there is a story before the question and no room for both, only the question shows. Point at a row to read all of it, and click it to go to its window. The logos are left out while every session is from the same tool. For Antigravity, see [Antigravity](#antigravity).
+- **Many sessions:** Idle ones stay folded into one line. When the rest doesn't fit, what is left goes first, then only two agents are listed for each session, then agents are only counted and every session has one line, and after that the list scrolls.
 - **Answering:** When Claude asks for permission, the row shows the exact command or change with Allow and Deny. When it asks a question, the row shows the choices. A note drops out of the notch too. See [Answering from the notch](#answering-from-the-notch).
 - **Snooze and Remove:** Point at a session that needs you to take it off the list, for a while or until it does something new. See [Snooze and remove](#snooze-and-remove).
 - **What is left:** Under a session at work is what it still has to do and what waits for you, and **Pending** shows all of it, also for a session that stopped. See [What is left](#what-is-left).
@@ -48,7 +50,7 @@ When the board was opened with the pointer, typing still goes to the app in fron
 
 - **CPU, GPU and memory:** How busy this Mac is, with the last two minutes as a graph and the temperature of the chip. Click one for the six apps that use the most. See [CPU, GPU and memory](#cpu-gpu-and-memory).
 - **Network:** How much is going down and up right now, for all apps together. Click the speed test for the most your connection can do. See [Network speed](#network-speed).
-- **Disk:** Free space and the three biggest folders. Click the card to see more, and a folder to see it in Finder.
+- **Disk:** Free space and the three biggest folders. Click the row to see more, and a folder to see it in Finder.
 - **Cleanup:** Old project copies and build folders, with the space each would free. Point at a row to move it to the Trash, which needs a second click. See [Cleanup](#cleanup).
 - **Servers:** Every program and container project that listens on a port, with how long it has run. Click a port to open it in the browser. A program with more than four shows the first three, and **11 more** opens the rest. Point at a row to stop it, which needs a second click. Shared ports and tunnels that open a port to the internet are marked. Databases installed on the Mac can't be stopped here.
 
@@ -138,7 +140,7 @@ Conversations of the Antigravity app, its editor (Antigravity IDE) and its comma
 
 - **Which ones show:** those that did something in the last day, while Antigravity runs, also in the background. It doesn't say which conversations are open, so they can't go away when you close them. Agents are listed under the conversation that started them.
 - **Click** brings the app to the front, or opens the project's folder in the editor. Antigravity has no link to one conversation.
-- **Limits:** Gemini models have a 5-hour and a weekly limit, and Claude and GPT models in Antigravity have two of their own. The second pair gets a line once any of it is used. A session that ran out is checked against the pair its model uses. **Week** counts only Gemini models.
+- **Limits:** Gemini models have a 5-hour and a weekly limit, and Claude and GPT models in Antigravity have two of their own. The second pair shows once any of it is used: as one line with the limit that has less left, or as tiles of its own when only Antigravity is shown. A session that ran out is checked against the pair its model uses. **Week** counts only Gemini models.
 - **Not there:** answering prompts, **Pending** and **Tonight**.
 - **Updates:** asking for the limits would also make `agy` look for a newer version of itself and install it. Topside turns that off for its own question.
 
@@ -159,7 +161,7 @@ Each request in the tools' own files is weighed by its tokens and the model's pr
 Topside looks for git projects in the folders under your home folder that hold projects with an open session, 5 levels deep. The list of projects is made again after 10 minutes, and their state is read while the page is open.
 
 - **What counts:** commits on the branch that is checked out and that aren't on the server as of the last fetch or push. Commits on other branches aren't listed. Topside doesn't fetch by itself.
-- **The list:** up to five projects with a commit in the last 30 days. The rest is behind one line. Click a row to see what was found, the commits, and how many files aren't committed.
+- **The list:** up to five projects with a commit in the last 30 days. The rest is behind one line. A row shows the last commit, or what was found, and the branch if it isn't `main` or `master`. Click it to see what was found, the commits, and how many files aren't committed.
 - **Only on this Mac:** the project has no server to push to.
 - **GitHub has 3 newer:** pull those first. There is no button for it, because the two may not fit together.
 
@@ -199,7 +201,7 @@ One list for everything that charges a card or UPI, or will. An entry is one of 
 - **Free:** an app you use on its free plan. Nothing is charged, so there is no date, price or alert.
 - **Cancelled:** folded at the bottom, with Undo.
 
-Each row has the logo, what happens next, the price and how long that takes. Click it for the rest: a bar that shows how much of the paid period has passed, what it adds up to in a year (or in a month, for a yearly plan), the account, the card or UPI, and the projects.
+Each row has the logo, the plan and the projects that use it, the price, and when something happens next. Something that needs attention, like a missing date, takes the place of the plan. Click it for the rest: a bar that shows how much of the paid period has passed, what it adds up to in a year (or in a month, for a yearly plan), the account, the card or UPI, and the projects.
 
 The logos of about 100 well-known services come with the app, in `logos.json`, so no website is asked about what is in your list. Others show their first letter. To add one, copy its shape and colour from [Simple Icons](https://simpleicons.org), where these are from. The logos belong to their owners.
 
@@ -354,7 +356,7 @@ The app makes no network requests, except for the speed test and the pushes you 
 
 | Page | Options |
 |---|---|
-| Sessions | `--pending` with `--opened`, `--prompts`, `--several`, `--long`, `--offer`, `--codex`, `--antigravity`, `--other` for the limits of its other models, `--idle`, `--away` with `--times` or `--back`, `--review` with `--picked`, `--small` for the closed notch |
+| Sessions | `--pending` with `--opened`, `--prompts`, `--several`, `--long`, `--offer`, `--codex`, `--antigravity`, `--other` for the limits of its other models, `--idle`, `--away` with `--times` or `--back`, `--review` with `--picked`, `--crowded` for many sessions with long names and questions, `--small` for the closed notch |
 | `--today`, `--week` | `--more` opens a project |
 | `--push`, commits on the Summary page | `--more`, `--asks` |
 | `--night`, Tonight | `--none`, `--running` with `--started`, `--over` with `--more`, `--battery`, `--problem`, `--missing`, `--empty`, `--only` |
