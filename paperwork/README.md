@@ -6,9 +6,9 @@
 
 - **Jobs:** finds new ones every evening, and Claude Code prepares a resume, a letter and answers for the best. You check them, and only you press Submit.
 - **Invoices:** finds what you worked on from your Claude Code and Codex sessions, commits and calendar, puts it on the next invoice with a click, tells you each evening what is new, and reminds you when one isn't paid.
-- **Profile:** when a new project belongs on your portfolio, resumes, LinkedIn and GitHub, or one that is there has grown a lot, Claude Code writes the words. Nothing changes until you approve them.
+- **Profile:** when a new project belongs on your portfolio, resumes, LinkedIn and GitHub, or one that is there has grown a lot, Claude Code writes the words. You see how each place will look, and nothing changes until you approve it.
 
-![A job is prepared, two questions are answered, the resume and letter are checked, and it moves to Applied](docs/jobs.gif)
+![The list is narrowed to the last 3 days, a job is prepared, two questions are answered, the resume and letter are checked, and it moves to Applied](docs/jobs.gif)
 
 <sub>The pictures on this page are drawn with a made-up person, client, companies and projects.</sub>
 
@@ -80,7 +80,7 @@ Every evening at 8, or when you choose in Settings, it looks at your work by its
 
 Hours from sessions are marked **estimate** until you change them or click the mark. They are never rounded up to reach your usual hours.
 
-![Found work goes on an invoice and the PDF is saved early, later hours are synced into it, it is marked as sent, a project is written up for the portfolio, and another one is removed](docs/paperwork.gif)
+![Found work goes on an invoice and the PDF is saved early, later hours are synced into it, it is marked as sent, a project is written up and previewed on the resume and the LinkedIn text, and another one is removed](docs/paperwork.gif)
 
 ## Profile
 
