@@ -114,17 +114,4 @@ Alerts wait until someone is at the Mac. Each kind can be turned off in the gear
 
 ## More
 
-[How it works, in detail](docs/details.md):
-[the pages](docs/details.md#the-pages),
-[answering from the notch](docs/details.md#answering-from-the-notch),
-[second opinions](docs/details.md#second-opinion),
-[commits that aren't pushed](docs/details.md#not-pushed-yet),
-[tonight](docs/details.md#tonight),
-[subscriptions](docs/details.md#subscriptions),
-[the Google Cloud bill](docs/details.md#google-cloud-bill),
-[cleanup](docs/details.md#cleanup),
-[where the data comes from](docs/details.md#where-the-data-comes-from),
-[known gaps](docs/details.md#known-gaps) and
-[checking it](docs/details.md#checking-it).
-
-Topside is one of my [tools](../README.md).
+[Topside in detail](docs/details.md) explains every part, where the numbers come from, and what it can't do.

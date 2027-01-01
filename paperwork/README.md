@@ -142,21 +142,4 @@ The first time, a note also drops out of the notch: **Time to apply** after a se
 
 ## More
 
-[How it works, in detail](docs/details.md):
-[finding jobs](docs/details.md#finding-jobs),
-[preparing an application](docs/details.md#preparing-an-application),
-[the Chrome helper](docs/details.md#the-chrome-helper),
-[how hours are found](docs/details.md#how-hours-are-found),
-[the page](docs/details.md#the-page),
-[sending](docs/details.md#sending),
-[old invoices](docs/details.md#old-invoices),
-[the places of a profile](docs/details.md#the-places-of-a-profile),
-[drafts](docs/details.md#drafts),
-[updates](docs/details.md#updates),
-[approving and publishing](docs/details.md#approving-and-publishing),
-[reminders](docs/details.md#reminders),
-[the data folder](docs/details.md#the-data-folder),
-[the command line](docs/details.md#the-command-line) and
-[checking it](docs/details.md#checking-it).
-
-Paperwork is one of my [tools](../README.md).
+[Paperwork in detail](docs/details.md) explains every part, from finding jobs to sending an invoice.

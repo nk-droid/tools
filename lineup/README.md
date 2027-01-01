@@ -79,15 +79,4 @@ Lineup status --json
 
 ## More
 
-[How it works, in detail](docs/details.md):
-[permissions](docs/details.md#permissions),
-[allowing a refused action](docs/details.md#allowing-a-refused-action),
-[limits](docs/details.md#limits),
-[what goes first](docs/details.md#what-goes-first),
-[when something goes wrong](docs/details.md#when-something-goes-wrong),
-[the command line](docs/details.md#the-command-line),
-[the data folder](docs/details.md#the-data-folder),
-[known gaps](docs/details.md#known-gaps) and
-[checking it](docs/details.md#checking-it).
-
-Lineup is one of my [tools](../README.md).
+[Lineup in detail](docs/details.md) explains how a task runs, what it is allowed to do, and what Lineup can't do.
