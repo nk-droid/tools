@@ -47,7 +47,7 @@ enum Metrics {
     static func twoLines(_ s: Session) -> Bool {
         s.state == .needsYou && (s.detail as NSString).size(withAttributes: [.font: detailFont]).width > 553
     }
-    static func limitsHeight(_ l: [Provider: Limits]) -> CGFloat { l.isEmpty ? 0 : 38 + 24 * CGFloat(l.count) }
+    static func limitsHeight(_ l: [Provider: Limits]) -> CGFloat { l.isEmpty ? 0 : 38 + 24 * CGFloat(l.count + l.values.filter { $0.otherInUse != nil }.count) }
 }
 
 /// A prompt on the board: what a session wants to do or asks, and how tall that is.
@@ -214,31 +214,38 @@ struct NotchShape: Shape {
 }
 
 
-/// Both limits of both tools in one table.
+/// Both limits of every tool in one table.
 struct LimitsCard: View {
     let limits: [Provider: Limits]
+    private var names: CGFloat { limits[.antigravity] == nil ? 44 : 80 }
 
     var body: some View {
         let now = Date()
         card {
             HStack(spacing: 22) {
-                Color.clear.frame(width: 44, height: 1)
+                Color.clear.frame(width: names, height: 1)
                 ForEach(["5-hour limit", "Weekly limit"], id: \.self) { n in HStack { Text(n); Spacer(); Text("resets in") } }
             }
             .font(.system(size: 10.5)).foregroundStyle(Ink.quiet).frame(height: 18)
             ForEach(Provider.allCases, id: \.self) { p in
                 if let l = limits[p] {
-                    let age = now.timeIntervalSince(l.asOf)
-                    HStack(spacing: 22) {
-                        Text(p.rawValue).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Ink.strong).frame(width: 44, alignment: .leading)
-                        LimitCell(name: "5-hour", limit: l.fiveHour); LimitCell(name: "Weekly", limit: l.weekly)
+                    let old = now.timeIntervalSince(l.asOf) > 600 ? "From \(shortTime(now.timeIntervalSince(l.asOf))) ago" : ""
+                    row(Text(p.rawValue).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Ink.strong), l, old).help(old)
+                    if let o = l.otherInUse {
+                        row(Text("Claude, GPT").font(.system(size: 12)).foregroundStyle(Ink.quiet), o, old).help("Claude and GPT models in Antigravity have limits of their own" + (old.isEmpty ? "" : ".\n" + old))
                     }
-                    .frame(height: 24).opacity(age > 600 ? 0.6 : 1).help(age > 600 ? "From \(shortTime(age)) ago" : "")
                 }
             }
         }
         .padding(.horizontal, 12).padding(.top, 9).padding(.bottom, 11)
         .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Ink.card))
+    }
+    private func row(_ name: Text, _ l: Limits, _ old: String) -> some View {
+        HStack(spacing: 22) {
+            name.frame(width: names, alignment: .leading)
+            LimitCell(name: "5-hour", limit: l.fiveHour); LimitCell(name: "Weekly", limit: l.weekly)
+        }
+        .frame(height: 24).opacity(old.isEmpty ? 1 : 0.6)
     }
 }
 
@@ -254,7 +261,7 @@ struct LimitCell: View {
                 Text("\(left)%").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(left < 15 ? Ink.low : Ink.strong).frame(width: 40, alignment: .trailing)
                 // At this pace it would be used up before the reset.
                 Text(out.map { "out in \($0)" } ?? reset(limit, now)).font(.system(size: 11)).foregroundStyle(out == nil ? Ink.quiet : SessionState.needsYou.color)
-                    .frame(width: 76, alignment: .trailing)
+                    .frame(width: 84, alignment: .trailing)
                     .help(out.map { "May run out in \($0). Resets in \(reset(limit, now))." } ?? "")
             } else { Text("no data").font(.system(size: 11)).foregroundStyle(Ink.quiet); Spacer() }
         }
@@ -314,7 +321,7 @@ struct AwayButtons: View {
                     .buttonStyle(.plain).accessibilityLabel("Don't snooze")
             } else {
                 if model.tab == .sessions, session.canCheck, !opened { button("Pending", "E", "Reads the log and lists what is left, and what waits for you.\nUses a little of your \(session.provider.rawValue) limits") { model.openPending(session) } }
-                if model.tab == .sessions, session.canReview { button("Review", "V", "\(session.provider == .claude ? "Codex" : "Claude") reads the uncommitted changes, or the last day's commits if there are none, and reports real problems.\nIt can use a good part of your \(session.provider == .claude ? "Codex" : "Claude") 5-hour limit") { model.review(session) } }
+                if model.tab == .sessions, session.canReview { button("Review", "V", "\(session.provider.reviewer.rawValue) reads the uncommitted changes, or the last day's commits if there are none, and reports real problems.\nIt can use a good part of your \(session.provider.reviewer.rawValue) 5-hour limit") { model.review(session) } }
                 if session.state == .needsYou { button("Snooze", "S", "Hide it for a while") { model.snoozing = session.id } }
                 if session.state == .needsYou { button("Remove", "R", "Off this list until the session does something new" + (session.ask == nil ? "" : ".\nClaude keeps waiting in its window")) { model.putAway(session, nil) } }
             }
@@ -339,7 +346,7 @@ struct AwayButtons: View {
 struct SessionRow: View {
     let session: Session
     let density: Density
-    let tagged: Bool        // both tools are on the list
+    let tagged: Bool        // several tools are on the list
     var picked = false      // with the arrow keys
     var review: Review?
     var pending: Pending?
@@ -848,7 +855,7 @@ final class BoardModel: ObservableObject {
     @Published var expanded = false
     @Published var notch = CGSize(width: 185, height: 33)
     @Published var opensAtLogin = false
-    @Published var filter: Provider?                  // nil shows both tools
+    @Published var filter: Provider?                  // nil shows every tool
     @Published var kind: SubscriptionForm.Kind?       // nil shows every subscription
     @Published var category: Category?                // and nil every category
     @Published var showFolders = false
@@ -948,10 +955,12 @@ final class BoardModel: ObservableObject {
 }
 
 extension SessionStore {
+    /// The ones with a session.
+    var tools: Set<Provider> { Set(sessions.map(\.provider)) }
     /// The lowest limit, when little of it is left.
     var lowLimit: Int? {
         let now = Date()
-        return limits.values.flatMap { [$0.fiveHour, $0.weekly] }.compactMap { $0?.left(now) }.min().flatMap { $0 < 15 ? $0 : nil }
+        return limits.values.flatMap { [$0.fiveHour, $0.weekly, $0.other?.fiveHour, $0.other?.weekly] }.compactMap { $0?.left(now) }.min().flatMap { $0 < 15 ? $0 : nil }
     }
     /// Trials on their last day to cancel, or past it.
     var urgentTrials: Int { (subscriptions ?? []).filter { ChargeAlert.stage($0) ?? 0 >= 4 }.count }
@@ -1068,7 +1077,7 @@ struct BoardView: View {
         .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Ink.card))
     }
 
-    private var both: Bool { Set(store.sessions.map(\.provider)).count > 1 }
+    private var both: Bool { store.tools.count > 1 }
 
     private func content(_ board: Board) -> some View {
         VStack(spacing: 0) {
@@ -1105,8 +1114,8 @@ struct BoardView: View {
     private var controls: some View {
         HStack(spacing: 4) {
             Spacer(minLength: 0)
-            if model.tab == .sessions && both {
-                Options(items: [("All", model.filter == nil, { model.filter = nil })] + Provider.allCases.map { p in (p.rawValue, model.filter == p, { model.filter = p }) })
+            if model.tab == .sessions, both || model.filter != nil {
+                Options(items: [("All", model.filter == nil, { model.filter = nil })] + Provider.allCases.filter { store.tools.contains($0) || model.filter == $0 }.map { p in (p.rawValue, model.filter == p, { model.filter = p }) })
             } else if model.tab == .today {
                 Options(items: BoardModel.Span.allCases.map { s in (s.rawValue, model.span == s, { model.span = s }) })
             } else if model.tab == .subscriptions {

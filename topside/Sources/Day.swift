@@ -6,7 +6,7 @@ struct Finish { var at: Date, took: Double, text: String, question: String? }
 /// What a session did over the last two days.
 struct Work {
     var id: String, provider: Provider, project: String, title: String, cwd: String, inVSCode: Bool
-    var done: [Finish], running: Bool
+    var done: [Finish], running: Bool, app = ""
 }
 
 struct ProjectDay: Identifiable {
@@ -43,7 +43,7 @@ func waitingOnYou(_ work: [Work], open: [Session], away: [String: Away] = [:], n
             return s
         }
         return Session(id: w.id, provider: w.provider, pid: 0, project: w.project, title: w.title, detail: q, state: .needsYou, since: last.at,
-                       cwd: w.cwd, inVSCode: w.inVSCode)
+                       cwd: w.cwd, inVSCode: w.inVSCode, app: w.app)
     }.sorted { $0.since > $1.since }
 }
 
@@ -160,6 +160,10 @@ final class DayReader {
             guard let c = codex[p], c.byUser, !c.reader.state.done.isEmpty else { return nil }
             return Work(id: String(name(p).suffix(36)), provider: .codex, project: project(c.cwd), title: "", cwd: c.cwd, inVSCode: c.vscode,
                         done: c.reader.state.done, running: c.reader.state.log.busySince != nil)
+        } + Antigravity.shared.talks(since: start, now: now).compactMap { t -> Work? in
+            guard !t.isAgent, t.log.done.contains(where: { $0.at >= start }) else { return nil }
+            return Work(id: t.id, provider: .antigravity, project: t.cwd.isEmpty ? "No folder" : project(t.cwd), title: t.title, cwd: t.cwd, inVSCode: false,
+                        done: t.log.done.filter { $0.at >= start }, running: t.log.busySince != nil && now.timeIntervalSince(t.written) < 1800, app: t.app)
         }
     }
 }

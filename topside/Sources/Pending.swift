@@ -185,7 +185,7 @@ enum PendingReader {
     static func arguments(_ p: Provider, folder: String, schemaFile: String, answerFile: String) -> [String] {
         switch p {
         case .codex: return ["exec", "--ephemeral", "--ignore-user-config", "--skip-git-repo-check", "-s", "read-only", "-c", "approval_policy=\"never\"", "-c", "model_reasoning_effort=\"low\"", "-C", folder, "--output-schema", schemaFile, "-o", answerFile, "--color", "never", "-"]
-        case .claude: return ["-p", "--model", "haiku", "--restricted", "--tools", "", "--permission-prompts", "none", "--strict-mcp-config", "--no-session-persistence", "--output-format", "json", "--json-schema", schema, "--effort", "medium", "--settings", #"{"disableAllHooks":true}"#]
+        case .claude, .antigravity: return ["-p", "--model", "haiku", "--restricted", "--tools", "", "--permission-prompts", "none", "--strict-mcp-config", "--no-session-persistence", "--output-format", "json", "--json-schema", schema, "--effort", "medium", "--settings", #"{"disableAllHooks":true}"#]
         }
     }
 

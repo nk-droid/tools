@@ -119,7 +119,7 @@ final class UsageReader {
             projects[key] = p
             return p
         }
-        let names = CodexSessions.allNames()
+        let names = CodexSessions.allNames(), talks = Antigravity.shared.talks(since: week, now: now)
         return zip(mine, a).map { path, r -> SessionUse in
             // Agents have files of their own, in a folder named after the session.
             let parts = path.dropFirst(dir.count).split(separator: "/", maxSplits: 2).map(String.init), main = parts.count < 3
@@ -135,6 +135,8 @@ final class UsageReader {
             }
             let id = parents[own] ?? own
             return SessionUse(id: id, provider: .codex, project: projects[own]!, title: names[id] ?? "", costs: r.state.costs)
+        } + talks.map { t -> SessionUse in
+            SessionUse(id: t.root, provider: .antigravity, project: t.cwd.isEmpty ? "No folder" : project(t.root) { t.cwd }, title: t.isAgent ? talks.first { $0.id == t.root }?.title ?? "" : t.title, costs: t.log.costs)
         }
     }
 }

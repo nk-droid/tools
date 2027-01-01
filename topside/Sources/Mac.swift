@@ -31,7 +31,7 @@ private let notWeb: Set<Int> = [22, 25, 53, 1025, 1433, 3306, 3310, 5432, 5672, 
 func isServer(_ l: Listener) -> Bool {
     let name = (l.path as NSString).lastPathComponent, all = l.args.joined(separator: " ")
     return !["/System/", "/usr/libexec/", "/usr/sbin/", "/Applications/", "/Library/"].contains { l.path.hasPrefix($0) }
-        && !l.path.contains("/Library/Application Support/") && !["claude", "codex", "adb", "limactl", "Topside"].contains(name)
+        && !l.path.contains("/Library/Application Support/") && !["claude", "codex", "agy", "adb", "limactl", "Topside"].contains(name)
         && !all.contains("/.colima/") && !all.contains("/.lima/") && !all.contains("GradleDaemon")
 }
 
@@ -269,7 +269,7 @@ final class MacReader {
             (lib + "Caches/CocoaPods", "CocoaPods", true), (lib + "Developer/Xcode/DerivedData", "Xcode builds", true),
             (home + "/.ollama", "Ollama models", false), (home + "/.colima", "Containers (Colima)", false),
             (lib + "Android", "Android tools", false),
-            (lib + "Developer/CoreSimulator", "iPhone simulators", false), (home + "/.claude", "Claude Code history", false), (home + "/.codex", "Codex history", false)]
+            (lib + "Developer/CoreSimulator", "iPhone simulators", false), (home + "/.claude", "Claude Code history", false), (home + "/.codex", "Codex history", false), (home + "/.gemini", "Antigravity history", false)]
         let there = tools.filter { FileManager.default.fileExists(atPath: $0.0) }
         var out: [Folder] = []
         for l in du(["-s"] + there.map(\.0)).split(separator: "\n") {

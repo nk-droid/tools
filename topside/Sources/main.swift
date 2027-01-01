@@ -82,7 +82,7 @@ func madeUpPanels(_ store: SessionStore) {
     var n = 0
     func u(_ p: String, _ by: Provider, _ t: [(String, Double)]) -> [SessionUse] { t.map { n += 1; return SessionUse(id: "\(n)", provider: by, project: p, title: $0.0, costs: [Cost(id: n, at: Date().addingTimeInterval(-60).timeIntervalSince1970, amount: $0.1)]) } }
     store.use = u("storefront", .claude, [("Checkout redesign", 14), ("Refunds", 7), ("Search by colour", 3)]) + u("game", .claude, [("Level editor", 9)]) + u("website", .claude, [("Dark mode", 4), ("Blog", 1)]) + u("mobile", .claude, [("Offline mode", 0.3)])
-        + u("storefront", .codex, [("Cart tests", 8)]) + u("reports", .codex, [("Monthly report", 3)])
+        + u("storefront", .codex, [("Cart tests", 8)]) + u("reports", .codex, [("Monthly report", 3)]) + u("maps", .antigravity, [("Route planner", 5)]) + u("reports", .antigravity, [("Yearly charts", 2)])
 }
 
 final class NotchPanel: NSPanel {
@@ -224,7 +224,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.bringBack = { [weak self] s in self?.store.bringBack(s) }
         model.review = { [weak self] s in
             guard let self else { return }
-            if sample == nil { self.store.review(s) } else { self.store.setReview(s.id, Review(by: s.provider == .claude ? .codex : .claude, project: s.project)) }
+            if sample == nil { self.store.review(s) } else { self.store.setReview(s.id, Review(by: s.provider.reviewer, project: s.project)) }
         }
         model.closeReview = { [weak self] s in self?.store.closeReview(s.id) }
         model.openPending = { [weak self] s in
@@ -483,7 +483,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case kVK_Tab:       // the options on the right
             let spans = BoardModel.Span.allCases
             if model.tab == .today { model.span = spans[(spans.firstIndex(of: model.span)! + 1) % spans.count] }
-            else if model.tab == .sessions, Set(store.sessions.map(\.provider)).count > 1 { model.filter = model.filter == nil ? .claude : model.filter == .claude ? .codex : nil }
+            else if model.tab == .sessions, store.tools.count > 1 || model.filter != nil {
+                let all = [nil] + Provider.allCases.filter(store.tools.contains).map(Optional.some)
+                model.filter = all[((all.firstIndex(of: model.filter) ?? -1) + 1) % all.count]
+            }
             else if model.tab == .subscriptions, case let p = SubscriptionsPlan(store, model), !p.showsForm, !p.kinds.isEmpty {
                 let all = [nil] + p.kinds.map(Optional.some)
                 model.kind = all[(all.firstIndex(of: p.kind)! + 1) % all.count]
@@ -800,13 +803,13 @@ if args.contains("--dump") {
         defer { for h in s.helpers { print("      \(h.kind.rawValue): \(h.name) | \(h.activity) | \(shortTime(Date().timeIntervalSince(h.started)))") } }
         print("[\(s.state.label)] \(s.provider.rawValue) \(s.project) | \(s.title) | \(s.detail.prefix(90)) | \(shortTime(Date().timeIntervalSince(s.since))) \(eta) | window: \(Opener.window(for: s.cwd)?.path ?? "none")")
     }
-    var codex: Limits?
+    var codex: Limits?, antigravity: Limits?
     if args.contains("--ask") {
         let t = Date(); var claude = false
-        DispatchQueue.concurrentPerform(iterations: 2) { i in if i == 0 { claude = UsageRequest.claude() } else { codex = UsageRequest.codex() } }
-        print("asked Claude:", claude, "Codex:", codex != nil, String(format: "%.1fs", Date().timeIntervalSince(t)))
+        DispatchQueue.concurrentPerform(iterations: 3) { i in if i == 0 { claude = UsageRequest.claude() } else if i == 1 { codex = UsageRequest.codex() } else { antigravity = UsageRequest.antigravity() } }
+        print("asked Claude:", claude, "Codex:", codex != nil, "Antigravity:", antigravity != nil, String(format: "%.1fs", Date().timeIntervalSince(t)))
     }
-    for (name, l) in [("Claude", store.loadLimits()), ("Codex", codex)] {
+    for (name, l) in [("Claude", store.loadLimits()), ("Codex", codex), ("Antigravity", antigravity), ("Antigravity's other models", antigravity.flatMap { $0.other.map { o in Limits(fiveHour: o.fiveHour, weekly: o.weekly, asOf: Date()) } })] {
         guard let l else { continue }
         for (n, x) in [("\(name) 5-hour", l.fiveHour), ("\(name) weekly", l.weekly)] {
             print("\(n): \(x?.left(Date()) ?? -1)% left, resets in \(longTime(x?.resets?.timeIntervalSinceNow ?? 0)), \(x?.runsOut(Date()).map { "may run out in " + longTime($0.timeIntervalSinceNow) } ?? "lasts until the reset")")
@@ -816,7 +819,7 @@ if args.contains("--dump") {
     if args.contains("--week") {
         let t = Date(), use = UsageReader().load()
         for p in Provider.allCases {
-            let l = p == .claude ? store.loadLimits() ?? json(home + "/.claude.json").flatMap(parseLimits) : codex, w = l?.weekly
+            let l = p == .claude ? store.loadLimits() ?? json(home + "/.claude.json").flatMap(parseLimits) : p == .codex ? codex : antigravity, w = l?.weekly
             let since = w?.resets.map { $0.addingTimeInterval(-w!.window) } ?? t.addingTimeInterval(-7 * 86400)
             print("\(p.rawValue), since \(since.formatted()), used \(w?.used ?? 100)")
             for u in splitUse(use, provider: p, since: since, used: w?.used ?? 100) { print("  \(percent(u.share))  \(u.name): " + u.sessions.prefix(4).map { "\($0.title) \(percent($0.share))" }.joined(separator: ", ")) }
@@ -830,7 +833,7 @@ if args.contains("--dump") {
         }
     }
     if let i = args.firstIndex(of: "--review"), i + 1 < args.count, let s = list.first(where: { $0.id.hasPrefix(args[i + 1]) }) {
-        let t = Date(), by = args.contains("--claude") ? Provider.claude : args.contains("--codex") ? .codex : s.provider == .claude ? .codex : .claude
+        let t = Date(), by = args.contains("--claude") ? Provider.claude : args.contains("--codex") ? .codex : s.provider.reviewer
         print(Reviewer.run(s, by: by, step: { s, c in print("  \(s), \(c.diff.utf8.count / 1000) KB, \(c.left.count) too long, \(c.more) left out"); fflush(stdout) }, started: { _ in }), String(format: "in %.0fs, ", Date().timeIntervalSince(t)) + Reviewer.spent)
     }
     if let i = args.firstIndex(of: "--pending"), i + 1 < args.count, let s = list.first(where: { $0.id.hasPrefix(args[i + 1]) }) {
@@ -892,16 +895,21 @@ if let i = args.firstIndex(of: "--render"), i + 1 < args.count {
             s("docs", "Setup guide", "Editing install.md", .working, 1500, .overdue, by: .codex),
             s("website", "Dark mode", "Dark mode is on every page and all tests pass.", .finished, 700),
             s("notes", "Search", "Search now covers titles and tags.", .idle, 190000),
-            s("scripts", "Backup job", "The backup runs nightly.", .idle, 280000)],
+            s("scripts", "Backup job", "The backup runs nightly.", .idle, 280000),
+            s("maps", "Route planner", "Asked for permission: Install the map library", .needsYou, 95, by: .antigravity),
+            s("reports", "Yearly charts", "Editing charts.py", .working, 200, .left(60, 400), by: .antigravity)],
             limits: [.claude: Limits(fiveHour: Limit(used: 61, resets: Date().addingTimeInterval(9000), window: 18000),
                                      weekly: Limit(used: 38, resets: Date().addingTimeInterval(273700), window: 604800), asOf: Date()),
                      .codex: Limits(fiveHour: Limit(used: 100, resets: Date().addingTimeInterval(2900), window: 18000),
-                                    weekly: Limit(used: 71, resets: Date().addingTimeInterval(90000), window: 604800), asOf: Date().addingTimeInterval(-1500))])
+                                    weekly: Limit(used: 71, resets: Date().addingTimeInterval(90000), window: 604800), asOf: Date().addingTimeInterval(-1500)),
+                     .antigravity: Limits(fiveHour: Limit(used: 24, resets: Date().addingTimeInterval(6400), window: 18000), weekly: Limit(used: 9, resets: Date().addingTimeInterval(410000), window: 604800), asOf: Date(),
+                                          other: args.contains("--other") ? Limits.Pair(fiveHour: Limit(used: 52, resets: Date().addingTimeInterval(6400), window: 18000), weekly: Limit(used: 88, resets: Date().addingTimeInterval(200000), window: 604800)) : nil)])
         let model = BoardModel()
         model.preview = true
         model.expanded = !args.contains("--small")
         if args.contains("--idle") { model.showIdle = true }
         if args.contains("--codex") { model.filter = .codex }
+        if args.contains("--antigravity") { model.filter = .antigravity }
         if args.contains("--more") { model.openedProjects = ["storefront"]; model.showFolders = !args.contains("--cleanup") }
         if args.contains("--cleanup") { model.showCleanup = true; model.askStop = "l:builds:website:/website/node_modules" }
         if args.contains("--today") { model.tab = .today }

@@ -24,9 +24,16 @@ struct Limit: Equatable {
 }
 
 struct Limits: Equatable {
+    struct Pair: Equatable { var fiveHour: Limit?, weekly: Limit? }
     var fiveHour: Limit?
     var weekly: Limit?
     var asOf: Date
+    var other: Pair?          // Antigravity counts Claude and GPT models apart from its own
+
+    /// The second pair, once any of it was used.
+    var otherInUse: Limits? { other.flatMap { o in [o.fiveHour, o.weekly].contains { $0?.used ?? 0 > 0 } ? Limits(fiveHour: o.fiveHour, weekly: o.weekly, asOf: asOf) : nil } }
+    /// The ones that count for a session.
+    func of(_ s: Session) -> Limits { s.usesOther ? Limits(fiveHour: other?.fiveHour, weekly: other?.weekly, asOf: asOf) : self }
 }
 
 /// Whether a session that ran out of usage at `stop` can go on. The limits must
@@ -94,6 +101,15 @@ enum UsageRequest {
               let d = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any],
               let r = (d["result"] as? [String: Any])?["rateLimits"] as? [String: Any] else { return nil }
         return parseCodexLimits(r, asOf: Date())
+    }
+
+    /// Its command-line tool comes with the app. Without the variable it would also look for a newer version of itself and install it.
+    static func antigravity() -> Limits? {
+        guard let path = antigravityTool, let r = Tool.run(path, ["--log-file", "/dev/null", "usage", "--json"], extra: ["AGY_CLI_DISABLE_AUTO_UPDATE": "true"], seconds: 40), r.status == 0 else { return nil }
+        return parseAntigravityLimits(r.out, asOf: Date())
+    }
+    static var antigravityTool: String? {
+        ["\(home)/.gemini/bin/agy", "\(home)/.local/bin/agy", "/opt/homebrew/bin/agy", "/usr/local/bin/agy"].first { FileManager.default.isExecutableFile(atPath: $0) }
     }
 
     /// Starts a tool, sends it some lines and returns the first answer line that contains `until`.

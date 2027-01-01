@@ -1,3 +1,4 @@
+import SQLite3
 import SwiftUI
 
 var failed = 0
@@ -23,6 +24,114 @@ t.feed(says(["type": "tool_use", "id": "q", "name": "AskUserQuestion", "input": 
 check(t.openQuestion?.text == "Which one?", "an open question is noticed")
 t.feed(line(["type": "user", "message": ["content": [["type": "tool_result", "tool_use_id": "q"]]]]))
 check(t.openQuestion == nil, "an answered question is cleared")
+
+// Antigravity
+do {
+    let now = Date(timeIntervalSince1970: Date().timeIntervalSince1970.rounded()), dir = FileManager.default.temporaryDirectory.appendingPathComponent("topside-antigravity-" + UUID().uuidString).path
+    defer { try? FileManager.default.removeItem(atPath: dir) }
+    func number(_ v: UInt64) -> Data { var v = v, d = Data(); repeat { d.append(UInt8(v & 0x7f) | (v > 0x7f ? 0x80 : 0)); v >>= 7 } while v > 0; return d }
+    func pb(_ f: [(Int, Any)]) -> Data {
+        f.reduce(into: Data()) { d, x in
+            if let n = x.1 as? Int { d += number(UInt64(x.0 << 3)) + number(UInt64(n)); return }
+            let b = x.1 as? Data ?? (x.1 as? Date).map { pb([(1, Int($0.timeIntervalSince1970)), (2, 500_000_000)]) } ?? Data((x.1 as! String).utf8)
+            d += number(UInt64(x.0 << 3 | 2)) + number(UInt64(b.count)) + b
+        }
+    }
+    let m = Proto(pb([(1, 7), (1, 9), (300, "text"), (4, pb([(2, "inner")])), (5, now)]))
+    check(m.number(1) == 7 && m.text(300) == "text" && m[4].text(2) == "inner" && m[5].date == now.addingTimeInterval(0.5) && !m.has(6) && m[6].text(1) == "", "fields of a stored message are found by number")
+    let cut = pb([(1, 7), (2, String(repeating: "x", count: 300))]); check((0...cut.count).allSatisfy { Proto(cut.prefix($0)).number(3) == 0 } && Proto(Data([0xff, 0xff])).number(1) == 0, "a message that was cut off does no harm")
+
+    func hex(_ d: Data) -> String { "X'" + d.map { String(format: "%02x", $0) }.joined() + "'" }
+    func sql(_ path: String, _ q: [String]) { var db: OpaquePointer?; sqlite3_open(path, &db); for x in q where sqlite3_exec(db, x, nil, nil, nil) != SQLITE_OK { check(false, "test database: \(String(cString: sqlite3_errmsg(db)))") }; sqlite3_close(db) }
+    func path(_ id: String, _ app: String) -> String { "\(dir)/\(app)/conversations/\(id).db" }
+    var counts: [String: Int] = [:]
+    /// Adds steps, or changes the newest one.
+    func put(_ id: String, _ steps: [(Int, Int, Double, Data, Data?, Data?)], app: String = "antigravity", folder: String = "/p/shop", parent: String = "", replace: Bool = false) {
+        let p = path(id, app); var q: [String] = []
+        if !FileManager.default.fileExists(atPath: p) {
+            try? FileManager.default.createDirectory(atPath: (p as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+            q = ["CREATE TABLE steps (idx integer, step_type integer, status integer, metadata blob, task_details blob, step_payload blob, PRIMARY KEY (idx))", "CREATE TABLE trajectory_metadata_blob (id text, data blob)",
+                 "INSERT INTO trajectory_metadata_blob VALUES ('main', \(hex(pb([(1, pb([(1, "file://" + folder)]))] + (parent.isEmpty ? [] : [(5, parent)]) + [(6, parent.isEmpty ? id : parent)]))))"]
+        }
+        for (type, status, ago, about, payload, task) in steps {
+            let i = replace ? counts[id]! - 1 : counts[id] ?? 0; counts[id] = i + 1
+            q.append("INSERT OR REPLACE INTO steps VALUES (\(i), \(type), \(status), \(hex(pb([(1, now.addingTimeInterval(-ago))]) + about)), \(task.map(hex) ?? "NULL"), \(payload.map(hex) ?? "NULL"))")
+        }
+        sql(p, q)
+    }
+    typealias S = (Int, Int, Double, Data, Data?, Data?)
+    func asks(_ t: String, _ ago: Double) -> S { (14, 3, ago, Data(), pb([(19, pb([(2, t)]))]), nil) }
+    func says(_ t: String, _ ago: Double, status: Int = 3, tools: Bool = false, by: Int = 24) -> S { (15, status, ago, pb([(9, pb([(2, 1000), (3, 100), (5, 10000), (6, by)]))]), pb([(20, pb([(1, t)] + (tools ? [(7, "x")] : [])))]), nil) }
+    func tool(_ n: String, _ a: [String: Any], _ ago: Double, status: Int = 3, task: String? = nil) -> S { (132, status, ago, pb([(4, pb([(1, "c"), (2, n), (3, line(a))]))]), nil, task.map { pb([(1, $0), (4, "npm test"), (7, "Run the tests"), (8, now.addingTimeInterval(-ago))]) }) }
+    func fails(_ t: String, _ ago: Double, code: Int = 0) -> S { (17, 3, ago, Data(), pb([(24, pb([(3, pb([(1, t), (7, code)]))]))]), nil) }
+    func message(_ t: String, _ ago: Double) -> S { (101, 3, ago, Data(), pb([(114, pb([(1, t)]))]), nil) }
+
+    put("work", [asks("Make the cart faster\nplease", 300), says("", 290, tools: true), tool("edit_file", ["Path": "/p/shop/src/cart.ts"], 280), tool("update_focus", ["focus": "x"], 270)])
+    put("allow", [asks("go", 90), tool("run_command", ["CommandLine": "npm test", "toolSummary": "Run the tests"], 60, status: 9)])
+    put("ask", [asks("go", 90), tool("ask_question", ["questions": [["question": "Which colour?"]]], 50, status: 9)])
+    put("plan", [asks("go", 90), tool("exit_plan_mode", ["plan": "1. x"], 50, status: 9)])
+    put("done", [asks("go", 400), says("**All done.** The cart is fast.\nMore.", 100)])
+    put("question", [asks("go", 400), says("It works.\n\nShould I push it?", 100)])
+    put("limit", [asks("go", 400), fails("Individual quota reached. Resets in 3h", 100, code: 429)])
+    put("third", [asks("go", 400), says("", 300, tools: true, by: 26), fails("Third-party quota reached. Please switch", 100, code: 429)])
+    put("error", [asks("go", 400), fails("The model is gone", 100)])
+    put("retry", [asks("go", 400), fails("API error (attempt 1): request failed", 100)])
+    put("stopped", [asks("go", 400), tool("run_command", ["CommandLine": "x"], 100, status: 6)])
+    put("behind", [asks("go", 400), tool("run_command", ["CommandLine": "npm test"], 350, task: "behind/task-1"), says("The tests are running.", 300)])
+    put("server", [asks("go", 20000), tool("run_command", ["CommandLine": "npm start"], 19000, task: "server/task-1"), says("The server is up.", 18000)])
+    put("main", [asks("go", 400), tool("invoke_subagent", ["Role": "x"], 350), says("Two agents are at it.", 300)])
+    put("agent", [asks("Draw the icons", 340), tool("generate_image", [:], 20)], parent: "main"); put("agent2", [asks("Done already", 340), says("Here.", 310)], parent: "main")
+    put("gone", [asks("go", 90000), says("Long ago.", 88000)])
+    put("quiet", [asks("go", 9000), says("", 8000, tools: true)])
+    put("edit", [asks("In the editor", 400), says("Fine.", 200)], app: "antigravity-ide", folder: "/p/my%20site"); put("term", [asks("In the terminal", 400), says("Fine.", 200)], app: "antigravity-cli")
+    try? FileManager.default.createDirectory(atPath: dir + "/antigravity", withIntermediateDirectories: true)
+    sql(dir + "/antigravity/conversation_summaries.db", ["CREATE TABLE conversation_summaries (conversation_id text, title text, preview text)", "INSERT INTO conversation_summaries VALUES ('done', 'Cart speed', 'p'), ('question', '', 'Push it')"])
+    for app in Antigravity.apps.keys { for f in (try? FileManager.default.contentsOfDirectory(atPath: "\(dir)/\(app)/conversations")) ?? [] { try? FileManager.default.setAttributes([.modificationDate: now.addingTimeInterval(f == "gone.db" ? -88000 : f == "quiet.db" ? -8000 : -5)], ofItemAtPath: "\(dir)/\(app)/conversations/\(f)") } }
+
+    let a = Antigravity(dir: dir), old = Date.distantPast
+    func look(_ started: Date? = old, _ at: Date = now) -> [String: Session] { Dictionary(uniqueKeysWithValues: Antigravity.sessions(a.talks(since: old, now: at), started: started, terminal: 77, aliases: ["/p/shop": "Shop"], now: at).map { ($0.id, $0) }) }
+    let l = look()
+    check(l["work"]!.state == .working && l["work"]!.detail == "Editing cart.ts" && l["work"]!.title == "Make the cart faster" && l["work"]!.project == "Shop" && Int(now.timeIntervalSince(l["work"]!.since)) == 299, "a conversation at work says what it does")
+    check(l["allow"]!.state == .needsYou && l["allow"]!.detail == "Asked for permission: Run the tests" && l["allow"]!.waiting && !l["allow"]!.canReview && l["allow"]!.asked! > l["allow"]!.since, "one that waits for permission needs you")
+    check(l["ask"]!.detail == "Which colour?" && l["plan"]!.detail == "A plan is ready for you to approve" && l["plan"]!.state == .needsYou, "questions and plans too")
+    check(l["done"]!.state == .finished && l["done"]!.detail == "All done. The cart is fast." && l["done"]!.title == "Cart speed" && l["done"]!.ended && l["done"]!.canReview && !l["done"]!.canCheck, "a reply without tools ends it")
+    check(l["question"]!.state == .needsYou && l["question"]!.detail == "Should I push it?" && l["question"]!.title == "Push it", "a closing question waits for you")
+    check(l["limit"]!.outOfUsage && !l["limit"]!.usesOther && l["limit"]!.detail == "Ran out of Antigravity usage before finishing" && l["third"]!.outOfUsage && l["third"]!.usesOther, "it is known which of the two limits ran out")
+    check(l["error"]!.detail == "Stopped with an error" && l["error"]!.state == .needsYou && !l["error"]!.outOfUsage && l["retry"]!.state == .working, "an error stops it, unless it tries again")
+    check(l["stopped"]!.interrupted && l["stopped"]!.state == .finished && l["stopped"]!.ended, "one that was stopped by hand")
+    check(l["behind"]!.state == .working && l["behind"]!.inBackground && l["behind"]!.detail == "Waiting for 1 command" && l["behind"]!.helpers.first?.name == "Run the tests", "a command in the background keeps it at work")
+    check(l["server"]!.state == .idle && l["server"]!.helpers.isEmpty, "one that runs for hours is a server")
+    check(l["main"]!.helpers.map(\.id) == ["agent"] && l["main"]!.detail == "Waiting for 1 agent" && l["main"]!.helpers[0].activity == "Making a picture" && l["agent"] == nil, "agents are shown under the conversation that started them")
+    check(l["gone"] == nil && l["quiet"]!.state == .idle && l["quiet"]!.interrupted, "old ones are left out, and one that went quiet isn't at work")
+    check(l["edit"]!.app == "com.google.antigravity-ide" && l["edit"]!.cwd == "/p/my site" && l["edit"]!.project == "my site" && l["term"]!.pid == 77 && l["term"]!.app.isEmpty && l["done"]!.app == "com.google.antigravity", "each knows its app")
+    check(look(nil).isEmpty && look(now.addingTimeInterval(-10))["work"]!.interrupted && look(now.addingTimeInterval(-10))["allow"]!.state == .finished, "without Antigravity nothing is shown, and a restart ends what was going on")
+
+    put("behind", [message("[Message] sender=behind/task-1 content=Background command is still running after 2m", 40)]); check(look()["behind"]!.helpers.count == 1, "a command that takes long isn't over")
+    put("behind", [message("[Message] sender=behind/task-1 content=Task finished with result: 0", 30)]); check(look()["behind"]!.state == .working && look()["behind"]!.helpers.isEmpty && look(old, now.addingTimeInterval(600))["behind"]!.state == .finished, "its end sets the conversation to work again, or not")
+    put("behind", [says("All tests pass.", 10)]); check(look()["behind"]!.detail == "All tests pass." && a.talks(since: old, now: now).first { $0.id == "behind" }!.log.done.map { Int($0.took) } == [390], "and only the last reply counts as done")
+    put("allow", [tool("run_command", ["CommandLine": "npm test", "toolSummary": "Run the tests"], 60, status: 2)], replace: true); check(look()["allow"]!.state == .working && look()["allow"]!.detail == "Run the tests", "an answer changes the same step")
+    put("allow", [tool("run_command", ["CommandLine": "cd '/p/other app' && npm test"], 60)], replace: true); put("allow", [says("Yes.", 20)]); check(look()["allow"]!.detail == "Yes." && a.edits("allow").places.map(\.path) == ["/p/other app"] && a.edits("work").edits.map(\.path) == ["/p/shop/src/cart.ts"], "then it goes on, and a review knows the files and folders")
+    sql(path("done", "antigravity"), ["DELETE FROM steps"]); counts["done"] = 0; put("done", [asks("Something else", 50)]); check(look()["done"]!.state == .working, "going back to an earlier message starts over")
+    put("term", [asks("Newer copy", 30)], app: "antigravity"); counts["term"] = 2; check(look()["term"]!.app == "com.google.antigravity", "of two copies the newer one counts")
+    check(a.talks(since: old, now: now).first { $0.id == "third" }!.log.costs.isEmpty && abs(a.talks(since: old, now: now).first { $0.id == "question" }!.log.costs[0].amount - 0.0026) < 1e-9, "only Gemini models count towards the Gemini limit")
+    check(!FileManager.default.fileExists(atPath: path("work", "antigravity") + "-wal") && !FileManager.default.fileExists(atPath: path("work", "antigravity") + "-shm"), "reading leaves nothing behind")
+    // While it is open in Antigravity, the newest steps are in a second file.
+    var live: OpaquePointer?; sqlite3_open(path("error", "antigravity"), &live); sqlite3_exec(live, "PRAGMA journal_mode=WAL", nil, nil, nil); let again = asks("again", 15)
+    sqlite3_exec(live, "INSERT INTO steps VALUES (2, 14, 3, \(hex(pb([(1, now.addingTimeInterval(-15))]))), NULL, \(hex(again.4!)))", nil, nil, nil); check(look()["error"]!.state == .working, "steps are seen as soon as they are written"); sqlite3_close(live)
+
+    func usage(_ g: [[String: Any]], _ s: String = "SUCCESS") -> Limits? { parseAntigravityLimits(line(["status": s, "command": ["name": "usage", "data": ["groups": g]]]), asOf: now) }
+    let later = ISO8601DateFormatter().string(from: now.addingTimeInterval(9000))
+    let gemini: [String: Any] = ["name": "Gemini Models", "buckets": [["id": "gemini-weekly", "window": "weekly", "remaining_fraction": 0.25, "reset_time": later], ["id": "gemini-5h", "window": "5h", "remaining_fraction": 1, "reset_time": later]]]
+    func other(_ left: Any?) -> [String: Any] { ["name": "Claude and GPT models", "buckets": [["id": "3p-weekly", "window": "weekly"].merging(left == nil ? ["reset_time": later] : ["remaining_fraction": left!]) { $1 }]] }
+    let u = usage([other(1), gemini])!
+    check(u.weekly?.left(now) == 25 && u.weekly?.resets != nil && u.fiveHour?.left(now) == 100 && u.fiveHour?.resets == nil && u.otherInUse == nil, "both Gemini limits are read, and an unused one has no reset")
+    check(usage([gemini, other(0.5)])!.otherInUse?.weekly?.left(now) == 50 && usage([gemini, other(nil)])!.other?.weekly?.left(now) == 0, "the other models have limits of their own, and a missing number with a reset means nothing is left")
+    check(usage([gemini], "ERROR") == nil && usage([]) == nil && parseAntigravityLimits(Data("oops".utf8), asOf: now) == nil, "no answer isn't a limit")
+    var s = Session(id: "x", provider: .antigravity, pid: 0, project: "p", title: "", detail: "", state: .needsYou, since: now, cwd: ""); s.usesOther = true
+    check(usage([gemini, other(0.5)])!.of(s).weekly?.left(now) == 50 && Metrics.limitsHeight([.antigravity: u]) == 62 && Metrics.limitsHeight([.antigravity: usage([gemini, other(0.5)])!]) == 86, "a session is checked against its own limit, which gets a line of its own")
+    check(Provider.claude.reviewer == .codex && Provider.codex.reviewer == .claude && Provider.antigravity.reviewer == .claude, "who reviews whom")
+    check(Tonight.sessions(open: [], work: [Work(id: "a", provider: .antigravity, project: "p", title: "", cwd: "/p", inVSCode: false, done: [Finish(at: now, took: 90, text: "x", question: nil)], running: false)], away: [:], night: nil, now: now).isEmpty, "nights are for the tools Lineup can start")
+}
 
 let papers = Data(#"[{"from":"2027-01-18","page":"invoices","text":"Invoice 16 is due"},{"from":"2027-01-10","page":"profile","text":"Site changes aren't published"}]"#.utf8)
 check(Paper.due(papers, on: "2027-01-09").isEmpty && Paper.line([]) == nil, "nothing from Paperwork before its day")

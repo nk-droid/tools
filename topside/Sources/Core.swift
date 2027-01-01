@@ -18,7 +18,11 @@ enum Eta: Equatable {
     case overdue
 }
 
-enum Provider: String, CaseIterable { case claude = "Claude", codex = "Codex" }
+enum Provider: String, CaseIterable {
+    case claude = "Claude", codex = "Codex", antigravity = "Antigravity"
+    /// Who gives the second opinion.
+    var reviewer: Provider { self == .claude ? .codex : .claude }
+}
 
 struct Session: Identifiable {
     var id: String
@@ -45,10 +49,12 @@ struct Session: Identifiable {
     var asksMore = 0           // prompts after that one
     var asked: Date?           // when what it needs you for came up, if that isn't `since`
     var away: Away?            // taken off Needs you
+    var app = ""               // the Antigravity app it is in
+    var usesOther = false      // it uses the limits for Claude and GPT models in Antigravity
     /// It stopped, so what it did can be looked at.
     var canReview: Bool { state != .working && ask == nil && !waiting }
-    /// A prompt says what is needed already.
-    var canCheck: Bool { ask == nil && !waiting }
+    /// A prompt says what is needed already. A log is only read by the tool that wrote it, and Antigravity isn't asked.
+    var canCheck: Bool { provider != .antigravity && ask == nil && !waiting }
 }
 
 /// "45s", "12m", "3h", "2d"

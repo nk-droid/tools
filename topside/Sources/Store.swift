@@ -148,7 +148,7 @@ final class SessionStore: ObservableObject {
         let agents = onScreen
         queue.async {
             let list = self.load(agents: agents), claude = self.loadLimits(), codex = self.codex.limits
-            DispatchQueue.main.async { 
+            DispatchQueue.main.async {
                 self.busy = false
                 self.take(claude, .claude); self.take(codex, .codex)
                 var (list, back) = self.checkUsage(list)
@@ -191,7 +191,7 @@ final class SessionStore: ObservableObject {
     /// The other tool reads what this session changed. Asking again starts over.
     func review(_ s: Session) {
         guard s.canReview, reviews[s.id]?.isRunning != true else { return }
-        let by: Provider = s.provider == .claude ? .codex : .claude, now = Date()
+        let by = s.provider.reviewer, now = Date()
         var r = Review(by: by, project: s.project)
         // Both limits count. The one that is used up says when it is back.
         if let l = [limits[by]?.fiveHour, limits[by]?.weekly].compactMap({ $0 }).first(where: { $0.left(now) == 0 }) {
@@ -727,7 +727,7 @@ final class SessionStore: ObservableObject {
     private func checkUsage(_ list: [Session], now: Date = Date()) -> ([Session], [Session]) {
         var list = list, new: [Session] = []
         for i in list.indices where list[i].outOfUsage && now.timeIntervalSince(list[i].since) < 8 * 86400 {
-            let s = list[i], key = "\(s.id) \(Int(s.since.timeIntervalSince1970))", l = limits[s.provider]
+            let s = list[i], key = "\(s.id) \(Int(s.since.timeIntervalSince1970))", l = limits[s.provider]?.of(s)
             if let l, l.asOf > s.since, [l.fiveHour, l.weekly].contains(where: { $0?.left(now) == 0 }) { sawEmpty.insert(key) }
             if told[key] == nil {
                 guard usageIsBack(l, since: s.since, sawEmpty: sawEmpty.contains(key), now: now) else { continue }
@@ -752,17 +752,17 @@ final class SessionStore: ObservableObject {
     /// is waiting, also right after a reset. Otherwise they hardly change.
     private func askIfOld(_ p: Provider) {
         let now = Date(), l = limits[p], age = now.timeIntervalSince(l?.asOf ?? .distantPast)
-        let reset = [l?.fiveHour, l?.weekly].contains { ($0?.resets ?? .distantFuture) < now }
+        let reset = [l?.fiveHour, l?.weekly, l?.other?.fiveHour, l?.other?.weekly].contains { ($0?.resets ?? .distantFuture) < now }
         let working = sessions.contains { $0.provider == p && $0.state == .working }
         let waiting = sessions.contains { $0.provider == p && $0.outOfUsage && !$0.usageIsBack && ($0.since > l?.asOf ?? .distantPast || reset || age > 600) }
         guard now > nextAsk[p] ?? .distantPast,
               waiting || onScreen && (age > 120 || reset) || (working || nextAsk[p] == nil) && age > 600 else { return }
         nextAsk[p] = now.addingTimeInterval(120)
         DispatchQueue.global(qos: .utility).async {
-            let new = p == .codex ? UsageRequest.codex() : nil, ok = p == .codex ? new != nil : UsageRequest.claude()
+            let new = p == .codex ? UsageRequest.codex() : p == .antigravity ? UsageRequest.antigravity() : nil, ok = p == .claude ? UsageRequest.claude() : new != nil
             DispatchQueue.main.async {
                 self.take(new, p)
-                if ok { self.refresh() } else { self.nextAsk[p] = Date().addingTimeInterval(600) }
+                if ok { self.refresh() } else { self.nextAsk[p] = Date().addingTimeInterval(p == .antigravity ? 1800 : 600) }
             }
         }
     }
@@ -771,7 +771,7 @@ final class SessionStore: ObservableObject {
 
     /// Blocking read of everything. Runs on the background queue.
     func load(now: Date = Date(), agents: Bool = true) -> [Session] {
-        Self.sorted(loadClaude(now: now, agents: agents) + codex.load(now: now))
+        Self.sorted(loadClaude(now: now, agents: agents) + codex.load(now: now) + Antigravity.shared.sessions(now: now))
     }
 
     private static func sorted(_ l: [Session]) -> [Session] {
@@ -904,6 +904,12 @@ func parseAlerts(_ log: String) -> [String: Alerts] {
 /// Brings the window that holds a session to the front.
 enum Opener {
     static func open(_ s: Session) {
+        // There is no link to one conversation. The editor can at least show the folder.
+        if !s.app.isEmpty, let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: s.app) {
+            if s.app.hasSuffix("-ide"), !s.cwd.isEmpty { NSWorkspace.shared.open([URL(fileURLWithPath: s.cwd)], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration()) }
+            else { NSWorkspace.shared.openApplication(at: app, configuration: NSWorkspace.OpenConfiguration()) }
+            return
+        }
         if s.inVSCode, let target = window(for: s.cwd),
            let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.microsoft.VSCode") {
             NSWorkspace.shared.open([target], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())

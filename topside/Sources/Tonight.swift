@@ -104,7 +104,7 @@ enum Tonight {
         let from = now.addingTimeInterval(-86400)
         let mine = open.filter { $0.state != .working && $0.canCheck && $0.away == nil && $0.since > from }, known = Set(open.map(\.id))
         let closed = work.compactMap { w -> Session? in
-            guard !known.contains(w.id), !w.running, away[w.id] == nil, let last = w.done.last, last.at > from else { return nil }
+            guard w.provider != .antigravity, !known.contains(w.id), !w.running, away[w.id] == nil, let last = w.done.last, last.at > from else { return nil }
             return Session(id: w.id, provider: w.provider, pid: 0, project: w.project, title: w.title, detail: "", state: .finished, since: last.at, cwd: w.cwd, inVSCode: w.inVSCode, ended: true)
         }
         return (mine + closed).filter { s in !["/tmp", "/private/", "/var/"].contains(where: s.cwd.hasPrefix) && !(night.map { n in s.since <= n.at && n.tasks.contains { $0.session == s.id } } ?? false) }.sorted { ($0.since, $1.id) > ($1.since, $0.id) }

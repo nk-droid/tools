@@ -46,9 +46,13 @@ struct EditLog: LineFed {
             guard let input = b["input"] as? [String: Any], let name = b["name"] as? String else { continue }
             if ["Edit", "Write", "MultiEdit", "NotebookEdit"].contains(name), let p = (input["file_path"] ?? input["notebook_path"]) as? String { edits.append((p, at)) }
             else if name == "Bash", let c = input["command"] as? String {
-                for m in c.matches(of: #/(?:^|[;&|\n(]\s*)cd\s+(?:"([^"\n]+)"|'([^'\n]+)'|([^\s;&|"']+))/#) { places.append((Self.full(String(m.1 ?? m.2 ?? m.3 ?? "")), at)) }
+                places += Self.folders(c).map { ($0, at) }
             }
         }
+    }
+    /// Where a command goes.
+    static func folders(_ command: String) -> [String] {
+        command.matches(of: #/(?:^|[;&|\n(]\s*)cd\s+(?:"([^"\n]+)"|'([^'\n]+)'|([^\s;&|"']+))/#).map { full(String($0.1 ?? $0.2 ?? $0.3 ?? "")) }
     }
     private static func full(_ p: String) -> String { p.hasPrefix("~") ? home + p.dropFirst() : p.replacingOccurrences(of: "$HOME", with: home) }
 }
@@ -155,7 +159,7 @@ enum Reviewer {
         switch p {
         // Without the user's settings there are no connected tools, which could do more than read.
         case .codex: return ["exec", "--ephemeral", "--ignore-user-config", "-s", "read-only", "-c", "approval_policy=\"never\"", "-c", "model_reasoning_effort=\"medium\"", "-C", folder, "--output-schema", schemaFile, "-o", answerFile, "--color", "never", "-"]
-        case .claude: return ["-p", "--restricted", "--tools", "Read,Grep,Glob", "--permission-prompts", "none", "--strict-mcp-config", "--no-session-persistence", "--output-format", "json", "--json-schema", schema, "--effort", "medium",
+        case .claude, .antigravity: return ["-p", "--restricted", "--tools", "Read,Grep,Glob", "--permission-prompts", "none", "--strict-mcp-config", "--no-session-persistence", "--output-format", "json", "--json-schema", schema, "--effort", "medium",
                               "--settings", #"{"disableAllHooks":true,"permissions":{"deny":["Read(**/.env)","Read(**/.env.*)","Read(**/*.pem)","Read(**/*.key)"]}}"#]
         }
     }
@@ -172,10 +176,12 @@ enum Reviewer {
 
     /// What a session changed on the last day it worked, and which files it is known to have edited. Nil outside of git.
     static func changes(_ s: Session) -> (Changes, mine: Set<String>, since: Double)? {
-        let logs = s.provider == .claude ? SessionStore.transcriptPath(s.id).map(claudeLogs) ?? [] : CodexSessions.log(s.id).map { [$0] } ?? []
+        let logs = s.provider == .claude ? SessionStore.transcriptPath(s.id).map(claudeLogs) ?? [] : s.provider == .codex ? CodexSessions.log(s.id).map { [$0] } ?? [] : []
         let readers = logs.map { Reader<EditLog>(path: $0) }
+        var own = EditLog()
+        if s.provider == .antigravity { (own.edits, own.places) = Antigravity.shared.edits(s.id) }
         DispatchQueue.concurrentPerform(iterations: readers.count) { readers[$0].update() }
-        let edits = readers.flatMap(\.state.edits), places = readers.flatMap(\.state.places)
+        let edits = own.edits + readers.flatMap { $0.state.edits }, places = own.places + readers.flatMap { $0.state.places }
         // The last day it worked. Opening an old session again doesn't count.
         let last = (edits + places).map(\.at).max().map { Date(timeIntervalSince1970: $0) } ?? s.since, from = dayStart(min(last, s.since)).timeIntervalSince1970
         guard let at = Changes.place(edits: edits, places: places, cwd: s.cwd, from: from) else { return nil }
