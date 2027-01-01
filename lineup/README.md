@@ -4,7 +4,7 @@
 
 **A task list for Claude Code and Codex.** Write down what should be done, press Start, and Lineup works through the list, each task in its own session in the right project folder. When a usage limit is nearly used up it waits, and goes on when the limit is back. It never does anything that needs your permission: it stops there and tells you.
 
-![A task is added, one gets done, and another waits until a refused command is allowed. At night, three tasks from Topside run one after the other](docs/lineup.gif)
+![A task for Codex is added and dragged to the top. Another one waits until a refused command is allowed, and then until the Claude limit is back. A result and the settings are opened. At night, three tasks from Topside run one after the other](docs/lineup.gif)
 
 <sub>Drawn with made-up tasks.</sub>
 
