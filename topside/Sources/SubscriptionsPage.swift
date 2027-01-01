@@ -13,7 +13,7 @@ struct SubscriptionCells {
 
 /// Each column is as wide as the longest thing in it, so prices, periods and dates line up in every section.
 struct SubscriptionColumns {
-    static let day: CGFloat = 16, gap: CGFloat = 4, apart: CGFloat = 18
+    static let day: CGFloat = 16, gap: CGFloat = 4, apart: CGFloat = 15
     private(set) var name: CGFloat = 0, price: CGFloat = 0, every: CGFloat = 0, month: CGFloat = 0, left: CGFloat = 0
     var cost: CGFloat { price + (every == 0 ? 0 : Self.gap + every) }
 
@@ -74,7 +74,7 @@ struct SubscriptionsPlan {
         var c = SubscriptionCells(), b = bill(t)
         (c.before, c.price, c.after) = t.amount()
         if let b, b.charges() { (c.before, c.price, c.after) = ("", cents(b.toPay(), b.currency), "this month") }
-        if let b { c.about = b.charges() ? "Google is charging you" : t.spending(b) }
+        if let b { c.about = b.charges() ? "Google is charging you" : t.spent(b) }
         else if t.overdue() || t.nextDay(now) == nil && !t.isFree { c.about = t.next(now) }
         c.remark = !c.about.isEmpty
         if !c.remark {
@@ -180,6 +180,9 @@ struct SubscriptionsView: View {
         }
     }
 
+    private func folder(_ text: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 4) { Image(systemName: "folder").font(.system(size: 9.5)); Text(text) }.foregroundStyle(Ink.quiet)
+    }
     private func tile(_ name: String, _ value: String, _ detail: String) -> some View { NumberTile(name: name, value: Text(value), detail: detail) }
 
     private func row(_ t: Subscription, soon: Bool) -> some View {
@@ -196,8 +199,13 @@ struct SubscriptionsView: View {
                             if c.remark { Text(c.about).foregroundStyle(charging || t.nextDay() == nil && !safe || t.overdue() ? SessionState.needsYou.color : Ink.normal) }
                             else {
                                 if !c.about.isEmpty { Text(c.about).foregroundStyle(Ink.normal).layoutPriority(1) }
-                                if !open, !c.projects.isEmpty { HStack(alignment: .firstTextBaseline, spacing: 4) { Image(systemName: "folder").font(.system(size: 9.5))
-                                    ViewThatFits(in: .horizontal) { Text(c.projects); if t.projects.count > 1 { Text("\(t.projects[0]) and \(t.projects.count - 1) more"); Text("\(t.projects.count) projects") } } }.foregroundStyle(Ink.quiet) }
+                                if !open, let first = t.projects.first {
+                                    ViewThatFits(in: .horizontal) {
+                                        folder(c.projects)
+                                        if t.projects.count > 1 { folder("\(first) and \(t.projects.count - 1) more"); folder("\(t.projects.count) projects") }
+                                        Color.clear.frame(width: 0, height: 0)
+                                    }
+                                }
                             }
                         }
                         Spacer(minLength: Columns.gap)

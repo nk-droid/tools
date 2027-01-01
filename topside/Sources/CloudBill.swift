@@ -65,11 +65,11 @@ extension Subscription {
     /// The part of the credit that is used, from 0 to 1.
     func creditPart(_ b: CloudBill) -> Double? { credit.flatMap { c in b.creditUsed(c.currency).map { min(1, $0 / c.amount) } } }
 
-    /// "$84 of $300 credit used, nothing to pay"
-    func spending(_ b: CloudBill, now: Date = Date()) -> String {
+    /// Where it stands, in a few words beside the price: "$84 of $300 used".
+    func spent(_ b: CloudBill, now: Date = Date()) -> String {
         if b.charges(now) { return "\(cents(b.toPay(now), b.currency)) to pay so far this month" }
-        if let c = credit, let u = b.creditUsed(c.currency) { return "\(money(u.rounded(), c.currency)) of \(money(c.amount, c.currency)) credit used, nothing to pay" }
-        return "\(cents(b.used(now), b.currency)) used this month, nothing to pay"
+        if let c = credit, let u = b.creditUsed(c.currency) { return "\(money(u.rounded(), c.currency)) of \(money(c.amount, c.currency)) used" }
+        return "\(cents(b.used(now), b.currency)) used this month"
     }
 }
 /// Without cents from 100 on.
@@ -79,7 +79,7 @@ func cents(_ v: Double, _ currency: String) -> String { money(v >= 100 ? v.round
 enum BillAlert {
     static func due(_ t: Subscription, _ b: CloudBill, told: Set<String>, now: Date = Date()) -> (keys: Set<String>, title: String, text: String)? {
         let pay = "pay:" + CloudBill.month(now)
-        if b.charges(now), !told.contains(pay) { return ([pay], "Google Cloud is charging you", t.spending(b, now: now)) }
+        if b.charges(now), !told.contains(pay) { return ([pay], "Google Cloud is charging you", t.spent(b, now: now)) }
         guard let part = t.creditPart(b), let c = t.credit, let step = [95, 80, 50].first(where: { part * 100 >= Double($0) }), !told.contains("credit:\(step)") else { return nil }
         return (Set([95, 80, 50].filter { $0 <= step }.map { "credit:\($0)" }), part >= 1 ? "The Google Cloud credit is used up" : "\(Int(part * 100))% of the Google Cloud credit is used", "\(money((b.creditUsed(c.currency) ?? 0).rounded(), c.currency)) of \(money(c.amount, c.currency))" + (t.trialEnds.map { ", and the trial ends \(shortDay($0, now: now))" } ?? ""))
     }

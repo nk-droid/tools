@@ -87,7 +87,7 @@ struct Subscription: Identifiable, Equatable {
         if !charges { return ("", "No charge", "") }
         let then = status == .trial ? "then" : ""
         guard let price else { return after.isEmpty ? ("", "Price missing", "") : (then, after, "") }
-        return (then, money(price, currency), every.isEmpty ? "" : every.first!.isNumber ? "every \(every)" : "a \(every)")
+        return (then, money(price, currency), every.isEmpty ? "" : every.first!.isNumber ? "for \(every)" : "a \(every)")
     }
     /// What happens next, without the price.
     func next(_ now: Date = Date()) -> String {
