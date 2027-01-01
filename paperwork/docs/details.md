@@ -13,6 +13,7 @@ What each part does exactly. For a quick look, see the [README](../README.md).
 - [Old invoices](#old-invoices)
 - [The places of a profile](#the-places-of-a-profile)
 - [Drafts](#drafts)
+- [Updates](#updates)
 - [Approving and publishing](#approving-and-publishing)
 - [Removing a project](#removing-a-project)
 - [Every evening](#every-evening)
@@ -198,6 +199,26 @@ Names count as the same when only capitals, spaces and dashes differ. A project 
 - The link is off at first, because the repository may be private.
 - You can edit everything before you approve it.
 
+## Updates
+
+**Changed since you wrote about it** lists a project when all of this is true:
+
+- Its words are at least a week old.
+- You made at least 20 commits since, and a sixth of what there was before.
+- At least 5 of them add something. That is read from their titles, like `added routes`. Tests and documents don't count.
+
+How old the words are comes from the history of your portfolio and GitHub profile, for each project by itself, so a change to another one doesn't count. Only when neither has the project, the date of the file counts. The project's folder is found by its name or by the link next to it. When there are several copies, it's the one you worked on last.
+
+**That's fine** hides it until all of this is true again. Topside tells you once about a project, and again only when the number of commits has doubled.
+
+**Write an update** works like [Write it up](#drafts), with these differences:
+
+- Claude gets what is on your profile now, and the commits since. It looks for what the project can do now that it couldn't before, and names those on top of the draft.
+- The entry keeps its place, name, link and pictures. Only the words, the technologies, the skills and the date are new. When you worked on it after the date that is there, the later month is filled in.
+- Each resume keeps its own angle, and as many points of about the same length. If one would still get another page, nothing is changed anywhere.
+- On a resume, `**` around words makes them bold, and backticks make them look like code.
+- What is hidden isn't chosen at first, and stays hidden when you choose it.
+
 ## Approving and publishing
 
 **Approve** writes to files on this Mac only:
@@ -231,7 +252,7 @@ Click a check under **What is where** to remove a project from that place, or th
 | What | When | What you are told |
 |---|---|---|
 | Search for jobs | 6 PM and 10 PM | **Time to apply**, with how many applications are ready to check and how many new jobs fit you |
-| Look at your work | 8 PM | How many hours aren't on the invoice yet, and for which projects |
+| Look at your work | 8 PM | How many hours aren't on the invoice yet, and for which projects. Also when a project has [outgrown its text](#updates) |
 
 The times are in Settings, under **Jobs** and **Invoices**.
 
@@ -267,7 +288,7 @@ Topside reads `needs.json` in the data folder. Each entry has a text, the page t
 | `work.json` | The work log |
 | `evening.json` | When it last looked at your work in the evening, and what it told you |
 | `names.json`, `hidden.json`, `calendars.json` | Names of projects, what is never suggested, and the chosen calendars |
-| `profile.json` | Folders of the profile, drafts, and what isn't published yet |
+| `profile.json` | Folders of the profile, drafts, what isn't published yet, and when you last said that the words about a project are fine |
 | `jobs/inbox.json`, `jobs/seen.json` | The jobs that were found, and which were seen before |
 | `jobs/tracks.json` | What became of each job, with the letter and answers |
 | `jobs/about.json`, `jobs/rules.json` | Your details and standard answers for applications, and what to look for, with the tiers you changed |
@@ -297,4 +318,4 @@ The search also works without the app: `python3 Resources/jobs/finder.py some/fo
 
 `./build.sh` runs all tests at the same time and stops if one fails. They use temporary folders, repositories and a remote on this disk, and made-up people. One part clicks and types in the real window, which is off the screen meanwhile. Resumes are only tested when `tectonic` is installed. The Chrome helper is tested in a real browser with copies of the four kinds of forms, when `node` and a Chromium from Playwright are there.
 
-To see what Claude Code really writes about a repository, build the tests and run them with `claude <fonts folder> <repository> <portfolio folder>`. This uses some of your Claude usage.
+To see what Claude Code really writes about a repository, build the tests and run them with `claude <fonts folder> <repository> <portfolio folder>`. With `update <fonts folder> <profile.json>` they say which projects changed a lot, and with `write` after that, what Claude Code would change. Neither touches a file, but both use some of your Claude usage when something is written.

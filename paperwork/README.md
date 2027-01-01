@@ -6,7 +6,7 @@
 
 - **Jobs:** finds new ones every evening, and Claude Code prepares a resume, a letter and answers for the best. You check them, and only you press Submit.
 - **Invoices:** finds what you worked on from your Claude Code and Codex sessions, commits and calendar, puts it on the next invoice with a click, tells you each evening what is new, and reminds you when one isn't paid.
-- **Profile:** when a new project belongs on your portfolio, resumes, LinkedIn and GitHub, Claude Code writes it up. Nothing changes until you approve it.
+- **Profile:** when a new project belongs on your portfolio, resumes, LinkedIn and GitHub, or one that is there has grown a lot, Claude Code writes the words. Nothing changes until you approve them.
 
 ![A job is prepared, two questions are answered, the resume and letter are checked, and it moves to Applied](docs/jobs.gif)
 
@@ -87,6 +87,7 @@ Hours from sessions are marked **estimate** until you change them or click the m
 | **Not public yet** | Changes that are only on this Mac | Publish them to GitHub, or copy the text for LinkedIn |
 | **Doesn't agree** | A project that is missing somewhere, other dates for a job, or a PDF that is older than its source | Fix it, or say that's fine |
 | **Waiting for your OK** | Drafts by Claude Code | Edit them, choose the places, see what changes, and approve |
+| **Changed since you wrote about it** | Projects that got a lot of new work since their text was written | Have an update written, or say that's fine until it has changed a lot again |
 | **What is where** | Every project and the places it is in | Click a check to remove it there, or the cross to remove it from several places at once |
 | **Not on your profile** | Repositories with real work in them | Write one up, or leave it out |
 
@@ -107,7 +108,7 @@ LinkedIn doesn't allow programs to change a profile. A new text is only copied f
 
 ## In Topside
 
-When there are new jobs or applications to check, a follow-up is due, an invoice has to be made or sent or isn't paid, or a change isn't published yet, [Topside](../topside/README.md) shows one line about it. A click opens the right page here.
+When there are new jobs or applications to check, a follow-up is due, an invoice has to be made or sent or isn't paid, a project has outgrown its text, or a change isn't published yet, [Topside](../topside/README.md) shows one line about it. A click opens the right page here.
 
 The first time, a note also drops out of the notch: **Time to apply** after a search for jobs, or how many hours of new work there are for the invoice. Without Topside, you get a normal notification from macOS.
 
@@ -116,7 +117,7 @@ The first time, a note also drops out of the notch: **Time to apply** after a se
 - Everything is in `~/Library/Application Support/Paperwork`, readable only by you: your details with bank account and PAN, the signature, the invoices, the work log, and your applications with their answers. None of it is in this repository.
 - The search for jobs asks public job boards, and tells them nothing about you. It is the only part that uses the network by itself, and it is off until you switch it on.
 - Claude gets the words of your resumes and the posting. Your address, phone number, pay, notice period and other standard answers are never sent to it.
-- Publishing goes through `git`, and `tectonic` may download LaTeX packages the first time. **Write it up** sends the README, the names of top folders and the commit titles of that one project to Claude, through the `claude` program on this Mac.
+- Publishing goes through `git`, and `tectonic` may download LaTeX packages the first time. **Write it up** and **Write an update** send the README, the names of top folders and the commit titles of that one project to Claude, through the `claude` program on this Mac. An update also sends what is on your profile about it.
 - Calendar access is off until you press **Connect**, and only the calendars you choose are read.
 - Before a file of yours is changed, the old one is kept in the `backups` folder.
 - **Publish** commits only the files Paperwork changed, and shows them before you agree.
@@ -142,6 +143,7 @@ The first time, a note also drops out of the notch: **Time to apply** after a se
 [old invoices](docs/details.md#old-invoices),
 [the places of a profile](docs/details.md#the-places-of-a-profile),
 [drafts](docs/details.md#drafts),
+[updates](docs/details.md#updates),
 [approving and publishing](docs/details.md#approving-and-publishing),
 [reminders](docs/details.md#reminders),
 [the data folder](docs/details.md#the-data-folder),
