@@ -8,7 +8,7 @@
 - **Invoices:** finds what you worked on from your Claude Code and Codex sessions, commits and calendar, puts it on the next invoice with a click, tells you each evening what is new, and reminds you when one isn't paid.
 - **Profile:** when a new project belongs on your portfolio, resumes, LinkedIn and GitHub, or one that is there has grown a lot, Claude Code writes the words. You see how each place will look, and nothing changes until you approve it.
 
-![The list is narrowed to the last 3 days, a job is prepared, two questions are answered, the resume and letter are checked, and it moves to Applied](docs/jobs.gif)
+![A note from Topside opens a prepared job. Its resume and letter are checked, and the form is filled in and sent. Then an invoice is made, sent and paid, a new project is written up, previewed and published, and the settings show what can be changed](docs/paperwork.gif)
 
 <sub>The pictures on this page are drawn with a made-up person, client, companies and projects.</sub>
 
@@ -28,6 +28,8 @@ When you close the window, a small icon stays in the menu bar. It shows how many
 ## Jobs
 
 The first time, open **Settings** from the Jobs page. Say what you want under **What you want**, fill in **On every application**, and switch on **Every day** under **Search**. Jobs needs the folder with your resumes, which you choose under Profile in Settings.
+
+![A search finds new jobs. They are sorted and narrowed to the last 3 days and to tier 1, and one gets a star. It is prepared, its questions are answered, the letter is saved as a PDF and the form is filled in. Then come a follow-up, an interview, and a job added by hand](docs/jobs.gif)
 
 | Step | What happens |
 |---|---|
@@ -59,6 +61,8 @@ LinkedIn, Naukri, Cutshort, Instahyre, Wellfound and similar sites don't allow p
 
 ## Invoices
 
+![The last invoice is late, so a reminder is copied, and then it is paid. Found work and a row by hand go on the next one. It is saved, synced in the evening, saved again, sent and paid. At the end a monthly reminder is set](docs/invoices.gif)
+
 | You want to | Do this |
 |---|---|
 | Start the next one | **New invoice**. The number goes up by one, and the work period starts where the last invoice ended |
@@ -80,9 +84,9 @@ Every evening at 8, or when you choose in Settings, it looks at your work by its
 
 Hours from sessions are marked **estimate** until you change them or click the mark. They are never rounded up to reach your usual hours.
 
-![Found work goes on an invoice and the PDF is saved early, later hours are synced into it, it is marked as sent, a project is written up and previewed on the resume and the LinkedIn text, and another one is removed](docs/paperwork.gif)
-
 ## Profile
+
+![A new project is written up and previewed on the resume and the LinkedIn text, approved and published. Another one gets an update, one that is missing on GitHub is added there, and then it is removed everywhere](docs/profile.gif)
 
 | Part | What it shows | What you can do |
 |---|---|---|
