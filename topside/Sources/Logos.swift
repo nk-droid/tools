@@ -31,8 +31,8 @@ enum Logos {
         while light() < 0.2 { c = c.map { $0 + (1 - $0) * 0.08 } }
         return c
     }
-    static func picture(_ l: Logo) -> Data {
-        let c = shown(l.color).map { String(format: "%02X", Int(($0 * 255).rounded())) }.joined()
+    static func picture(_ l: Logo, _ color: String? = nil) -> Data {
+        let c = color ?? shown(l.color).map { String(format: "%02X", Int(($0 * 255).rounded())) }.joined()
         return Data("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"96\" height=\"96\" viewBox=\"0 0 24 24\"><path fill=\"#\(c)\" d=\"\(l.path)\"/></svg>".utf8)
     }
 }

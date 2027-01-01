@@ -3,7 +3,7 @@ import SwiftUI
 // The Subscriptions page: trials that need a decision, other trials, what is paid for, and what was cancelled.
 
 struct SubscriptionsPlan {
-    static let done = "t:finished", tile = NumberTile.height, chips: CGFloat = 32, empty: CGFloat = 104
+    static let done = "t:finished", tile = NumberTile.height, row: CGFloat = 36, logo: CGFloat = 24, chips: CGFloat = 32, empty: CGFloat = 104
     let broken: Bool, opened: Set<String>, needsLogin: Bool, writing: Bool
     private let all: [Subscription], form: SubscriptionForm
     let kinds: [SubscriptionForm.Kind], kind: SubscriptionForm.Kind?     // the filters, and the one that is on
@@ -58,7 +58,8 @@ struct SubscriptionsPlan {
     func details(_ t: Subscription) -> SubscriptionDetails {
         SubscriptionDetails(t, bill: bill(t), problem: billProblem, isCloud: isCloud(t), steps: isCloud(t) && showsSteps ? [billProblem ?? "Google shares spending through an export, which is off. To turn it on:"] + BillReader.steps : [], reading: readingBill)
     }
-    func height(_ t: Subscription) -> CGFloat { Metrics.row + (opened.contains(t.id) ? details(t).height : 0) }
+    var names: CGFloat { Columns.width(groups.flatMap { $0.list.map(\.name) } + cancelled.map(\.name)) }
+    func height(_ t: Subscription) -> CGFloat { Self.row + (opened.contains(t.id) ? details(t).height : 0) }
     var height: CGFloat {
         if broken { return Self.empty }
         if showsForm { return FormView.height(form) }
@@ -95,7 +96,7 @@ struct SubscriptionsView: View {
                 }
                 ForEach(plan.groups, id: \.name) { g in
                     let soon = g.name == "Decide soon"
-                    Header(text: g.name, color: soon ? SessionState.needsYou.color : Ink.quiet)
+                    Header(text: g.name, count: g.list.count, color: soon ? SessionState.needsYou.color : Ink.quiet)
                     card(soon ? Ink.alert : Ink.card) { ForEach(Array(g.list.enumerated()), id: \.element.id) { i, t in row(t, soon: soon).overlay(alignment: .top) { if i > 0 { line } }.id(t.id) } }
                 }
                 if !plan.cancelled.isEmpty { card { cancelled }.padding(.top, plan.groups.isEmpty && plan.categories.isEmpty ? 0 : Metrics.gap) }
@@ -140,34 +141,32 @@ struct SubscriptionsView: View {
         let cost = pays ? (before: "", price: cents(bill!.toPay(), bill!.currency), after: "this month") : t.amount(), safe = t.isFree || !t.charges, missing = t.status == .active && !t.isFree && t.cost == nil
         return VStack(spacing: 0) {
             Hover(picked: model.selected == t.id, action: { model.toggle(t.id) }) {
-                HStack(spacing: Metrics.iconGap) {
-                    LogoTile(name: t.name)
-                    VStack(alignment: .leading, spacing: 2.5) {
-                        HStack(alignment: .firstTextBaseline, spacing: 7) {
-                            Text(t.name).font(.system(size: 13, weight: .semibold)).foregroundStyle(Ink.strong).layoutPriority(1)
-                            Text(t.plan).font(.system(size: 11.5)).foregroundStyle(Ink.quiet)
+                HStack(spacing: 0) {
+                    LogoTile(name: t.name, size: SubscriptionsPlan.logo).padding(.trailing, Metrics.iconGap)
+                    Name(text: t.name)
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        if let r = remark(t) { Text(r).foregroundStyle(charging || t.nextDay() == nil && !safe || t.overdue() ? SessionState.needsYou.color : Ink.normal) }
+                        else {
+                            if !t.plan.isEmpty { Text(t.plan).foregroundStyle(Ink.normal).layoutPriority(1) }
+                            if !open, !t.projects.isEmpty { HStack(alignment: .firstTextBaseline, spacing: 4) { Image(systemName: "folder").font(.system(size: 9.5)); Text(ProjectNames.short(t.projects)) }.foregroundStyle(Ink.quiet) }
                         }
-                        HStack(alignment: .firstTextBaseline, spacing: 10) {
-                            Text(pays ? "Google is charging you" : bill.map { t.spending($0) } ?? t.next()).foregroundStyle(charging ? SessionState.needsYou.color : soon ? Ink.normal : Ink.quiet).layoutPriority(1)
-                            if !open, !t.projects.isEmpty { HStack(spacing: 4) { Image(systemName: "folder").font(.system(size: 9.5)); Text(ProjectNames.short(t.projects)) }.font(.system(size: 11.5)).foregroundStyle(Ink.quiet) }
-                        }
-                        .font(.system(size: 12))
                     }
-                    Spacer(minLength: 8)
-                    VStack(alignment: .trailing, spacing: 2.5) {
-                        HStack(alignment: .firstTextBaseline, spacing: 4) {
-                            if !cost.before.isEmpty { Text(cost.before).foregroundStyle(Ink.quiet) }
-                            Text(cost.price).font(.system(size: 13, weight: .semibold)).foregroundStyle(pays || missing ? SessionState.needsYou.color : safe ? Ink.good : t.price == nil ? Ink.normal : Ink.strong)
-                            if !cost.after.isEmpty { Text(cost.after).foregroundStyle(Ink.quiet) }
-                        }
-                        .font(.system(size: 11.5))
-                        Text(t.countdown()).font(.system(size: 12, weight: soon || urgent ? .semibold : .regular)).foregroundStyle(urgent ? SessionState.needsYou.color : soon ? Ink.strong : Ink.quiet)
+                    .font(.system(size: 12))
+                    Spacer(minLength: 12)
+                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                        if !cost.before.isEmpty { Text(cost.before).foregroundStyle(Ink.quiet) }
+                        Text(cost.price).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(pays || missing ? SessionState.needsYou.color : safe ? Ink.good : t.price == nil ? Ink.normal : Ink.strong)
+                        if !cost.after.isEmpty { Text(cost.after).foregroundStyle(Ink.quiet) }
                     }
-                    .fixedSize()
-                    chevron(open).frame(width: 12)
+                    .font(.system(size: 11.5)).fixedSize()
+                    Text(t.nextDay().map { shortDay($0) } ?? "").font(.system(size: 12)).foregroundStyle(Ink.quiet).fixedSize().frame(minWidth: 48, alignment: .trailing).padding(.leading, 8)
+                    Text(t.countdown()).font(.system(size: 12, weight: soon || urgent ? .semibold : .regular)).foregroundStyle(urgent ? SessionState.needsYou.color : soon ? Ink.strong : Ink.quiet)
+                        .fixedSize().frame(minWidth: 106, alignment: .trailing)
+                    chevron(open).frame(width: 12).padding(.leading, 8)
                 }
-                .lineLimit(1).monospacedDigit().padding(.horizontal, 12).frame(height: Metrics.row)
+                .lineLimit(1).monospacedDigit().padding(.horizontal, 12).frame(height: SubscriptionsPlan.row)
             }
+            .help(t.next())
             if open {
                 plan.details(t).view
                 HStack(spacing: 8) {
@@ -185,10 +184,16 @@ struct SubscriptionsView: View {
         }
     }
 
+    /// Instead of the plan, when there is more to say than a date can.
+    private func remark(_ t: Subscription) -> String? {
+        if let b = plan.bill(t) { return b.charges() ? "Google is charging you" : t.spending(b) }
+        return t.overdue() || t.nextDay() == nil && !t.isFree ? t.next() : nil
+    }
+
     @ViewBuilder private var cancelled: some View {
         Hover(picked: model.selected == SubscriptionsPlan.done, action: { model.toggle(SubscriptionsPlan.done) }) {
             HStack(spacing: Metrics.iconGap) {
-                Image(systemName: "archivebox").font(.system(size: 12)).foregroundStyle(Ink.quiet).frame(width: 28)
+                Image(systemName: "archivebox").font(.system(size: 12)).foregroundStyle(Ink.quiet).frame(width: SubscriptionsPlan.logo)
                 Text("\(plan.cancelled.count) cancelled or ended").foregroundStyle(Ink.normal)
                 Spacer(minLength: 8)
                 chevron(plan.showsCancelled).frame(width: 12)
@@ -198,9 +203,9 @@ struct SubscriptionsView: View {
         .id(SubscriptionsPlan.done)
         if plan.showsCancelled {
             ForEach(plan.cancelled) { t in
-                HStack(spacing: 7) {
-                    LogoTile(name: t.name, size: 20).frame(width: 28).padding(.trailing, 3).opacity(0.7)
-                    Text(t.name).font(.system(size: 12, weight: .medium)).foregroundStyle(Ink.normal).layoutPriority(1)
+                HStack(spacing: 0) {
+                    LogoTile(name: t.name, size: 20).frame(width: SubscriptionsPlan.logo).padding(.trailing, Metrics.iconGap).opacity(0.7)
+                    Name(text: t.name, strong: false)
                     Text(t.outcome()).font(.system(size: 11.5)).foregroundStyle(Ink.quiet)
                     Spacer(minLength: 8)
                     Button(model.askStop == t.id ? "Remove it for good" : "Remove") { model.remove(t.id) }.buttonStyle(.plain).font(.system(size: 12, weight: .medium)).foregroundStyle(model.askStop == t.id ? SessionState.needsYou.color : link).padding(.trailing, t.status == .cancelled ? 8 : 0).accessibilityLabel("Remove \(t.name)")

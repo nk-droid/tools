@@ -24,7 +24,7 @@ struct LogoTile: View {
 
 /// What an open entry shows, and how tall that is.
 struct SubscriptionDetails {
-    static let text: CGFloat = 50, pad: CGFloat = 5, bar: CGFloat = 38, cell: CGFloat = 38, line: CGFloat = 20, buttons: CGFloat = 42
+    static let text: CGFloat = 46, pad: CGFloat = 5, bar: CGFloat = 38, cell: CGFloat = 38, line: CGFloat = 20, buttons: CGFloat = 42
     /// How far along something is: a paid period or a credit.
     struct Progress { let part: Double, left: String, right: String, warn: Bool }
     struct Fact { let name: String, value: String }

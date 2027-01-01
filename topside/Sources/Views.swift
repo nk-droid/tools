@@ -36,18 +36,18 @@ enum Ink {
 enum Metrics {
     static let wing: CGFloat = 46, wingGap: CGFloat = 5, earClosed: CGFloat = 6, earOpen: CGFloat = 12
     static let width: CGFloat = 708, side: CGFloat = 14, gap: CGFloat = 8
-    static let header: CGFloat = 30, row: CGFloat = 50, extraLine: CGFloat = 15, oneLine: CGFloat = 33
+    static let header: CGFloat = 30, row: CGFloat = 50, extraLine: CGFloat = 16, oneLine: CGFloat = 33
     static let noticeWidth: CGFloat = 460, notice: CGFloat = 54
     static let helper: CGFloat = 21, offer: CGFloat = 48, review: CGFloat = 28
     static let iconGap: CGFloat = 10, text: CGFloat = 38     // where text starts, after the icon
     static var maxList: CGFloat = 540          // set from the screen height
     static let detailFont = NSFont.systemFont(ofSize: 12)
 
+    /// What a session that needs you says, as much as fits. `names` is how wide the names are.
+    static func says(_ s: Session, _ names: CGFloat, lines: CGFloat = 2) -> String { Columns.question(s.detail, (540 - names) * (lines == 1 ? 1 : 1.9)) }
     /// Questions get a second line when they need one.
-    static func twoLines(_ s: Session) -> Bool {
-        s.state == .needsYou && (s.detail as NSString).size(withAttributes: [.font: detailFont]).width > 553
-    }
-    static func limitsHeight(_ l: [Provider: Limits]) -> CGFloat { l.isEmpty ? 0 : 38 + 24 * CGFloat(l.count + l.values.filter { $0.otherInUse != nil }.count) }
+    static func twoLines(_ s: Session, _ names: CGFloat) -> Bool { s.state == .needsYou && Columns.long(says(s, names), 540 - names) }
+    static func limitsHeight(_ l: [Provider: Limits]) -> CGFloat { LimitsCard.height(l) }
 }
 
 /// A prompt on the board: what a session wants to do or asks, and how tall that is.
@@ -70,14 +70,14 @@ enum AskPlan {
 
 /// How much room rows take. The board uses the first one that fits the screen.
 enum Density: Int, CaseIterable {
-    case full, steps, workingShort, counts   // steps: without what is left. counts: agents are only counted
+    case full, steps, fewer, counts   // steps: without what is left. fewer: two agents at most. counts: agents are only counted
 
-    /// Only sessions that need you or are working get a second line.
-    func oneLine(_ s: Session) -> Bool { s.state == .idle || s.state == .finished || s.state == .working && self.rawValue > Self.steps.rawValue }
+    /// Only sessions that need you get a second line.
+    func oneLine(_ s: Session) -> Bool { s.state != .needsYou || self == .counts }
     /// Lines for agents, commands and monitors. If there are more, the last line counts the rest.
     func showsLeft(_ p: Pending) -> Bool { self == .full && !p.left.isEmpty && !p.isStale() }
     func showsYou(_ p: Pending) -> Bool { self != .counts && !p.you.isEmpty && !p.isStale() }
-    func helperLines(_ s: Session) -> Int { min(s.helpers.count, self == .counts ? 0 : self == .workingShort ? 2 : 5) }
+    func helperLines(_ s: Session) -> Int { min(s.helpers.count, self == .counts ? 0 : self == .fewer ? 2 : 5) }
 }
 
 /// Something the arrow keys can stop at.
@@ -96,6 +96,7 @@ struct Board {
     let reviews: [String: Review]
     let pendings: [String: Pending]
     let paper: String?                      // one line about Paperwork
+    let names: CGFloat                      // how wide the names are
     static let paperID = "paper"
     private let most: CGFloat               // room for the list
 
@@ -111,6 +112,8 @@ struct Board {
         most = Metrics.maxList - (offer ? Metrics.offer : 0) - (paper == nil ? 0 : Metrics.offer)
         limits = store.limits.filter { f == nil || $0.key == f }
         showIdle = model.showIdle; reviews = store.reviews; pendings = store.pendings
+        names = tab == .sessions ? Columns.width(sessions.map(\.project)) : tab == .mac ? MacPlan(store, model).names : tab == .subscriptions ? SubscriptionsPlan(store, model).names
+            : model.span == .week ? WeekPlan(store, model).names : model.span == .tonight ? 0 : TodayPlan(store, model).names
         density = Density.allCases.first { height($0) <= most } ?? .counts
     }
 
@@ -162,15 +165,15 @@ struct Board {
         return n == 0 ? 0 : CGFloat(n) * Metrics.helper + 7
     }
     /// Without the lines for agents.
-    static func rowHeight(_ s: Session, _ d: Density) -> CGFloat {
-        s.ask.map(AskPlan.height) ?? (d.oneLine(s) ? Metrics.oneLine : Metrics.row + (Metrics.twoLines(s) ? Metrics.extraLine : 0))
+    static func rowHeight(_ s: Session, _ d: Density, _ names: CGFloat) -> CGFloat {
+        s.ask.map(AskPlan.height) ?? (d.oneLine(s) ? Metrics.oneLine : Metrics.row + (Metrics.twoLines(s, names) ? Metrics.extraLine : 0))
     }
 
     private func height(_ d: Density) -> CGFloat {
         var h: CGFloat = 0
         h += (SessionState.allCases.filter { $0 != .idle }.flatMap(group) + (showIdle ? idle : [])).map { Self.reviewHeight(reviews[$0.id]) + Self.pendingHeight(pendings[$0.id], d) }.reduce(0, +)
         for state in [SessionState.needsYou, .working] where !group(state).isEmpty {
-            h += Metrics.header + group(state).map { Self.rowHeight($0, d) + Self.helpersHeight($0, d) }.reduce(0, +)
+            h += Metrics.header + group(state).map { Self.rowHeight($0, d, names) + Self.helpersHeight($0, d) }.reduce(0, +)
         }
         let quiet = group(.finished).count + (idle.isEmpty ? 0 : 1) + (showIdle ? idle.count : 0)
         return h + (quiet == 0 ? 0 : Metrics.header + CGFloat(quiet) * Metrics.oneLine)
@@ -210,68 +213,6 @@ struct NotchShape: Shape {
             p.addQuadCurve(to: CGPoint(x: r.maxX, y: r.minY), control: CGPoint(x: t, y: r.minY))
             p.closeSubpath()
         }
-    }
-}
-
-
-/// Both limits of every tool in one table.
-struct LimitsCard: View {
-    let limits: [Provider: Limits]
-    private var names: CGFloat { limits[.antigravity] == nil ? 44 : 80 }
-
-    var body: some View {
-        let now = Date()
-        card {
-            HStack(spacing: 22) {
-                Color.clear.frame(width: names, height: 1)
-                ForEach(["5-hour limit", "Weekly limit"], id: \.self) { n in HStack { Text(n); Spacer(); Text("resets in") } }
-            }
-            .font(.system(size: 10.5)).foregroundStyle(Ink.quiet).frame(height: 18)
-            ForEach(Provider.allCases, id: \.self) { p in
-                if let l = limits[p] {
-                    let old = now.timeIntervalSince(l.asOf) > 600 ? "From \(shortTime(now.timeIntervalSince(l.asOf))) ago" : ""
-                    row(Text(p.rawValue).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Ink.strong), l, old).help(old)
-                    if let o = l.otherInUse {
-                        row(Text("Claude, GPT").font(.system(size: 12)).foregroundStyle(Ink.quiet), o, old).help("Claude and GPT models in Antigravity have limits of their own" + (old.isEmpty ? "" : ".\n" + old))
-                    }
-                }
-            }
-        }
-        .padding(.horizontal, 12).padding(.top, 9).padding(.bottom, 11)
-        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Ink.card))
-    }
-    private func row(_ name: Text, _ l: Limits, _ old: String) -> some View {
-        HStack(spacing: 22) {
-            name.frame(width: names, alignment: .leading)
-            LimitCell(name: "5-hour", limit: l.fiveHour); LimitCell(name: "Weekly", limit: l.weekly)
-        }
-        .frame(height: 24).opacity(old.isEmpty ? 1 : 0.6)
-    }
-}
-
-struct LimitCell: View {
-    let name: String, limit: Limit?
-
-    var body: some View {
-        let now = Date(), left = limit?.left(now) ?? 0
-        HStack(spacing: 8) {
-            if let limit {
-                let out = limit.runsOut(now).map { longTime($0.timeIntervalSince(now)) }
-                Bar(part: Double(left) / 100, color: Ink.limit(left))
-                Text("\(left)%").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(left < 15 ? Ink.low : Ink.strong).frame(width: 40, alignment: .trailing)
-                // At this pace it would be used up before the reset.
-                Text(out.map { "out in \($0)" } ?? reset(limit, now)).font(.system(size: 11)).foregroundStyle(out == nil ? Ink.quiet : SessionState.needsYou.color)
-                    .frame(width: 84, alignment: .trailing)
-                    .help(out.map { "May run out in \($0). Resets in \(reset(limit, now))." } ?? "")
-            } else { Text("no data").font(.system(size: 11)).foregroundStyle(Ink.quiet); Spacer() }
-        }
-        .monospacedDigit().lineLimit(1).accessibilityElement(children: .ignore)
-        .accessibilityLabel(limit.map { "\(name) limit, \(left)% left, resets in \(reset($0, now))" } ?? "\(name) limit, no data")
-    }
-
-    private func reset(_ l: Limit, _ now: Date) -> String {
-        guard let r = l.resets else { return "unused" }
-        return r > now ? longTime(r.timeIntervalSince(now)) : "now"
     }
 }
 
@@ -342,7 +283,7 @@ struct AwayButtons: View {
     }
 }
 
-/// Two lines with four things: which session, how long, what it is doing or asking, and which tool.
+/// Which session, what it is doing or asks, which tool, and how long. One that needs you has a second line that says what it was about.
 struct SessionRow: View {
     let session: Session
     let density: Density
@@ -353,48 +294,53 @@ struct SessionRow: View {
     @ObservedObject var model: BoardModel
     let open: () -> Void
     @State private var hover = false
+    @Environment(\.names) private var names
 
     private var single: Bool { density.oneLine(session) }
     private var lines: Int { density.helperLines(session) }
+    private var active: Bool { session.state == .needsYou || session.state == .working }
+    /// What belongs to a session starts where its title does.
+    private var inset: CGFloat { 16 + Metrics.iconGap + names + Columns.gap }
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: Metrics.iconGap) {
-                StateIcon(session: session)
-                VStack(spacing: 2.5) {
-                    HStack(alignment: .firstTextBaseline, spacing: 7) {
-                        Text(session.project).font(.system(size: 13, weight: single && session.state != .working ? .medium : .semibold))
-                            .foregroundStyle(single && session.state != .working ? Ink.normal : Ink.strong).layoutPriority(1)
-                        Text(session.title).font(.system(size: 11.5)).foregroundStyle(Ink.quiet)
-                        Spacer(minLength: 8)
-                        if hasButtons, hover || picked { AwayButtons(session: session, picked: picked, opened: pending?.opened == true, model: model) }
+            HStack(alignment: .firstTextBaseline, spacing: 0) {
+                StateIcon(session: session).alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4.5 }.padding(.trailing, Metrics.iconGap)
+                Name(text: session.project, strong: active)
+                if single {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        if session.state == .needsYou { Text(Metrics.says(session, names, lines: 1)).font(.system(size: 12.5)).foregroundStyle(Ink.strong) }
+                        else {
+                            Text(session.title).font(.system(size: 12)).foregroundStyle(active ? Ink.normal : Ink.quiet).layoutPriority(1)
+                            if active { Text(session.detail).font(.system(size: 11.5)).foregroundStyle(Ink.quiet) }
+                        }
+                        Spacer(minLength: 0)
+                        buttons
                         if lines == 0 && !session.helpers.isEmpty {
-                            Label("\(session.helpers.count)", systemImage: "arrow.triangle.branch").font(.system(size: 11)).foregroundStyle(Ink.quiet)
-                        }
-                        if single { tool }
-                        Text(time).font(.system(size: 12, weight: single ? .regular : .medium)).foregroundStyle(single ? Ink.quiet : Ink.strong)
-                            .monospacedDigit().frame(minWidth: single ? 58 : 0, alignment: .trailing).fixedSize()
-                    }
-                    .lineLimit(1)
-                    if !single {
-                        HStack(alignment: .firstTextBaseline, spacing: 12) {
-                            Text(session.detail).font(.system(size: 12)).foregroundStyle(session.state == .needsYou ? Ink.strong : Ink.normal)
-                                .lineLimit(Metrics.twoLines(session) ? 2 : 1).fixedSize(horizontal: false, vertical: true)
-                            Spacer(minLength: 0)
-                            tool
+                            Label("\(session.helpers.count)", systemImage: "arrow.triangle.branch").font(.system(size: 11)).foregroundStyle(Ink.quiet).fixedSize()
                         }
                     }
+                } else {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(Metrics.says(session, names)).font(.system(size: 12.5)).foregroundStyle(Ink.strong).lineLimit(Metrics.twoLines(session, names) ? 2 : 1).fixedSize(horizontal: false, vertical: true)
+                        HStack(spacing: 8) { Text(session.title).font(.system(size: 11.5)).foregroundStyle(Ink.quiet); Spacer(minLength: 0); buttons.offset(y: 2.5) }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
+                if tagged { ToolMark(tool: session.provider).alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4.5 }.padding(.leading, 10) }
+                Text(time).font(.system(size: 12, weight: active ? .medium : .regular)).foregroundStyle(active ? Ink.strong : Ink.quiet)
+                    .monospacedDigit().fixedSize().frame(minWidth: session.state == .needsYou ? 40 : session.state == .working ? 104 : 62, alignment: .trailing).padding(.leading, 8)
             }
-            .frame(height: Board.rowHeight(session, density))
+            .lineLimit(1)
+            .frame(height: Board.rowHeight(session, density, names))
             if lines > 0 {
                 HelperLines(helpers: session.helpers, lines: lines)
-                    .frame(height: Board.helpersHeight(session, density), alignment: .top).padding(.leading, 16 + Metrics.iconGap)
+                    .frame(height: Board.helpersHeight(session, density), alignment: .top).padding(.leading, inset)
             }
             if let pending, case let h = Board.pendingHeight(pending, density), h > 0 {
-                PendingLines(pending: pending, session: session, density: density, picked: picked, model: model).frame(height: h, alignment: .top).padding(.leading, 16 + Metrics.iconGap)
+                PendingLines(pending: pending, session: session, density: density, picked: picked, model: model).frame(height: h, alignment: .top).padding(.leading, inset)
             }
-            if let review { ReviewLines(review: review, session: session, picked: picked, model: model).frame(height: Board.reviewHeight(review), alignment: .top).padding(.leading, 16 + Metrics.iconGap) }
+            if let review { ReviewLines(review: review, session: session, picked: picked, model: model).frame(height: Board.reviewHeight(review), alignment: .top).padding(.leading, inset) }
         }
         .padding(.horizontal, 12).background(Color.white.opacity(picked ? 0.14 : hover ? 0.07 : 0))
         .contentShape(Rectangle()).onTapGesture(perform: open)
@@ -414,8 +360,8 @@ struct SessionRow: View {
     private var canPutAway: Bool { session.state == .needsYou || session.away != nil }
     private var hasButtons: Bool { canPutAway || model.tab == .sessions && (session.canReview || session.canCheck) }
 
-    @ViewBuilder private var tool: some View {
-        if tagged { Text(session.provider.rawValue).font(.system(size: 11)).foregroundStyle(Ink.quiet).fixedSize() }
+    @ViewBuilder private var buttons: some View {
+        if hasButtons, hover || picked { AwayButtons(session: session, picked: picked, opened: pending?.opened == true, model: model) }
     }
     private var age: String { shortTime(Date().timeIntervalSince(session.since)) }
     private var time: String {
@@ -559,13 +505,13 @@ struct AskRow: View {
             HStack(spacing: 0) {
                 HStack(spacing: Metrics.iconGap) {
                     StateIcon(session: session)
-                    HStack(alignment: .firstTextBaseline, spacing: 7) {
-                        Text(session.project).font(.system(size: 13, weight: .semibold)).foregroundStyle(Ink.strong).layoutPriority(1)
+                    HStack(spacing: 0) {
+                        Name(text: session.project)
                         Text(session.title).font(.system(size: 11.5)).foregroundStyle(Ink.quiet)
                         Spacer(minLength: 8)
                         if close == nil, hover || picked { AwayButtons(session: session, picked: picked, model: model) }
-                        if tagged { Text(session.provider.rawValue).font(.system(size: 11)).foregroundStyle(Ink.quiet).fixedSize() }
-                        Text(shortTime(-ask.at.timeIntervalSinceNow)).font(.system(size: 12, weight: .medium)).foregroundStyle(Ink.strong).monospacedDigit().fixedSize()
+                        if tagged { ToolMark(tool: session.provider).padding(.leading, 10) }
+                        Text(shortTime(-ask.at.timeIntervalSinceNow)).font(.system(size: 12, weight: .medium)).foregroundStyle(Ink.strong).monospacedDigit().fixedSize().frame(minWidth: 40, alignment: .trailing).padding(.leading, 8)
                     }
                     .lineLimit(1)
                 }
@@ -710,14 +656,14 @@ struct SessionList: View {
             section("Working", .working)
             let finished = board.group(.finished)
             if !finished.isEmpty || !board.idle.isEmpty {
-                Header(text: "Earlier")
+                Header(text: "Earlier", count: finished.count + board.idle.count)
                 card {
                     rows(finished)
                     if !board.idle.isEmpty {
                         Hover(picked: selected == "idle", action: { model.showIdle.toggle() }) {
                             HStack(spacing: Metrics.iconGap) {
                                 chevron(board.showIdle)
-                                Text(idleCount).font(.system(size: 12)).foregroundStyle(Ink.normal)
+                                Text(idleCount).font(.system(size: 12)).foregroundStyle(Ink.normal).fixedSize().frame(minWidth: board.names + Columns.gap - Metrics.iconGap, alignment: .leading)
                                 if !board.showIdle { Text(idleNames).font(.system(size: 11.5)).foregroundStyle(Ink.quiet) }
                                 Spacer(minLength: 8)
                             }
@@ -738,7 +684,7 @@ struct SessionList: View {
     @ViewBuilder private func section(_ name: String, _ state: SessionState) -> some View {
         let group = board.group(state), alert = state == .needsYou
         if !group.isEmpty {
-            Header(text: name, color: alert ? state.color : Ink.quiet)
+            Header(text: name, count: group.count, color: alert ? state.color : Ink.quiet)
             card(alert ? Ink.alert : Ink.card) { rows(group) }
         }
     }
@@ -1011,7 +957,7 @@ struct BoardView: View {
                 }
                 .frame(height: model.notch.height)
                 .padding(.horizontal, ear)
-                if open { Group { if board.panel == nil { content(board) } else { panel(board) } }.transition(.opacity) }
+                if open { Group { if board.panel == nil { content(board) } else { panel(board) } }.environment(\.names, board.names).transition(.opacity) }
                 if let notice {
                     Group {
                         if let a = notice.ask, let s = notice.sessions.first {

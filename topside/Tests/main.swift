@@ -128,7 +128,7 @@ do {
     check(usage([gemini, other(0.5)])!.otherInUse?.weekly?.left(now) == 50 && usage([gemini, other(nil)])!.other?.weekly?.left(now) == 0, "the other models have limits of their own, and a missing number with a reset means nothing is left")
     check(usage([gemini], "ERROR") == nil && usage([]) == nil && parseAntigravityLimits(Data("oops".utf8), asOf: now) == nil, "no answer isn't a limit")
     var s = Session(id: "x", provider: .antigravity, pid: 0, project: "p", title: "", detail: "", state: .needsYou, since: now, cwd: ""); s.usesOther = true
-    check(usage([gemini, other(0.5)])!.of(s).weekly?.left(now) == 50 && Metrics.limitsHeight([.antigravity: u]) == 62 && Metrics.limitsHeight([.antigravity: usage([gemini, other(0.5)])!]) == 86, "a session is checked against its own limit, which gets a line of its own")
+    check(usage([gemini, other(0.5)])!.of(s).weekly?.left(now) == 50 && Metrics.limitsHeight([.antigravity: u]) == NumberTile.height && Metrics.limitsHeight([.antigravity: usage([gemini, other(0.5)])!]) == NumberTile.height * 2 + Metrics.gap, "a session is checked against its own limit, which gets tiles of its own")
     check(Provider.claude.reviewer == .codex && Provider.codex.reviewer == .claude && Provider.antigravity.reviewer == .claude, "who reviews whom")
     check(Tonight.sessions(open: [], work: [Work(id: "a", provider: .antigravity, project: "p", title: "", cwd: "/p", inVSCode: false, done: [Finish(at: now, took: 90, text: "x", question: nil)], running: false)], away: [:], night: nil, now: now).isEmpty, "nights are for the tools Lineup can start")
 }
@@ -268,7 +268,7 @@ do {        // commits that are only here, with repositories and a server on thi
     check(Pusher.why("remote: error: GH013: Repository rule violations found", "GitHub") == "GitHub found a key or password in the commits" && Pusher.why("git@github.com: Permission denied (publickey).", "GitHub") == "GitHub didn't accept the login" && Pusher.why("ssh: Could not resolve hostname github.com", "GitHub") == "No connection to GitHub" && Pusher.why("remote: error: GH006: Protected branch update failed", "GitHub") == "This branch is protected on GitHub" && Pusher.why("odd", "GitHub") == "The push didn't work, try it in Terminal", "what went wrong, in plain words")
     func one(_ n: String, _ days: Double) -> Unpushed { Unpushed(root: "/" + n, name: n, branch: "main", remote: "origin", commits: [.init(hash: n, title: n, at: Date().addingTimeInterval(-days * 86400))]) }
     let many = (1...7).map { one("p\($0)", Double($0)) } + [one("old", 60)], few = PushPlan(many, pushed: [], states: [:], opened: []), more = PushPlan(many, pushed: [], states: [:], opened: [PushPlan.more, "g:/p1"])
-    check(few.rows.count == 5 && few.folded == 3 && few.height == Metrics.header + 5 * Metrics.row + Metrics.oneLine && more.rows.count == 8 && more.height == Metrics.header + 8 * Metrics.row + PushPlan.line + 8 + Metrics.oneLine, "many projects fit, the rest behind one line")
+    check(few.rows.count == 5 && few.folded == 3 && few.height == Metrics.header + 6 * Metrics.oneLine && more.rows.count == 8 && more.height == Metrics.header + 8 * Metrics.oneLine + PushPlan.line + 8 + Metrics.oneLine, "many projects fit, the rest behind one line")
     check(PushPlan([], pushed: [], states: [:], opened: []).height == 0, "and nothing takes no room")
 }
 
@@ -991,6 +991,44 @@ do {
     let store = SessionStore(sessions: []), model = BoardModel(); store.load = l; store.servers = []
     let closed = MacPlan(store, model); model.openLoad = .cpu; let open = MacPlan(store, model); store.apps = [.cpu: [AppUse(name: "a", amount: 1)]]; let one = MacPlan(store, model); model.openLoad = .gpu
     check(open.height - closed.height == 205 && one.height - closed.height == 75 && MacPlan(store, model).openLoad == nil && closed.height == MacPlan(store, model).height, "the card makes the page as much longer as it is, and a tile that isn't there can't be open")
+}
+
+// Columns: every list has the same ones, and one line for each thing.
+MainActor.assumeIsolated {
+    let now = Date()
+    check(Columns.width([]) == 0 && Columns.width(["api"]) == 56 && Columns.width(["api", "storefront"]) == Columns.width(["storefront"]) && Columns.width(["storefront"]) > 56 && Columns.width(["a-project-with-a-very-long-name"]) == 150, "names are as wide as the longest one, up to a limit")
+    let long = "I found four blockers and wrote them down. Want me to start with them?"
+    check(Columns.question(long, 200) == "Want me to start with them?" && Columns.question(long, 2000) == long, "without room, only the question is shown")
+    check(Columns.question("It is done. Everything works as it should on every page.", 50) == "It is done. Everything works as it should on every page." && Columns.question("Should I push version 1.2 of the whole thing to main now?", 50) == "Should I push version 1.2 of the whole thing to main now?" && Columns.question("Ready: push it?", 10) == "push it?", "what isn't a question stays, and a number isn't the end of a sentence")
+
+    func limit(_ used: Double, _ hours: Double?, _ window: Double = 18000) -> Limit { Limit(used: used, resets: hours.map { now.addingTimeInterval($0 * 3600 + 1) }, window: window) }
+    func limits(_ five: Limit?, _ week: Limit?, old: Double = 0) -> Limits { Limits(fiveHour: five, weekly: week, asOf: now.addingTimeInterval(-old)) }
+    check(limits(limit(20, 1), limit(10, 50, 604800)).note(now) == nil, "nothing to say when all is fine")
+    let out = limits(limit(100, 1), limit(100, 50, 604800)).note(now), soon = limits(limit(80, 3), limit(10, 50, 604800)).note(now), old = limits(limit(20, 1), nil, old: 1500).note(now)
+    check(out?.text == "back in \(longTime(50 * 3600 + 1))" && out?.level == 2, "used up, it says when the last of them is back")
+    check(soon?.text.hasPrefix("out in ") == true && soon?.level == 1 && old?.text == "25m old" && old?.level == 0, "it says when they run out, and when they are old")
+    check(limit(5, nil).reset(now) == "unused" && limit(5, -1).reset(now) == "now" && limit(5, 2).reset(now) == "2h", "when a limit is full again")
+    let one: [Provider: Limits] = [.claude: limits(limit(20, 1), nil)], two = one.merging([.codex: limits(limit(20, 1), nil)]) { $1 }
+    check(LimitsCard.height([:]) == 0 && LimitsCard.height(one) == NumberTile.height && LimitsCard.height(two) == 69, "one tool has its two limits side by side")
+    var extra = limits(limit(24, 1), limit(9, 50, 604800)); extra.other = .init(fiveHour: limit(52, 1), weekly: limit(88, 50, 604800))
+    check(extra.otherInUse?.tighter(now)?.left(now) == 12 && LimitsCard.height(two.merging([.antigravity: extra]) { $1 }) == 86 && LimitsCard.height([.antigravity: extra]) == NumberTile.height * 2 + Metrics.gap, "the second pair of Antigravity is one line with the tighter one, and tiles of its own when it is alone")
+
+    func s(_ id: String, _ p: String, _ st: SessionState, _ d: String = "x", helpers: Int = 0) -> Session {
+        var x = Session(id: id, provider: .claude, pid: 0, project: p, title: "t", detail: d, state: st, since: now, cwd: "")
+        x.helpers = (0..<helpers).map { BackgroundTask(kind: .agent, started: now, name: "a\($0)") }; return x
+    }
+    let ask = String(repeating: "The report is ready and every chart is in it, also the new ones. ", count: 3) + "Should I send it?"
+    check(!Metrics.twoLines(s("a", "p", .needsYou, ask), 60) && Metrics.says(s("a", "p", .needsYou, ask), 60) == "Should I send it?", "a long story is cut down to its question, which fits on one line")
+    let middle = "The new checkout is ready and tested on phone and desktop. Want me to push it to main, or wait?"
+    check(Metrics.twoLines(s("a", "p", .needsYou, middle), 60) && !Metrics.twoLines(s("a", "p", .needsYou, "Should I push it to the main branch now?"), 60) && !Metrics.twoLines(s("a", "p", .working, middle), 60), "only a question gets a second line, when it needs one")
+    check(Metrics.says(s("a", "p", .needsYou, middle), 60) == middle && Metrics.says(s("a", "p", .needsYou, middle), 60, lines: 1) == "Want me to push it to main, or wait?", "with one line, there is less room for it")
+    check(Density.allCases.allSatisfy { Board.rowHeight(s("a", "p", .working), $0, 60) == Metrics.oneLine && Board.rowHeight(s("a", "p", .finished), $0, 60) == Metrics.oneLine } && Board.rowHeight(s("a", "p", .needsYou), .fewer, 60) == Metrics.row && Board.rowHeight(s("a", "p", .needsYou), .counts, 60) == Metrics.oneLine, "one line for each session, and two for one that needs you")
+
+    func board(_ l: [Session], room: CGFloat) -> Board { let was = Metrics.maxList; Metrics.maxList = room; defer { Metrics.maxList = was }; return Board(SessionStore(sessions: l), BoardModel()) }
+    let busy = (0..<4).map { s("\($0)", "p\($0)", .working, helpers: 4) }, all = board(busy, room: 900)
+    check(all.density == .full && all.listHeight == Metrics.header + 4 * (Metrics.oneLine + 4 * Metrics.helper + 7), "agents have a line each while there is room")
+    check(board(busy, room: 400).density == .fewer && board(busy, room: 200).density == .counts && board(busy, room: 200).listHeight == Metrics.header + 4 * Metrics.oneLine, "then only two of them, then just how many")
+    check(board([s("a", "storefront", .needsYou), s("b", "api", .idle)], room: 900).names == Columns.width(["storefront"]), "all sections have the same columns")
 }
 
 print(failed == 0 ? "All passed" : "\(failed) failed"); exit(failed == 0 ? 0 : 1)

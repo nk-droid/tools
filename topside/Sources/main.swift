@@ -698,10 +698,12 @@ extension AppDelegate {
         }
         func field() -> String? { (panel.firstResponder as? NSTextView)?.string }
         var count = 0, needing = 0
-        /// On the first line of a row that is the first one on the board.
+        /// On the line with the buttons of a row that is the first one on the board.
         func click(row: String, fromRight x: CGFloat) {
-            guard Board(store, model).picks(store, model).first?.id == row else { return print("FAIL  row \(row) isn't first") }
-            let at = NSPoint(x: panel.frame.width - Metrics.earOpen - Metrics.side - 12 - x, y: panel.frame.height - model.notch.height - 6 - Metrics.limitsHeight(store.limits) - Metrics.header - 16)
+            let board = Board(store, model)
+            guard board.picks(store, model).first?.id == row else { return print("FAIL  row \(row) isn't first") }
+            let down: CGFloat = board.density == .counts ? 16 : 37
+            let at = NSPoint(x: panel.frame.width - Metrics.earOpen - Metrics.side - 12 - x, y: panel.frame.height - model.notch.height - 6 - Metrics.limitsHeight(store.limits) - Metrics.header - down)
             for t in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
                 NSEvent.mouseEvent(with: t, location: at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1).map(panel.sendEvent)
             }
@@ -783,13 +785,13 @@ extension AppDelegate {
               say(abs(until - 10800) < 5 && self.store.count(.needsYou) == needing - 1 && self.model.selected != "0", "2 snoozes it for 3 hours and goes on to the next one")
               let next = self.model.selected!; press(kVK_ANSI_R); say(self.store.away[next] != nil && self.store.away[next]?.until == nil && self.store.count(.needsYou) == needing - 2, "R removes one")
               self.model.showIdle = true; self.model.selected = "0"; press(kVK_ANSI_P); say(self.store.away["0"] == nil && self.store.count(.needsYou) == needing - 1, "P puts one back") },
-            { click(row: "0", fromRight: 58); say(self.model.expanded && self.store.away["0"] != nil && self.store.away["0"]?.until == nil, "a click on Remove removes it, and doesn't open it"); self.store.bringBack(self.store.sessions.first { $0.id == "0" }!); self.model.selected = "0" },
-            { click(row: "0", fromRight: 140); say(self.model.snoozing == "0", "a click on Snooze asks how long"); press(kVK_Escape); opened = nil },
+            { click(row: "0", fromRight: 109); say(self.model.expanded && self.store.away["0"] != nil && self.store.away["0"]?.until == nil, "a click on Remove removes it, and doesn't open it"); self.store.bringBack(self.store.sessions.first { $0.id == "0" }!); self.model.selected = "0" },
+            { click(row: "0", fromRight: 188); say(self.model.snoozing == "0", "a click on Snooze asks how long"); press(kVK_Escape); opened = nil },
             { click(row: "0", fromRight: 500); say(opened == "0" && !self.model.expanded, "a click on the rest of the row opens it") },
             { shortcut() },
             { self.model.selected = "0"; press(kVK_ANSI_V); say(self.store.reviews["0"]?.by == .claude && self.store.reviews["0"]?.isRunning == true, "V asks the other tool for a review"); press(kVK_ANSI_C); say(self.copied == nil, "there is nothing to copy yet")
               var r = self.store.reviews["0"]!; r.state = madeUpFindings; r.ended = Date(); r.folder = "/p"; self.store.setReview("0", r); press(kVK_ANSI_X); say(self.store.reviews["0"] == nil, "X closes it"); self.store.setReview("0", r) },
-            { click(row: "0", fromRight: 205); say(self.store.reviews["0"]?.isRunning == true && self.model.expanded, "a click on Review asks again"); var r = self.store.reviews["0"]!; r.state = madeUpFindings; r.ended = Date(); self.store.setReview("0", r) },
+            { click(row: "0", fromRight: 264); say(self.store.reviews["0"]?.isRunning == true && self.model.expanded, "a click on Review asks again"); var r = self.store.reviews["0"]!; r.state = madeUpFindings; r.ended = Date(); self.store.setReview("0", r) },
             { opened = nil; press(kVK_ANSI_C); say(opened == "0" && self.copied?.contains("1. src/cart/total.ts:42") == true, "C copies the problems and opens the session") }, {},
             { self.store.papers = [Paper(text: "Invoice 09 is due", page: "invoices", from: "2026-12-18")]; shortcut() },
             { say(self.model.selected == "0", "with a line from Paperwork, the first session is still picked"); press(kVK_UpArrow); say(self.model.selected == Board.paperID, "the line is above it"); press(kVK_Return); say(self.openedPaper?.absoluteString == "paperwork://invoices" && !self.model.expanded, "Return opens Paperwork"); self.store.papers = [] },
@@ -910,7 +912,14 @@ if let i = args.firstIndex(of: "--render"), i + 1 < args.count {
         func s(_ p: String, _ t: String, _ d: String, _ st: SessionState, _ ago: Double, _ e: Eta? = nil, by: Provider = .claude) -> Session {
             Session(id: p, provider: by, pid: 0, project: p, title: t, detail: d, state: st, since: Date().addingTimeInterval(-ago), eta: e, cwd: "")
         }
-        let store = SessionStore(sessions: [
+        // Many sessions with long names and long questions.
+        let crowd: [Session] = (0..<16).map { i in
+            let state: SessionState = i < 5 ? .needsYou : i < 11 ? .working : i < 13 ? .finished : .idle
+            let asks = ["Want me to push these six commits to main on GitHub?", "I found four blockers in the first run and wrote them down with what each one needs. Want me to start with the blockers, or with the small pilot on a new local branch?", "Should I?"]
+            let x = s(["storefront", "api", "a-project-with-a-very-long-name", "website"][i % 4], ["Inference performance benchmarks for every model", "Coupons and refunds", "Fix", "Automated search"][i % 4], state == .needsYou ? asks[i % 3] : "Reading the log of the last deploy and comparing it with the one before", state, Double(420 * (i + 1) * (i + 1)), i % 2 == 0 ? .left(3700, 9000) : .overdue, by: i % 5 == 0 ? .codex : .claude)
+            return Session(id: "\(i)", provider: x.provider, pid: 0, project: x.project, title: x.title, detail: x.detail, state: x.state, since: x.since, eta: x.eta, cwd: "")
+        }
+        let store = SessionStore(sessions: args.contains("--crowded") ? crowd : [
             s("storefront", "Checkout redesign", "The new checkout is ready and tested on phone and desktop. Want me to push it to main, or wait until the sale ends?", .needsYou, 260),
             s("api", "Rate limits", "Ran out of Codex usage before finishing", .needsYou, 45, by: .codex),
             s("game", "Level editor", "Run the full test suite", .working, 420, .left(130, 1500)),

@@ -96,6 +96,8 @@ struct Subscription: Identifiable, Equatable {
         let n = days(from: now, to: trialEnds), day = shortDay(trialEnds, now: now)
         return !charges ? n < 0 ? "Ended \(day)" : "Stops by itself on \(day)" : n < 0 ? "Ended \(day), may have charged you" : n == 0 ? "Charges today" : "Charges from \(day)"
     }
+    /// When that is.
+    func nextDay(_ now: Date = Date()) -> Date? { status == .active ? nextRenewal(now) : trialEnds }
     /// On the right of a row.
     func countdown(_ now: Date = Date()) -> String {
         if status == .active { return nextRenewal(now).map { untilText(days(from: now, to: $0)) } ?? "" }

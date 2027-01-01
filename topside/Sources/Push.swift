@@ -305,8 +305,8 @@ struct PushPlan {
     func stops(_ u: Unpushed) -> [PushFinding] { findings(u).filter { $0.level == .stop } }
     private func count(_ n: Int) -> Int { min(n, Self.lines) + (n > Self.lines ? 1 : 0) }
     func height(_ u: Unpushed) -> CGFloat {
-        guard isOpen(u) else { return Metrics.row }
-        return Metrics.row + CGFloat(count(findings(u).count) + count(u.commits.count) + (u.open > 0 ? 1 : 0) + (stops(u).isEmpty || u.behind > 0 ? 0 : 1)) * Self.line + 8
+        guard isOpen(u) else { return Metrics.oneLine }
+        return Metrics.oneLine + CGFloat(count(findings(u).count) + count(u.commits.count) + (u.open > 0 ? 1 : 0) + (stops(u).isEmpty || u.behind > 0 ? 0 : 1)) * Self.line + 8
     }
     var height: CGFloat { isEmpty ? 0 : Metrics.header + rows.map(height).reduce(0, +) + CGFloat(pushed.count + (folded > 0 ? 1 : 0)) * Metrics.oneLine }
 }
@@ -316,7 +316,7 @@ struct PushView: View {
     @ObservedObject var model: BoardModel
 
     var body: some View {
-        Header(text: "Not pushed yet").help("Commits that are only on this Mac. They are checked here for keys, passwords and your own details before you push them.")
+        Header(text: "Not pushed yet", count: plan.rows.count + (plan.all ? 0 : plan.folded)).help("Commits that are only on this Mac. They are checked here for keys, passwords and your own details before you push them.")
         card {
             ForEach(Array(plan.rows.enumerated()), id: \.element.id) { i, u in row(u).overlay(alignment: .top) { if i > 0 { divider } }.id(PushPlan.id(u)) }
             if plan.folded > 0 {
@@ -327,9 +327,9 @@ struct PushView: View {
                 .overlay(alignment: .top) { if !plan.rows.isEmpty { divider } }.id(PushPlan.more)
             }
             ForEach(Array(plan.pushed.enumerated()), id: \.element.id) { i, p in
-                HStack(spacing: Metrics.iconGap) {
-                    Image(systemName: "checkmark").font(.system(size: 10.5, weight: .bold)).foregroundStyle(Ink.good).frame(width: 16)
-                    Text(p.name).font(.system(size: 13, weight: .semibold)).foregroundStyle(Ink.strong)
+                HStack(spacing: 0) {
+                    Image(systemName: "checkmark").font(.system(size: 10.5, weight: .bold)).foregroundStyle(Ink.good).frame(width: 16).padding(.trailing, Metrics.iconGap)
+                    Name(text: p.name)
                     Text("Pushed \(plural(p.count, "commit"))").font(.system(size: 12)).foregroundStyle(Ink.normal)
                     Spacer(minLength: 8)
                     if let u = p.page { LineButton(name: "Open \(p.server)", key: "", help: u.absoluteString, picked: false) { model.openPage(u) } }
@@ -341,30 +341,24 @@ struct PushView: View {
 
     private func row(_ u: Unpushed) -> some View {
         let open = plan.isOpen(u), id = PushPlan.id(u), stops = plan.stops(u), n = u.commits.count
-        var second = u.commits[0].title, color = Ink.quiet
+        var second = u.commits[0].title, color = Ink.normal
         if let why = plan.failed[u.root] { second = why; color = SessionState.needsYou.color } else if let f = stops.first { second = f.text + (stops.count > 1 ? ", and \(stops.count - 1) more" : ""); color = SessionState.needsYou.color }
         return VStack(spacing: 0) {
             Hover(picked: selected == id, action: { model.toggle(id) }) {
-                HStack(spacing: Metrics.iconGap) {
-                    chevron(open)
-                    VStack(alignment: .leading, spacing: 2.5) {
-                        HStack(alignment: .firstTextBaseline, spacing: 7) {
-                            Text(u.name).font(.system(size: 13, weight: .semibold)).foregroundStyle(Ink.strong).layoutPriority(1)
-                            Text(u.isNew && u.remote != nil ? "\(u.branch), a new branch" : u.branch).font(.system(size: 11.5)).foregroundStyle(Ink.quiet)
-                        }
-                        Text(second).font(.system(size: 12)).foregroundStyle(color)
-                    }
+                HStack(spacing: 0) {
+                    chevron(open).padding(.trailing, Metrics.iconGap)
+                    Name(text: u.name)
+                    Text(second).font(.system(size: 12)).foregroundStyle(color)
+                    // Everyone knows main.
+                    if !["main", "master"].contains(u.branch) { Text(u.isNew && u.remote != nil ? "\(u.branch), new" : u.branch).font(.system(size: 11.5)).foregroundStyle(Ink.quiet).padding(.leading, 8) }
                     Spacer(minLength: 12)
-                    VStack(alignment: .trailing, spacing: 2.5) {
-                        Text(plural(n, "commit")).font(.system(size: 11.5)).foregroundStyle(Ink.normal)
-                        Text(shortTime(Date().timeIntervalSince(u.at))).font(.system(size: 11)).foregroundStyle(Ink.quiet)
-                    }
-                    .fixedSize()
-                    Color.clear.frame(width: 118)
+                    Text(plural(n, "commit")).font(.system(size: 12, weight: .medium)).foregroundStyle(Ink.strong).fixedSize()
+                    Text(shortTime(Date().timeIntervalSince(u.at))).font(.system(size: 11.5)).foregroundStyle(Ink.quiet).fixedSize().frame(width: 34, alignment: .trailing)
+                    Color.clear.frame(width: 132)
                 }
-                .lineLimit(1).monospacedDigit().padding(.leading, 12).frame(height: Metrics.row)
+                .lineLimit(1).monospacedDigit().padding(.leading, 12).frame(height: Metrics.oneLine)
             }
-            .help(second).accessibilityLabel("\(u.name), \(plural(n, "commit")) not pushed. \(second)")
+            .help("\(u.branch): \(second)").accessibilityLabel("\(u.name), \(plural(n, "commit")) not pushed. \(second)")
             .overlay(alignment: .trailing) { button(u, stops: stops, picked: selected == id).padding(.trailing, 7) }
             if open { details(u, stops: stops) }
         }

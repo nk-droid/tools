@@ -6,9 +6,10 @@ let link = SessionState.working.color      // blue text can be clicked
 
 struct Header: View {
     let text: String
+    var count = 0           // 0 when there is nothing to count
     var color = Ink.quiet
     var body: some View {
-        Text(text).font(.system(size: 11, weight: .semibold)).foregroundStyle(color)
+        HStack(spacing: 6) { Text(text).fontWeight(.semibold); if count > 0 { Text("\(count)").opacity(0.75).monospacedDigit() } }.font(.system(size: 11)).foregroundStyle(color)
             .frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 12).frame(height: Metrics.header)
     }
 }
@@ -80,13 +81,14 @@ struct TodayPlan {
         push = PushPlan(yesterday ? [] : store.unpushed ?? [], pushed: yesterday ? [] : store.pushed, states: store.pushStates, failed: store.pushFailed, opened: opened)
     }
     var isEmpty: Bool { projects.isEmpty && waiting.isEmpty && push.isEmpty }
+    var names: CGFloat { Columns.width(projects.map(\.name) + waiting.map(\.project) + push.rows.map(\.name) + push.pushed.map(\.name)) }
 
     static func twoLines(_ f: Finish) -> Bool { (f.text as NSString).size(withAttributes: [.font: Metrics.detailFont]).width > 543 }
     static func height(_ f: Finish) -> CGFloat { line + (twoLines(f) ? second : 0) }
-    func height(_ p: ProjectDay) -> CGFloat { Metrics.row + (opened.contains(p.name) ? p.done.map(Self.height).reduce(0, +) + 8 : 0) }
+    func height(_ p: ProjectDay) -> CGFloat { Metrics.oneLine + (opened.contains(p.name) ? p.done.map(Self.height).reduce(0, +) + 8 : 0) }
     var height: CGFloat {
         guard loaded, !isEmpty else { return 64 }
-        return Self.tiles + push.height + (waiting.isEmpty ? 0 : Metrics.header + waiting.map { Board.rowHeight($0, .full) }.reduce(0, +))
+        return Self.tiles + push.height + (waiting.isEmpty ? 0 : Metrics.header + waiting.map { Board.rowHeight($0, .counts, 0) }.reduce(0, +))
             + (projects.isEmpty ? 0 : Metrics.header + projects.map(height).reduce(0, +))
     }
 }
@@ -102,13 +104,13 @@ struct TodayView: View {
         } else {
             VStack(spacing: 0) {
                 HStack(spacing: Metrics.gap) {
-                    tile("\(plan.projects.map(\.done.count).reduce(0, +))", "finished", plan.projects.isEmpty ? Ink.strong : Ink.good)
-                    tile(longTime(plan.projects.map(\.total).reduce(0, +)), "of work")
-                    tile("\(plan.projects.count)", plan.projects.count == 1 ? "project" : "projects")
+                    NumberTile(name: "Finished", value: Text("\(plan.projects.map(\.done.count).reduce(0, +))").foregroundStyle(plan.projects.isEmpty ? Ink.strong : Ink.good), detail: "")
+                    NumberTile(name: "Work", value: Text(longTime(plan.projects.map(\.total).reduce(0, +))), detail: "")
+                    NumberTile(name: "Projects", value: Text("\(plan.projects.count)"), detail: "")
                 }
                 if !plan.waiting.isEmpty {
-                    Header(text: "Waiting on you", color: SessionState.needsYou.color)
-                    card(Ink.alert) { Rows(sessions: plan.waiting, density: .full, tagged: tagged, selected: selected, model: model) }
+                    Header(text: "Waiting on you", count: plan.waiting.count, color: SessionState.needsYou.color)
+                    card(Ink.alert) { Rows(sessions: plan.waiting, density: .counts, tagged: tagged, selected: selected, model: model) }
                 }
                 if !plan.push.isEmpty { PushView(plan: plan.push, selected: selected, model: model) }
                 if !plan.projects.isEmpty {
@@ -119,36 +121,20 @@ struct TodayView: View {
         }
     }
 
-    private func tile(_ value: String, _ name: String, _ color: Color = Ink.strong) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(value).font(.system(size: 18, weight: .semibold)).foregroundStyle(color).monospacedDigit()
-            Text(name).font(.system(size: 11.5)).foregroundStyle(Ink.quiet)
-        }
-        .lineLimit(1).frame(maxWidth: .infinity).frame(height: TodayPlan.tiles)
-        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Ink.card)).accessibilityElement(children: .combine)
-    }
-
     /// The newest result, and all of them when it is open.
     private func project(_ p: ProjectDay, first: Bool) -> some View {
         let open = plan.opened.contains(p.name)
         return VStack(spacing: 0) {
             Hover(picked: selected == "p:" + p.name, action: { model.toggle(p.name) }) {
-                HStack(spacing: Metrics.iconGap) {
-                    chevron(open)
-                    VStack(spacing: 2.5) {
-                        HStack(alignment: .firstTextBaseline) {
-                            Text(p.name).font(.system(size: 13, weight: .semibold)).foregroundStyle(Ink.strong)
-                            Spacer(minLength: 8)
-                            Text("\(p.done.count) finished").font(.system(size: 11.5)).foregroundStyle(Ink.normal)
-                        }
-                        HStack(alignment: .firstTextBaseline) {
-                            Text(open ? p.tools.map(\.rawValue).joined(separator: " and ") : p.done[0].text).font(.system(size: 12)).foregroundStyle(Ink.quiet)
-                            Spacer(minLength: 16)
-                            Text(longTime(p.total)).font(.system(size: 11)).foregroundStyle(Ink.quiet).fixedSize()
-                        }
-                    }
+                HStack(spacing: 0) {
+                    chevron(open).padding(.trailing, Metrics.iconGap)
+                    Name(text: p.name)
+                    Text(open ? p.tools.map(\.rawValue).joined(separator: " and ") : p.done[0].text).font(.system(size: 12)).foregroundStyle(open ? Ink.quiet : Ink.normal)
+                    Spacer(minLength: 12)
+                    Text("\(p.done.count) finished").font(.system(size: 12, weight: .medium)).foregroundStyle(Ink.strong).fixedSize()
+                    Text(longTime(p.total)).font(.system(size: 11.5)).foregroundStyle(Ink.quiet).fixedSize().frame(minWidth: 52, alignment: .trailing).padding(.leading, 8)
                 }
-                .lineLimit(1).monospacedDigit().padding(.horizontal, 12).frame(height: Metrics.row)
+                .lineLimit(1).monospacedDigit().padding(.horizontal, 12).frame(height: Metrics.oneLine)
             }
             .help(open ? "" : p.done[0].text)
             .accessibilityLabel("\(p.name), \(p.done.count) finished in \(longTime(p.total)). Latest: \(p.done[0].text)")
@@ -186,6 +172,7 @@ struct WeekPlan {
             return Group(provider: p, limit: resets == nil ? nil : l, projects: shown, others: rest.isEmpty ? nil : (rest.count, rest.map(\.share).reduce(0, +)))
         }
     }
+    var names: CGFloat { Columns.width(groups.flatMap { $0.projects.map(\.name) }) }
     func lines(_ p: ProjectUse) -> Int { opened.contains(p.id) ? min(p.sessions.count, Self.sessions) + (p.sessions.count > Self.sessions ? 1 : 0) : 0 }
     func height(_ p: ProjectUse) -> CGFloat { Metrics.oneLine + (lines(p) == 0 ? 0 : CGFloat(lines(p)) * Self.line + 8) }
     var height: CGFloat {
@@ -213,9 +200,8 @@ struct WeekView: View {
                     .font(.system(size: 11)).foregroundStyle(Ink.quiet).padding(.horizontal, 12).frame(height: Metrics.header)
                     .help("Estimated from the tokens each session on this Mac used, agents included. Other computers and claude.ai aren't counted.")
                     card {
-                        let top = g.projects.map(\.share).max() ?? 1
                         ForEach(Array(g.projects.enumerated()), id: \.element.id) { i, p in
-                            project(p, top).overlay(alignment: .top) { if i > 0 { divider } }.id("p:" + p.id)
+                            project(p).overlay(alignment: .top) { if i > 0 { divider } }.id("p:" + p.id)
                         }
                         if let o = g.others {
                             HStack { Text("\(o.count) other projects"); Spacer(); Text(percent(o.share)) }
@@ -227,16 +213,15 @@ struct WeekView: View {
         }
     }
 
-    private func project(_ p: ProjectUse, _ top: Double) -> some View {
+    private func project(_ p: ProjectUse) -> some View {
         let open = plan.opened.contains(p.id)
         return VStack(spacing: 0) {
             Hover(picked: model.selected == "p:" + p.id, action: { model.toggle(p.id) }) {
-                HStack(spacing: Metrics.iconGap) {
-                    chevron(open)
-                    Text(p.name).font(.system(size: 13, weight: .semibold)).foregroundStyle(Ink.strong)
-                    Spacer(minLength: 8)
-                    Bar(part: p.share / top, color: Ink.bar).frame(width: 170)
-                    Text(percent(p.share)).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Ink.strong).monospacedDigit().frame(width: 62, alignment: .trailing)
+                HStack(spacing: 0) {
+                    chevron(open).padding(.trailing, Metrics.iconGap)
+                    Name(text: p.name)
+                    Bar(part: p.share / 100, color: Ink.bar)      // of the whole limit, so the tools can be compared
+                    Text(percent(p.share)).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Ink.strong).monospacedDigit().frame(width: 70, alignment: .trailing)
                 }
                 .lineLimit(1).padding(.horizontal, 12).frame(height: Metrics.oneLine)
             }
@@ -320,9 +305,10 @@ struct MacPlan {
         let parts = [c == 0 ? nil : "\(c) old project \(c == 1 ? "copy" : "copies")", b == 0 ? nil : "\(b) old build \(b == 1 ? "folder" : "folders")"].compactMap { $0 }
         return parts.isEmpty ? "Moved to the Trash" : parts.joined(separator: " and ")
     }
+    /// Without the space above the card, which the disk shares.
     var cleanupHeight: CGFloat {
         guard hasCleanup else { return 0 }
-        return Metrics.gap + 40 + (cleaning ? CGFloat(listed.count + moved.count + (listed.count < leftovers.count ? 1 : 0)) * Metrics.oneLine + (note == nil ? 0 : Self.folder) + 4 : 0)
+        return Metrics.oneLine + (cleaning ? CGFloat(listed.count + moved.count + (listed.count < leftovers.count ? 1 : 0)) * Metrics.oneLine + (note == nil ? 0 : Self.folder) + 4 : 0)
     }
     var note: String? {
         if !moved.isEmpty { return "Empty the Trash to get the space back" }
@@ -334,10 +320,11 @@ struct MacPlan {
             : folders.prefix(3).map { "\(($0.name as NSString).lastPathComponent) \(gigabytes($0.bytes))" }.joined(separator: ", ")
     }
     var loadHeight: CGFloat { NumberTile.height + Metrics.gap + (openLoad.map { LoadCard.height($0, apps) + Metrics.gap } ?? 0) }
-    var diskHeight: CGFloat { (biggest == nil ? 54 : 74) + (open ? CGFloat(folders.count) * Self.folder + 8 : 0) }
+    var names: CGFloat { Columns.width((servers ?? []).map(\.name) + leftovers.map(\.project) + ["Cleanup"]) }
+    var diskHeight: CGFloat { disk == nil ? 0 : Metrics.oneLine + (open ? CGFloat(folders.count) * Self.folder + 8 : 0) }
     var height: CGFloat {
         let list = (servers ?? []).map { Metrics.oneLine + (morePorts.contains($0.id) ? ServerRow.height($0.morePorts) : 0) }.reduce(0, +)
-        return loadHeight + NumberTile.height + (disk == nil ? 0 : Metrics.gap + diskHeight) + cleanupHeight + Metrics.header + (list == 0 ? 48 : list) + (databases.isEmpty ? 0 : Metrics.oneLine)
+        return loadHeight + NumberTile.height + (disk == nil && !hasCleanup ? 0 : Metrics.gap) + diskHeight + cleanupHeight + Metrics.header + (list == 0 ? 48 : list) + (databases.isEmpty ? 0 : Metrics.oneLine)
     }
 }
 
@@ -357,9 +344,14 @@ struct MacView: View {
             HStack(spacing: Metrics.gap) {
                 now("Download", plan.speed?.down); now("Upload", plan.speed?.up); test
             }
-            if let d = plan.disk { card { disk(d) }.padding(.top, Metrics.gap).id("disk") }
-            if plan.hasCleanup { card { cleanup }.padding(.top, Metrics.gap).id("cleanup") }
-            Header(text: "Running servers")
+            if plan.disk != nil || plan.hasCleanup {
+                card {
+                    if let d = plan.disk { disk(d).id("disk") }
+                    if plan.hasCleanup { VStack(spacing: 0) { cleanup }.overlay(alignment: .top) { if plan.disk != nil { divider } }.id("cleanup") }
+                }
+                .padding(.top, Metrics.gap)
+            }
+            Header(text: "Running servers", count: plan.servers?.count ?? 0)
             card {
                 if let list = plan.servers, !list.isEmpty {
                     ForEach(Array(list.enumerated()), id: \.element.id) { i, s in
@@ -404,24 +396,24 @@ struct MacView: View {
 
     @ViewBuilder private var cleanup: some View {
         Hover(picked: model.selected == "cleanup", action: { model.showCleanup.toggle() }) {
-            HStack(spacing: 7) {
-                Text("Cleanup").font(.system(size: 13, weight: .semibold)).foregroundStyle(Ink.strong)
-                Text(plan.cleanup).font(.system(size: 11.5)).foregroundStyle(Ink.quiet)
-                Spacer(minLength: 8)
-                if !plan.leftovers.isEmpty { Text(gigabytes(plan.leftovers.map(\.bytes).reduce(0, +))).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Ink.good).monospacedDigit() }
-                if !plan.looking { chevron(plan.cleaning) }
+            HStack(spacing: 0) {
+                Group { if plan.looking { Color.clear.frame(width: 16, height: 1) } else { chevron(plan.cleaning) } }.padding(.trailing, Metrics.iconGap)
+                Name(text: "Cleanup")
+                Text(plan.cleanup).font(.system(size: 12)).foregroundStyle(Ink.quiet)
+                Spacer(minLength: 12)
+                if !plan.leftovers.isEmpty { Text("\(gigabytes(plan.leftovers.map(\.bytes).reduce(0, +))) can go").font(.system(size: 12, weight: .medium)).foregroundStyle(Ink.good).monospacedDigit().fixedSize() }
             }
-            .lineLimit(1).padding(.horizontal, 12).frame(height: 40)
+            .lineLimit(1).padding(.horizontal, 12).frame(height: Metrics.oneLine)
         }
         if plan.cleaning {
             ForEach(plan.moved, id: \.at) { m in
-                HStack(spacing: 7) {
-                    Text(m.project).font(.system(size: 12, weight: .medium)).foregroundStyle(Ink.normal).layoutPriority(1)
+                HStack(spacing: 0) {
+                    Name(text: m.project, strong: false)
                     Text("\(gigabytes(m.bytes)) moved to the Trash").font(.system(size: 11.5)).foregroundStyle(Ink.quiet)
                     Spacer(minLength: 8)
                     Button("Put back") { model.putBack(m) }.buttonStyle(.plain).font(.system(size: 12, weight: .medium)).foregroundStyle(link)
                 }
-                .lineLimit(1).padding(.horizontal, 12).frame(height: Metrics.oneLine).overlay(alignment: .top) { line }
+                .lineLimit(1).padding(.leading, Metrics.text).padding(.trailing, 12).frame(height: Metrics.oneLine).overlay(alignment: .top) { line }
             }
             ForEach(plan.listed) { l in LeftoverRow(item: l, busy: plan.moving.contains(l.id), model: model).overlay(alignment: .top) { line }.id(l.id) }
             if plan.listed.count < plan.leftovers.count {
@@ -431,43 +423,34 @@ struct MacView: View {
                         Spacer()
                         Text(gigabytes(plan.leftovers.dropFirst(plan.listed.count).map(\.bytes).reduce(0, +))).foregroundStyle(Ink.normal).monospacedDigit()
                     }
-                    .font(.system(size: 12)).padding(.horizontal, 12).frame(height: Metrics.oneLine)
+                    .font(.system(size: 12)).padding(.leading, Metrics.text).padding(.trailing, 12).frame(height: Metrics.oneLine)
                 }
                 .overlay(alignment: .top) { line }.id(MacPlan.more)
             }
             if let n = plan.note {
-                Text(n).font(.system(size: 11.5)).foregroundStyle(Ink.quiet).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).frame(height: MacPlan.folder)
+                Text(n).font(.system(size: 11.5)).foregroundStyle(Ink.quiet).frame(maxWidth: .infinity, alignment: .leading).padding(.leading, Metrics.text).padding(.trailing, 12).frame(height: MacPlan.folder)
                     .help(plan.kept.map { "\($0.project), \(($0.path as NSString).lastPathComponent): \($0.why)" }.joined(separator: "\n"))
             }
             Color.clear.frame(height: 4)
         }
     }
-    private var line: some View { Rectangle().fill(Color.white.opacity(0.07)).frame(height: 0.5).padding(.leading, 12) }
+    private var line: some View { Rectangle().fill(Color.white.opacity(0.07)).frame(height: 0.5).padding(.leading, Metrics.text) }
 
     private func disk(_ d: Disk) -> some View {
-        let color = d.level == 2 ? Ink.low : d.level == 1 ? SessionState.needsYou.color : Ink.good
+        let color = d.level == 2 ? Ink.low : d.level == 1 ? SessionState.needsYou.color : nil
         return VStack(spacing: 0) {
             Hover(picked: model.selected == "disk", action: { model.showFolders.toggle() }) {
-                VStack(spacing: 8) {
-                    HStack(alignment: .firstTextBaseline, spacing: 5) {
-                        Text("Disk").font(.system(size: 13, weight: .semibold)).foregroundStyle(Ink.strong)
-                        Spacer()
-                        Text("\(gigabytes(d.free)) free").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(d.level > 0 ? color : Ink.strong)
-                        Text("of \(gigabytes(d.total))").font(.system(size: 11.5)).foregroundStyle(Ink.quiet)
-                    }
-                    Bar(part: 1 - d.free / d.total, color: color)
-                    if let b = plan.biggest {
-                        HStack(spacing: 4) {
-                            Text(plan.open ? "Biggest folders" : b)
-                            Spacer(minLength: 8)
-                            if !plan.folders.isEmpty { chevron(plan.open) }
-                        }
-                        .font(.system(size: 11.5)).foregroundStyle(Ink.quiet).lineLimit(1)
-                    }
+                HStack(spacing: 0) {
+                    Group { if plan.folders.isEmpty { Color.clear.frame(width: 16, height: 1) } else { chevron(plan.open) } }.padding(.trailing, Metrics.iconGap)
+                    Name(text: "Disk")
+                    Text(plan.open ? "Biggest folders" : plan.biggest ?? "").font(.system(size: 12)).foregroundStyle(Ink.quiet)
+                    Spacer(minLength: 12)
+                    Bar(part: 1 - d.free / d.total, color: color ?? Ink.bar).frame(width: 72)
+                    Text("\(gigabytes(d.free)) free").font(.system(size: 12, weight: .medium)).foregroundStyle(color ?? Ink.strong).fixedSize().padding(.leading, 12)
                 }
-                .monospacedDigit().padding(.horizontal, 12).frame(height: plan.biggest == nil ? 54 : 74)
+                .lineLimit(1).monospacedDigit().padding(.horizontal, 12).frame(height: Metrics.oneLine)
             }
-            .help(plan.measured.map { "Folders measured \(shortTime(-$0.timeIntervalSinceNow)) ago" } ?? "")
+            .help("\(gigabytes(d.free)) free of \(gigabytes(d.total))" + (plan.measured.map { "\nFolders measured \(shortTime(-$0.timeIntervalSinceNow)) ago" } ?? ""))
             if plan.open {
                 ForEach(plan.folders) { f in
                     Hover(picked: model.selected == f.path, action: { model.showFolder(f.path) }) {
@@ -477,7 +460,7 @@ struct MacView: View {
                             Spacer(minLength: 8)
                             Text(gigabytes(f.bytes)).foregroundStyle(Ink.normal).monospacedDigit().fixedSize()
                         }
-                        .font(.system(size: 12)).lineLimit(1).truncationMode(.middle).padding(.horizontal, 12).frame(height: MacPlan.folder)
+                        .font(.system(size: 12)).lineLimit(1).truncationMode(.middle).padding(.leading, Metrics.text).padding(.trailing, 12).frame(height: MacPlan.folder)
                     }
                     .help("Show in Finder")
                 }
@@ -494,8 +477,8 @@ struct LeftoverRow: View {
 
     var body: some View {
         let picked = model.selected == item.id, asked = model.askStop == item.id
-        HStack(spacing: 7) {
-            Text(item.project).font(.system(size: 12, weight: .medium)).foregroundStyle(Ink.normal).layoutPriority(1)
+        HStack(spacing: 0) {
+            Name(text: item.project, strong: false)
             Text("\(item.detail), \(shortTime(-item.lastUsed.timeIntervalSinceNow)) old").font(.system(size: 11.5)).foregroundStyle(Ink.quiet)
             Spacer(minLength: 8)
             if busy { Text("Moving").font(.system(size: 11.5)).foregroundStyle(Ink.quiet) }
@@ -510,7 +493,7 @@ struct LeftoverRow: View {
                 Text(item.bytes < 1e8 ? "\(Int(item.bytes / 1e6)) MB" : gigabytes(item.bytes)).font(.system(size: 12)).foregroundStyle(Ink.normal).monospacedDigit().frame(width: 54, alignment: .trailing)
             }
         }
-        .lineLimit(1).padding(.horizontal, 12).frame(height: Metrics.oneLine)
+        .lineLimit(1).padding(.leading, Metrics.text).padding(.trailing, 12).frame(height: Metrics.oneLine)
         .background(Color.white.opacity(picked ? 0.14 : hover ? 0.05 : 0)).contentShape(Rectangle()).onHover { hover = $0 }
         .help((item.kind == .copies ? "Everything in these copies is committed, and the commits stay in the main project.\n" : "These are made again the next time the project is installed or built.\n")
               + item.paths.prefix(20).map { $0.hasPrefix(home) ? "~" + $0.dropFirst(home.count) : $0 }.joined(separator: "\n"))
@@ -555,9 +538,9 @@ struct ServerRow: View {
         HStack(spacing: Metrics.iconGap) {
             Image(systemName: server.isPublic ? "globe" : server.containers.isEmpty ? "terminal" : "shippingbox")
                 .font(.system(size: 11, weight: .medium)).foregroundStyle(warning == nil ? Ink.quiet : SessionState.needsYou.color).frame(width: 16)
-            HStack(alignment: .firstTextBaseline, spacing: 7) {
-                Text(server.name).font(.system(size: 13, weight: .semibold)).foregroundStyle(Ink.strong).layoutPriority(1)
-                Text(warning ?? server.detail).font(.system(size: 11.5)).foregroundStyle(warning == nil ? Ink.quiet : SessionState.needsYou.color)
+            HStack(alignment: .firstTextBaseline, spacing: 0) {
+                Name(text: server.name)
+                Text(warning ?? server.detail).font(.system(size: 12)).foregroundStyle(warning == nil ? Ink.quiet : SessionState.needsYou.color)
             }
             Spacer(minLength: 6)
             ForEach(server.firstPorts, id: \.self, content: port)
