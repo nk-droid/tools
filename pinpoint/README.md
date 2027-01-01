@@ -6,7 +6,7 @@
 
 It works on local sites, files, React apps and deployed sites, in Google Chrome on a Mac.
 
-![Three spots on a page get a note, and Claude gets them with pictures](docs/pinpoint.gif)
+![A button, an area, a whole row and an open menu get a note, and one note is changed. Another page gets one at the size of a phone. Claude gets all five with pictures, and then they are added to Lineup](docs/pinpoint.gif)
 
 <sub>A made-up shop page.</sub>
 
