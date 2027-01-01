@@ -496,8 +496,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case kVK_Tab:       // the options on the right
             let spans = BoardModel.Span.allCases
             if model.tab == .today { model.span = spans[(spans.firstIndex(of: model.span)! + 1) % spans.count] }
-            else if model.tab == .sessions, store.tools.count > 1 || model.filter != nil {
-                let all = [nil] + Provider.allCases.filter(store.tools.contains).map(Optional.some)
+            else if model.tab == .sessions, case let tools = store.filters(model.filter), !tools.isEmpty {
+                let all = [nil] + tools.map(Optional.some)
                 model.filter = all[((all.firstIndex(of: model.filter) ?? -1) + 1) % all.count]
             }
             else if model.tab == .subscriptions, case let p = SubscriptionsPlan(store, model), !p.showsForm, !p.kinds.isEmpty {
@@ -944,6 +944,7 @@ if let i = args.firstIndex(of: "--render"), i + 1 < args.count {
                                     weekly: Limit(used: 71, resets: Date().addingTimeInterval(90000), window: 604800), asOf: Date().addingTimeInterval(-1500)),
                      .antigravity: Limits(fiveHour: Limit(used: 24, resets: Date().addingTimeInterval(6400), window: 18000), weekly: Limit(used: 9, resets: Date().addingTimeInterval(410000), window: 604800), asOf: Date(),
                                           other: args.contains("--other") ? Limits.Pair(fiveHour: Limit(used: 52, resets: Date().addingTimeInterval(6400), window: 18000), weekly: Limit(used: 88, resets: Date().addingTimeInterval(200000), window: 604800)) : nil)])
+        if args.contains("--alone") { store.setSample(store.sessions.filter { $0.provider == .claude }) }      // only Claude has sessions, all three have limits
         let model = BoardModel()
         model.preview = true
         model.expanded = !args.contains("--small")

@@ -650,7 +650,7 @@ struct SessionList: View {
     var body: some View {
         VStack(spacing: 0) {
             if board.sessions.isEmpty {
-                Text("No sessions are open").font(.system(size: 12.5)).foregroundStyle(Ink.quiet).frame(maxWidth: .infinity).frame(height: 64)
+                Text("No \(model.filter.map { $0.rawValue + " " } ?? "")sessions are open").font(.system(size: 12.5)).foregroundStyle(Ink.quiet).frame(maxWidth: .infinity).frame(height: 64)
             }
             section("Needs you", .needsYou)
             section("Working", .working)
@@ -905,6 +905,11 @@ final class BoardModel: ObservableObject {
 extension SessionStore {
     /// The ones with a session.
     var tools: Set<Provider> { Set(sessions.map(\.provider)) }
+    /// What the list can be narrowed down to: every tool with a session or limits, when there are several.
+    func filters(_ on: Provider?) -> [Provider] {
+        let l = Provider.allCases.filter { tools.contains($0) || limits[$0] != nil || $0 == on }
+        return l.count > 1 || on != nil ? l : []
+    }
     /// The lowest limit, when little of it is left.
     var lowLimit: Int? {
         let now = Date()
@@ -1062,8 +1067,8 @@ struct BoardView: View {
     private var controls: some View {
         HStack(spacing: 4) {
             Spacer(minLength: 0)
-            if model.tab == .sessions, both || model.filter != nil {
-                Options(items: [("All", model.filter == nil, { model.filter = nil })] + Provider.allCases.filter { store.tools.contains($0) || model.filter == $0 }.map { p in (p.rawValue, model.filter == p, { model.filter = p }) })
+            if model.tab == .sessions, case let tools = store.filters(model.filter), !tools.isEmpty {
+                Options(items: [("All", model.filter == nil, { model.filter = nil })] + tools.map { p in (p.rawValue, model.filter == p, { model.filter = p }) })
             } else if model.tab == .today {
                 Options(items: BoardModel.Span.allCases.map { s in (s.rawValue, model.span == s, { model.span = s }) })
             } else if model.tab == .subscriptions {

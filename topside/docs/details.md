@@ -31,7 +31,7 @@ When the board was opened with the pointer, typing still goes to the app in fron
 **Sessions**
 
 - **Limits:** One tile for each tool, with how much of the 5-hour and weekly limit is left and when it is full again. The top right corner only says something when it matters: that the limit runs out before then, when a used up one is back, or how old the numbers are. With one tool, each limit has its own tile.
-- **The list:** Sessions by state, one line each: the project, what it is about and what it is doing, the logo of the tool, and the time. A session that needs you has a second line, so its question fits. If there is a story before the question and no room for both, only the question shows. Point at a row to read all of it, and click it to go to its window. The logos are left out while every session is from the same tool. For Antigravity, see [Antigravity](#antigravity).
+- **The list:** Sessions by state, one line each: the project, what it is about and what it is doing, the logo of the tool, and the time. A session that needs you has a second line, so its question fits. If there is a story before the question and no room for both, only the question shows. Point at a row to read all of it, and click it to go to its window. The logos are left out while every session is from the same tool. The names at the top right narrow the list down to one tool. They are there when more than one tool has a session or limits. For Antigravity, see [Antigravity](#antigravity).
 - **Many sessions:** Idle ones stay folded into one line. When the rest doesn't fit, what is left goes first, then only two agents are listed for each session, then agents are only counted and every session has one line, and after that the list scrolls.
 - **Answering:** When Claude asks for permission, the row shows the exact command or change with Allow and Deny. When it asks a question, the row shows the choices. A note drops out of the notch too. See [Answering from the notch](#answering-from-the-notch).
 - **Snooze and Remove:** Point at a session that needs you to take it off the list, for a while or until it does something new. See [Snooze and remove](#snooze-and-remove).
@@ -356,7 +356,7 @@ The app makes no network requests, except for the speed test and the pushes you 
 
 | Page | Options |
 |---|---|
-| Sessions | `--pending` with `--opened`, `--prompts`, `--several`, `--long`, `--offer`, `--codex`, `--antigravity`, `--other` for the limits of its other models, `--idle`, `--away` with `--times` or `--back`, `--review` with `--picked`, `--fresh` for limits that were just reset, `--crowded` for many sessions with long names and questions, `--small` for the closed notch |
+| Sessions | `--pending` with `--opened`, `--prompts`, `--several`, `--long`, `--offer`, `--codex`, `--antigravity`, `--other` for the limits of its other models, `--idle`, `--away` with `--times` or `--back`, `--review` with `--picked`, `--fresh` for limits that were just reset, `--alone` for sessions of Claude only, `--crowded` for many sessions with long names and questions, `--small` for the closed notch |
 | `--today`, `--week` | `--more` opens a project |
 | `--push`, commits on the Summary page | `--more`, `--asks` |
 | `--night`, Tonight | `--none`, `--running` with `--started`, `--over` with `--more`, `--battery`, `--problem`, `--missing`, `--empty`, `--only` |

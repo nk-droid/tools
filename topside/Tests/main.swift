@@ -1016,6 +1016,10 @@ MainActor.assumeIsolated {
     func wide(_ s: String, _ size: CGFloat, _ w: NSFont.Weight) -> CGFloat { (s as NSString).size(withAttributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: size, weight: w)]).width }
     check((0...100).allSatisfy { wide("\($0)%", 12, .semibold) <= LimitNumbers.percent } && (["unused", "now"] + stride(from: 60, to: 7 * 86400, by: 60).map { longTime($0) }).allSatisfy { wide($0, 11, .regular) <= LimitNumbers.reset }, "every number of a limit fits in its column")
 
+    func here(_ l: [Session], _ m: [Provider: Limits], _ on: Provider? = nil) -> [Provider] { SessionStore(sessions: l, limits: m).filters(on) }
+    let mine = Session(id: "x", provider: .claude, pid: 0, project: "p", title: "", detail: "", state: .idle, since: now, cwd: "")
+    check(here([mine], two) == [.claude, .codex] && here([mine], one) == [] && here([], two.merging([.antigravity: limits(nil, nil)]) { $1 }) == [.claude, .codex, .antigravity] && here([mine], [:], .codex) == [.claude, .codex] && here([], [:]) == [], "every tool with a session or limits can be picked at the top")
+
     func s(_ id: String, _ p: String, _ st: SessionState, _ d: String = "x", helpers: Int = 0) -> Session {
         var x = Session(id: id, provider: .claude, pid: 0, project: p, title: "t", detail: d, state: st, since: now, cwd: "")
         x.helpers = (0..<helpers).map { BackgroundTask(kind: .agent, started: now, name: "a\($0)") }; return x
