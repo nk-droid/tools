@@ -76,6 +76,19 @@ The list is worked through from the top. Passed over are tasks that wait for a l
 - **Behind one that needs you:** later tasks for the same folder wait, because they may build on it. **Skip** lets them go on. Tasks for other folders aren't affected.
 - **Behind one that is half done:** when a task waits for a limit in the middle, no other task touches its folder until it is done, whichever program it uses.
 
+## Tasks for the night
+
+Topside adds these with `--tonight`. They differ from the rest of the list:
+
+- They start although the list is paused. The rest stays paused.
+- Their folder counts as allowed, for that task only. Folders that are never fine, such as your whole home folder, still aren't.
+- Claude can't run `git push`, `gh`, or `npm`, `pnpm` and `yarn publish`. Once you allow a refused action of the task yourself, that no longer applies. Codex has no such list. In Careful its commands have no network.
+- One that needs you doesn't hold up others in the same folder.
+- The Mac stays awake while one is waiting, also for a limit that resets within 8 hours.
+- Lineup sends no notifications for them. Topside tells you in the morning.
+
+While any of them waits or runs, the switch says **Pause**, and that stops them too. **Start** lets them go on, with the rest of the list.
+
 ## When something goes wrong
 
 | What happened | What Lineup does |
@@ -94,11 +107,11 @@ Continue and Try again go on in the same session if there is one.
 
 - **Quit or crash:** a running task carries on. When Lineup opens again it follows the same run, or reads the result if the task ended meanwhile. It recognizes the process by its number and start time. Nothing new starts while Lineup is closed.
 - **The Mac restarted:** the task is under Needs you as interrupted, with Continue.
-- **Sleep:** Lineup keeps the Mac from falling asleep by itself while a task runs, and only then. **Closing the lid still puts it to sleep and pauses everything.** After quitting Lineup, nothing keeps the Mac awake for a task that carries on. A list that waits for a limit overnight goes on when the Mac wakes up.
+- **Sleep:** Lineup keeps the Mac from falling asleep by itself while a task runs or a [task for the night](#tasks-for-the-night) waits, and only then. **Closing the lid still puts it to sleep and pauses everything.** After quitting Lineup, nothing keeps the Mac awake for a task that carries on. A list that waits for a limit overnight goes on when the Mac wakes up.
 
 ## Notifications
 
-There are two: a task needs you, and the list is finished. If the last task needs you, only that one comes, and none when you stopped a task yourself. macOS asks for permission the first time you press Start.
+There are two: a task needs you, and the list is finished. Tasks for the night send none. If the last task needs you, only that one comes, and none when you stopped a task yourself. macOS asks for permission the first time you press Start.
 
 ## Opening a session
 
@@ -109,11 +122,13 @@ There are two: a task needs you, and the list is finished. If the last task need
 ## The command line
 
 ```
-Lineup add --in <folder> --with claude|codex --title <short title> --file <text file> [--attach <folder>]
+Lineup add --in <folder> --with claude|codex --title <short title> --file <text file> [--attach <folder>] [--may careful|auto] [--tonight]
 Lineup status --json
 ```
 
-- **add** prints one line, `{"id":"…","state":"waiting"}`, or `"needs-folder"` if the folder isn't allowed yet. If something is wrong it prints one sentence to standard error and ends with 1. Without `--file` the text comes from standard input, up to 1 MB. Tasks added this way are always Careful.
+- **add** prints one line, `{"id":"…","state":"waiting"}`, or `"needs-folder"` if the folder isn't allowed yet. If something is wrong it prints one sentence to standard error and ends with 1. Without `--file` the text comes from standard input, up to 1 MB. 
+- **--may** says what the task may do, as in [Permissions](#permissions). Without it a task is Careful.
+- **--tonight** is for tasks someone chose for one night. See [Tasks for the night](#tasks-for-the-night).
 - **--attach** copies a folder next to the task, up to 200 MB and 2,000 files, without links in it. Wherever the text mentions that folder, it then points to the copy.
 - **status** prints `{"running":false,"waiting":2,"needsYou":1,"done":4}`. `running` means that a task runs right now.
 

@@ -61,11 +61,13 @@ Lineup status --json
 
 `Lineup` is the program inside the app. Its full path is in `~/Library/Application Support/Lineup/command-path`. A task for a folder you haven't allowed yet waits under Needs you.
 
+**Tonight** in [Topside](../topside) uses this too. It adds tasks with `--tonight`: they run although the list is paused, and they can't push or publish.
+
 ## Your data
 
 - The list is in `~/Library/Application Support/Lineup`. The sessions are in the history of Claude Code and Codex, like any other.
 - Lineup makes no network requests and never sees a login. It starts the `claude` and `codex` programs on this Mac, and asks them how much of your limits is left.
-- It only starts tasks in folders you chose. You can take one off again in the settings.
+- It only starts tasks in folders you chose, in the list or for a night in Topside. You can take one off again in the settings.
 
 ## What it can't do yet
 
