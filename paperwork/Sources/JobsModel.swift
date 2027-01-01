@@ -3,7 +3,7 @@ import SwiftUI
 
 /// Jobs that were found, what became of them, and what is being written.
 @MainActor final class JobsModel: ObservableObject {
-    struct Last: Codable, Equatable { var searched: Date?, new = 0, read = 0, problems: [String] = [], prepared: [String: Int] = [:], auto: Set<String> = [], fresh: Set<String>?, alone: Date?, told: Date?, sort: [String: String]?, only: Int? }
+    struct Last: Codable, Equatable { var searched: Date?, new = 0, read = 0, problems: [String] = [], prepared: [String: Int] = [:], auto: Set<String> = [], fresh: Set<String>?, alone: Date?, told: Date?, sort: [String: String]?, only: Int?, within: [String: Int]? }
     enum Work: Equatable { case search, read(Int), add }
 
     @Published var rules = JobRules() { didSet { if rules != oldValue { save("rules.json", rules) } } }
@@ -80,9 +80,22 @@ import SwiftUI
         set { last.sort = (last.sort ?? [:]).merging([shelf.rawValue: newValue.rawValue]) { $1 } }
     }
     /// Only companies of this tier or a better one, in the lists of what you haven't applied to.
-    var only: Int? { get { last.only } set { last.only = newValue } }
+    var only: Int? { get { last.only } set { last.only = newValue; stay() } }
+    /// Only those posted in the last days, in the same lists. Each of them has its own.
+    var within: Int? { get { last.within?[shelf.rawValue] } set { var w = last.within ?? [:]; w[shelf.rawValue] = newValue; last.within = w; stay() } }
     var canChoose: Bool { shelf == .new || shelf == .ready }
-    private func isShown(_ j: Job) -> Bool { guard canChoose, let n = only else { return true }; return rules.tier(j.company).map { $0 <= n } ?? false }
+    var isNarrowed: Bool { canChoose && (only != nil || within != nil) }
+    func showAll() { only = nil; within = nil }
+    private func isShown(_ j: Job) -> Bool { !canChoose || isOfTier(j) && within.map { j.isWithin($0) } ?? true }
+    private func isOfTier(_ j: Job) -> Bool { only.map { n in rules.tier(j.company).map { $0 <= n } ?? false } ?? true }
+    /// What the two menus leave out of the number on top, and how many of those only because their site doesn't say when.
+    var hidden: (all: Int, undated: Int) {
+        guard isNarrowed else { return (0, 0) }
+        let l = (shelves[shelf] ?? []).filter { !isShown($0) && (shelf != .new || !isOut($0)) }
+        return (l.count, within == nil ? 0 : l.filter { $0.posted == nil && isOfTier($0) }.count)
+    }
+    /// What is open on the right is always in the list.
+    private func stay() { if let p = pick, !groups.contains(where: { $0.jobs.contains { $0.id == p } }) { pick = nil; show(shelf) } }
     func pay(_ j: Job) -> String { j.pay.isEmpty ? track(j.id).verdict?.pay ?? "" : j.pay }
     func missing(_ id: String) -> Int { asked(id).filter(Self.isLeft).filter(\.question.required).count }
     /// Those that don't say come last, in the order they had. What has a star stays on top, and what is closed at the end.

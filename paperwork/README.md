@@ -39,7 +39,9 @@ The first time, open **Settings** from the Jobs page. Say what you want under **
 
 Above each list you choose how it is sorted: best first, newest, highest pay, fewest years asked, tier 1 first, remote first, fewest to answer, or by company. Good fits stay above the rest, and a star keeps a job on top. The plus button adds a job from a link or from its text.
 
-**Tier 1** and **Tier 2** mark the companies that pay engineers in India best or have a strong name. The menu above the list shows only those. Right-click a job to give its company another tier. About 50 of these companies don't let programs read their jobs: they are links in Settings, under **Look yourself**.
+**Posted** in the last 24 hours, 3 days, week or month: choose it above **New** and **To apply**. Each list keeps its own choice, and its last line says how many jobs are hidden.
+
+**Tier 1** and **Tier 2** mark the companies that pay engineers in India best or have a strong name. A menu above the list shows only those. Right-click a job to give its company another tier. About 50 of these companies don't let programs read their jobs: they are links in Settings, under **Look yourself**.
 
 When a post wants the cover letter as a file, press **Save as PDF** under **Letter**. This also works after you applied.
 

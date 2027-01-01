@@ -3,22 +3,27 @@ import Foundation
 /// A posting, as the search wrote it down.
 struct Job: Codable, Identifiable, Equatable {
     var id: String, company: String, title: String, url: String
-    var place = "", rank = 1, pay = "", posted: Day?, years: Int?, text = ""
-    enum CodingKeys: String, CodingKey { case id, company, title, url, place, rank = "place_rank", pay, posted, years = "min_years", text }
+    var place = "", rank = 1, pay = "", posted: Day?, time: Date?, years: Int?, text = ""      // the time it was posted, from sites that say it
+    enum CodingKeys: String, CodingKey { case id, company, title, url, place, rank = "place_rank", pay, posted, time, years = "min_years", text }
 
-    init(id: String, company: String, title: String, url: String = "", place: String = "", rank: Int = 1, pay: String = "", posted: Day? = nil, years: Int? = nil, text: String = "") {
-        self.id = id; self.company = company; self.title = title; self.url = url; self.place = place; self.rank = rank; self.pay = pay; self.posted = posted; self.years = years; self.text = text
+    init(id: String, company: String, title: String, url: String = "", place: String = "", rank: Int = 1, pay: String = "", posted: Day? = nil, time: Date? = nil, years: Int? = nil, text: String = "") {
+        self.id = id; self.company = company; self.title = title; self.url = url; self.place = place; self.rank = rank; self.pay = pay; self.posted = posted; self.time = time; self.years = years; self.text = text
     }
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         func s(_ k: CodingKeys) -> String { (try? c.decodeIfPresent(String.self, forKey: k)) ?? "" }
         id = try c.decode(String.self, forKey: .id); url = s(.url); place = s(.place); pay = s(.pay); text = s(.text)
-        rank = (try? c.decodeIfPresent(Int.self, forKey: .rank)) ?? 1; years = (try? c.decodeIfPresent(Int.self, forKey: .years)) ?? nil; posted = Day(String(s(.posted).prefix(10)))
+        rank = (try? c.decodeIfPresent(Int.self, forKey: .rank)) ?? 1; years = (try? c.decodeIfPresent(Int.self, forKey: .years)) ?? nil
+        time = ((try? c.decodeIfPresent(Date.self, forKey: .time)) ?? nil) ?? Job.time(s(.posted)); posted = time.map { Day($0) } ?? Day(String(s(.posted).prefix(10)))       // the day here, not in Greenwich
         // Posts on Hacker News have everything in the title: Company | Role | Place | Pay.
         let p = s(.title).split(separator: "|").map { $0.trimmingCharacters(in: .whitespaces) }, name = s(.company)
         (company, title) = p.count > 2 && p[0].lowercased() == name.lowercased() ? (p[0], p[1]) : (name, p.joined(separator: ", "))
         place = place.replacingOccurrences(of: " (check India is allowed)", with: "")
     }
+    private static let clock = ISO8601DateFormatter()
+    static func time(_ s: String) -> Date? { clock.date(from: s.replacing(#/\.\d+/#) { _ in "" }) }
+    /// Posted in the last days, to the minute. Where only the day is known, yesterday is still within 24 hours.
+    func isWithin(_ days: Int, _ now: Date = Date()) -> Bool { time.map { now.timeIntervalSince($0) <= Double(days) * 86400 } ?? posted.map { $0.days(to: Day(now)) <= days } ?? false }
     /// The remote ones and the newest first, and Bengaluru at the end. A few sites don't say when: those count as three weeks old.
     func order(_ now: Day = .today, tier: Int? = nil) -> [Int] { let a = posted.map { max(0, $0.days(to: now)) } ?? 21; return [rank == 0 ? 1 : 0, a / 7, -rank, tier ?? 9, a] }
     var form: String {
@@ -47,6 +52,12 @@ enum Order: String, CaseIterable {
         case .past: return [.latest, .company]
         }
     }
+}
+
+/// How long ago a job was posted, in days.
+enum Posted {
+    static let all: [Int?] = [nil, 1, 3, 7, 30]
+    static func name(_ n: Int?) -> String { n == nil ? "Any time" : n == 1 ? "Last 24 hours" : n == 7 ? "Last week" : n == 30 ? "Last month" : "Last \(n!) days" }
 }
 
 /// What Claude made of a posting.

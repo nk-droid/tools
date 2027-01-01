@@ -46,30 +46,34 @@ private struct List: View {
             HStack(spacing: 6) { ForEach(Shelf.allCases, id: \.self) { tile($0) } }
             if !jobs.trouble.isEmpty { HStack(alignment: .firstTextBaseline, spacing: 8) { Image(systemName: "exclamationmark.triangle.fill"); Text(jobs.trouble).lineLimit(3); Spacer(); LinkText(text: "Close", color: Ink.quiet) { jobs.trouble = "" } }.font(.system(size: 12)).foregroundStyle(Ink.needs).padding(.horizontal, 4) }
             let groups = jobs.groups
-            if groups.map(\.jobs.count).reduce(0, +) > 1 || jobs.canChoose && jobs.only != nil { sort.padding(.top, -2).padding(.bottom, -6) }
+            if groups.map(\.jobs.count).reduce(0, +) > 1 || jobs.isNarrowed { sort.padding(.top, -2).padding(.bottom, -6) }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 14) {
                     ForEach(groups) { group($0) }
                     if groups.isEmpty { Text(empty).font(.system(size: 13)).foregroundStyle(Ink.quiet).frame(maxWidth: .infinity).padding(.top, 60) }
+                    if case let h = jobs.hidden, h.all > 0 { HStack(spacing: 8) { Text("\(h.all.formatted()) hidden" + (h.undated > 0 ? ", \(h.undated) of them without a date" : "")).foregroundStyle(Ink.quiet); LinkText(text: "Show all") { jobs.showAll() } }.font(.system(size: 11.5)).padding(.horizontal, 4) }
                     if jobs.shelf == .new, let d = jobs.last.searched { Text("Searched \(Day(d) == .today ? "today" : Day(d).short()) at \(d.formatted(date: .omitted, time: .shortened)): \(jobs.last.read.formatted()) jobs, \(jobs.last.new) new" + (jobs.last.problems.isEmpty ? "" : ". \(count(jobs.last.problems.count, "board")) didn't answer")).font(.system(size: 11.5)).foregroundStyle(Ink.quiet.opacity(0.8)).padding(.horizontal, 4) }
                 }.padding(.bottom, 20)
-            }.id(jobs.shelf.rawValue + jobs.order.rawValue)       // from the top again
+            }.id("\(jobs.shelf.rawValue) \(jobs.order.rawValue) \(jobs.only ?? 0) \(jobs.within ?? 0)")       // from the top again
         }.padding(.horizontal, 18).padding(.top, 28)
     }
     private var sort: some View {
         HStack(spacing: 5) {
             Image(systemName: "arrow.up.arrow.down").font(.system(size: 10, weight: .semibold))
-            Menu(jobs.order.rawValue) { Picker("", selection: Binding(get: { jobs.order }, set: { jobs.order = $0 })) { ForEach(Order.all(jobs.shelf), id: \.self) { Text($0.rawValue).tag($0) } }.pickerStyle(.inline).labelsHidden() }
-                .menuStyle(.borderlessButton).fixedSize().font(.system(size: 12, weight: .medium)).accessibilityLabel("Sort by, now \(jobs.order.rawValue)")
+            choice("Sort by", Order.all(jobs.shelf), \.rawValue, Binding(get: { jobs.order }, set: { jobs.order = $0 }))
             Spacer()
             if jobs.canChoose {
-                Menu(only(jobs.only)) { Picker("", selection: Binding(get: { jobs.only }, set: { jobs.only = $0 })) { ForEach([nil, 2, 1], id: \.self) { Text(only($0)).tag($0) } }.pickerStyle(.inline).labelsHidden() }
-                    .menuStyle(.borderlessButton).fixedSize().font(.system(size: 12, weight: .medium)).accessibilityLabel("Show, now \(only(jobs.only))")
+                choice("Posted", Posted.all, Posted.name, Binding(get: { jobs.within }, set: { jobs.within = $0 }))
+                choice("Companies", [nil, 2, 1], only, Binding(get: { jobs.only }, set: { jobs.only = $0 }))
             }
         }.foregroundStyle(Ink.quiet).padding(.horizontal, 4).frame(height: 20)
     }
+    private func choice<T: Hashable>(_ what: String, _ all: [T], _ name: @escaping (T) -> String, _ now: Binding<T>) -> some View {
+        Menu(name(now.wrappedValue)) { Picker(what, selection: now) { ForEach(all, id: \.self) { Text(name($0)).tag($0) } }.pickerStyle(.inline) }
+            .menuStyle(.borderlessButton).fixedSize().font(.system(size: 12, weight: .medium)).accessibilityLabel("\(what), now \(name(now.wrappedValue))")
+    }
     private func only(_ n: Int?) -> String { n == nil ? "All companies" : n == 1 ? "Tier 1 only" : "Tier 1 and 2" }
-    private var empty: String { if jobs.canChoose, jobs.only != nil, jobs.number(jobs.shelf) > 0 { return "None at these companies now" }; switch jobs.shelf { case .new: return "Nothing new. The next search is at \(Clock.text(Clock.next(jobs.rules.searches)))"; case .ready: return "Prepare a job, and it waits here"; case .applied: return "Nothing sent yet"; case .talks: return "No interviews yet"; case .past: return "Nothing here" } }
+    private var empty: String { if jobs.isNarrowed, jobs.number(jobs.shelf) > 0 { return "None" + (jobs.only == nil ? " posted" : " at these companies") + (jobs.within.map { " in the \(Posted.name($0).lowercased())" } ?? " now") }; switch jobs.shelf { case .new: return "Nothing new. The next search is at \(Clock.text(Clock.next(jobs.rules.searches)))"; case .ready: return "Prepare a job, and it waits here"; case .applied: return "Nothing sent yet"; case .talks: return "No interviews yet"; case .past: return "Nothing here" } }
     private func tile(_ s: Shelf) -> some View {
         let n = jobs.number(s), on = jobs.shelf == s
         return Button { jobs.show(s) } label: {

@@ -128,6 +128,9 @@ enum Sample {
         case "add": m.adds = true; m.show(.new)
         case "sorted": m.show(.new); m.order = .pay
         case "tiers": m.show(.new); m.order = .tier; m.only = 2
+        case "recent": m.show(.new); m.within = 1
+        case "recentnone": m.show(.new); m.only = 1; m.within = 1
+        case "recentlong": m.show(.new); m.order = .years; m.only = 2; m.within = 1
         case "sortedyears": m.show(.new); m.order = .years
         default: m.show(.new)
         }

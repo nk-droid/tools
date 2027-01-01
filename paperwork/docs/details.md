@@ -44,6 +44,13 @@ What each part does exactly. For a quick look, see the [README](../README.md).
 - A job you prepared is looked up each time. When it is gone, it says **Closed**.
 - **Also search** in Settings looks for the board of a company, and adds it when it has a job you could do from India.
 
+### When it was posted
+
+- The menu above **New** and **To apply** shows jobs of any time, or those posted in the last 24 hours, 3 days, week or month. **Let Claude read** then takes only those. The searches in the evening ignore it.
+- Most sites give a time, and then 24 hours are exact. A few give only the day (Workday, Workable, Amazon, Google, Apple and others): there it means today and yesterday.
+- A few sites don't say when. Those jobs are hidden as soon as you choose a time, and the last line of the list counts them.
+- It is the date on the post, not the day Paperwork found it. A job can be new here and three weeks old.
+
 ### Tiers
 
 `Resources/jobs/tiers.csv` has about 275 companies that hire for AI and software work. There is no official list, so this one is a judgement:

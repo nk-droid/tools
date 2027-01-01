@@ -32,7 +32,7 @@ if let out = value("--render") {
         _ = NSApplication.shared
         NSApp.appearance = NSAppearance(named: .darkAqua)
         let m = Model(), size = NSSize(width: Double(value("--width") ?? "") ?? 1240, height: Double(value("--height") ?? "") ?? 800)
-        if args.contains("--real") { m.isSample = false; m.load(); m.isSample = true; m.profile.isSample = true; m.jobs.isSample = true; if let s = value("--state"), let f = Shelf.allCases.first(where: { $0.rawValue.lowercased() == s }) { m.jobs.show(f) }; if let s = value("--part") { m.jobs.part = s }; let p = m.profile.saved.paths; m.profile.places = Places.read(p); m.profile.allMismatches = Places.mismatches(m.profile.places, p); m.profile.allFresh = Places.fresh(p, places: m.profile.places) }
+        if args.contains("--real") { m.isSample = false; m.load(); m.isSample = true; m.profile.isSample = true; m.jobs.isSample = true; if let s = value("--state"), let f = Shelf.allCases.first(where: { $0.rawValue.lowercased() == s }) { m.jobs.show(f) }; if let n = value("--within").flatMap(Int.init) { m.jobs.within = n }; if let s = value("--part") { m.jobs.part = s }; let p = m.profile.saved.paths; m.profile.places = Places.read(p); m.profile.allMismatches = Places.mismatches(m.profile.places, p); m.profile.allFresh = Places.fresh(p, places: m.profile.places) }
         else { Sample.fill(m, value("--state") ?? "") }
         if let t = value("--tab") { m.tab = Tab.allCases.first { $0.rawValue.lowercased() == t } ?? .invoices; if let s = Tab.allCases.first(where: { $0.rawValue.lowercased() == value("--part") }) { m.settings = s } }
         let w = NSWindow(contentRect: NSRect(origin: NSPoint(x: -20000, y: -20000), size: size), styleMask: [.borderless], backing: .buffered, defer: false)
