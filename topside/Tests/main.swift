@@ -314,6 +314,11 @@ check(server("p60")?.canStop == false && server("p60")?.web.isEmpty == true, "da
 check(server("p10")?.clashes == [8000: "hub"] && server("p30")?.clashes == [3000: "web-stack containers"] && server("p40")?.clashes.isEmpty == true, "shared ports are noticed")
 let stack = server("cweb-stack")
 check(stack?.ports == [3000, 5433] && stack?.web == [3000] && stack?.containers.count == 2 && now.timeIntervalSince(stack?.since ?? now) == 9 * 86400, "containers are grouped by project")
+var busy = Server(id: "x", name: "workers", detail: "", ports: [], since: now)
+func shows(_ ports: [Int]) -> [[Int]] { busy.web = Set(ports); return [busy.firstPorts, busy.morePorts] }
+check(shows([]) == [[], []] && shows([80, 443, 8000, 3000]) == [[80, 443, 3000, 8000], []], "up to four ports are all on the row")
+check(shows(Array(1...14)) == [[1, 2, 3], Array(4...14)] && shows(Array(1...5)) == [[1, 2, 3], [4, 5]], "more ports than that leave room for the name")
+check([0, 2, 12, 13].map { ServerRow.height(Array(0..<$0)) } == [0, 30, 30, 54], "the other ports wrap under the row")
 
 // Disk
 let gb = 1e9

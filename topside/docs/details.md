@@ -48,7 +48,7 @@ When the board was opened with the pointer, typing still goes to the app in fron
 - **Network:** How much is going down and up right now, for all apps together. Click the speed test for the most your connection can do. See [Network speed](#network-speed).
 - **Disk:** Free space and the three biggest folders. Click the card to see more, and a folder to see it in Finder.
 - **Cleanup:** Old project copies and build folders, with the space each would free. Point at a row to move it to the Trash, which needs a second click. See [Cleanup](#cleanup).
-- **Servers:** Every program and container project that listens on a port, with how long it has run. Click a port to open it in the browser. Point at a row to stop it, which needs a second click. Shared ports and tunnels that open a port to the internet are marked. Databases installed on the Mac can't be stopped here.
+- **Servers:** Every program and container project that listens on a port, with how long it has run. Click a port to open it in the browser. A program with more than four shows the first three, and **11 more** opens the rest. Point at a row to stop it, which needs a second click. Shared ports and tunnels that open a port to the internet are marked. Databases installed on the Mac can't be stopped here.
 
 **Subscriptions**
 

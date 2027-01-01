@@ -962,6 +962,11 @@ if let i = args.firstIndex(of: "--render"), i + 1 < args.count {
             if args.contains("--asks") { model.askStop = "g:/p/storefront"; store.pushFailed["/p/website"] = "GitHub didn't accept the login"; store.unpushed![2].behind = 0 }
         }
         if args.contains("--moved") { store.moved = [Moved(project: "storefront", bytes: 3.1e9, at: Date(), items: [])]; store.leftovers?.removeFirst() }
+        if args.contains("--ports"), var list = store.servers {
+            list += [Server(id: "m", name: "storefront-end-to-end-tests", detail: "tests/browser, playwright", ports: [], web: Set([18435] + stride(from: 61244, through: 61280, by: 3)), since: Date().addingTimeInterval(-900)),
+                     Server(id: "n", name: "cluster", detail: "1 container", ports: [], web: [80, 443, 8080, 50944], since: Date().addingTimeInterval(-14400), containers: ["a"])]
+            store.servers = markClashes(list); if args.contains("--more") { model.openedProjects.insert("ports:m"); model.showFolders = false }
+        }
         if args.contains("--many") { store.leftovers! += (1...14).map { Leftover(kind: .builds, project: "project \($0)", paths: ["/p\($0)/node_modules"], bytes: 7.5e7, lastUsed: Date().addingTimeInterval(-86400 * 40)) } }
         if args.contains("--subscriptions") {
             model.tab = .subscriptions; model.opensAtLogin = !args.contains("--login")

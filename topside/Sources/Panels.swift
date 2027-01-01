@@ -289,9 +289,11 @@ struct MacPlan {
     static let more = "l:more"
     let speed: Speed?, test: SpeedTest?, testing: Bool, failed: Bool
     let leftovers: [Leftover], listed: [Leftover], moved: [Moved], moving: Set<String>, kept: [Kept], cleaning: Bool, looking: Bool
+    let morePorts: Set<String>      // servers that show all their ports
 
     init(_ store: SessionStore, _ model: BoardModel) {
         servers = store.servers?.filter(\.canStop); databases = (store.servers ?? []).filter { !$0.canStop }
+        morePorts = Set((store.servers ?? []).filter { !$0.morePorts.isEmpty && model.openedProjects.contains(ServerRow.ports($0)) }.map(\.id))
         speed = store.speed; test = store.speedTest; testing = store.testingSpeed; failed = store.testFailed
         disk = store.disk; measured = store.foldersAt; measuring = store.measuring
         // All caches make one row.
@@ -329,8 +331,8 @@ struct MacPlan {
     }
     var diskHeight: CGFloat { (biggest == nil ? 54 : 74) + (open ? CGFloat(folders.count) * Self.folder + 8 : 0) }
     var height: CGFloat {
-        let n = servers?.count ?? 0
-        return NumberTile.height + (disk == nil ? 0 : Metrics.gap + diskHeight) + cleanupHeight + Metrics.header + (n == 0 ? 48 : CGFloat(n) * Metrics.oneLine) + (databases.isEmpty ? 0 : Metrics.oneLine)
+        let list = (servers ?? []).map { Metrics.oneLine + (morePorts.contains($0.id) ? ServerRow.height($0.morePorts) : 0) }.reduce(0, +)
+        return NumberTile.height + (disk == nil ? 0 : Metrics.gap + diskHeight) + cleanupHeight + Metrics.header + (list == 0 ? 48 : list) + (databases.isEmpty ? 0 : Metrics.oneLine)
     }
 }
 
@@ -349,7 +351,7 @@ struct MacView: View {
             card {
                 if let list = plan.servers, !list.isEmpty {
                     ForEach(Array(list.enumerated()), id: \.element.id) { i, s in
-                        ServerRow(server: s, model: model).overlay(alignment: .top) { if i > 0 { divider } }.id(s.id)
+                        ServerRow(server: s, open: plan.morePorts.contains(s.id), model: model).overlay(alignment: .top) { if i > 0 { divider } }.id(s.id)
                     }
                 } else {
                     Text(plan.servers == nil ? "Looking for servers" : "No servers are running")
@@ -504,15 +506,40 @@ struct LeftoverRow: View {
 }
 
 struct ServerRow: View {
-    let server: Server
+    let server: Server, open: Bool
     @ObservedObject var model: BoardModel
     @State private var hover = false
+
+    static let across = 12, line: CGFloat = 24
+    static func ports(_ s: Server) -> String { "ports:\(s.id)" }
+    static func height(_ more: [Int]) -> CGFloat { more.isEmpty ? 0 : CGFloat((more.count + across - 1) / across) * line + 6 }
 
     private var warning: String? {
         server.isPublic ? server.detail : server.clashes.min { $0.key < $1.key }.map { "Shares port \($0.key) with \($0.value)" }
     }
 
     var body: some View {
+        VStack(spacing: 0) {
+            row
+            if open { more }
+        }
+    }
+
+    private func port(_ p: Int) -> some View {
+        Button { model.openPort(p) } label: {
+            Text(String(p)).font(.system(size: 12, weight: .medium)).foregroundStyle(link).monospacedDigit().fixedSize().frame(height: 22).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).help("Open localhost:\(String(p))").accessibilityLabel("Open port \(String(p))")
+    }
+
+    private var more: some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0, alignment: .leading), count: Self.across), alignment: .leading, spacing: 0) {
+            ForEach(server.morePorts, id: \.self) { port($0).frame(height: Self.line) }
+        }
+        .padding(.leading, Metrics.text).padding(.trailing, 12).padding(.bottom, 6)
+    }
+
+    private var row: some View {
         HStack(spacing: Metrics.iconGap) {
             Image(systemName: server.isPublic ? "globe" : server.containers.isEmpty ? "terminal" : "shippingbox")
                 .font(.system(size: 11, weight: .medium)).foregroundStyle(warning == nil ? Ink.quiet : SessionState.needsYou.color).frame(width: 16)
@@ -521,11 +548,12 @@ struct ServerRow: View {
                 Text(warning ?? server.detail).font(.system(size: 11.5)).foregroundStyle(warning == nil ? Ink.quiet : SessionState.needsYou.color)
             }
             Spacer(minLength: 6)
-            ForEach(server.web.sorted(), id: \.self) { p in
-                Button { model.openPort(p) } label: {
-                    Text(String(p)).font(.system(size: 12, weight: .medium)).foregroundStyle(link).monospacedDigit().fixedSize().frame(height: 22).contentShape(Rectangle())
+            ForEach(server.firstPorts, id: \.self, content: port)
+            if !server.morePorts.isEmpty {
+                Button { model.toggle(Self.ports(server)) } label: {
+                    Text(open ? "Fewer" : "\(server.morePorts.count) more").font(.system(size: 11.5)).foregroundStyle(Ink.normal).fixedSize().frame(height: 22).contentShape(Rectangle())
                 }
-                .buttonStyle(.plain).help("Open localhost:\(String(p))").accessibilityLabel("Open port \(String(p))")
+                .buttonStyle(.plain).accessibilityLabel(open ? "Show fewer ports" : "Show \(server.morePorts.count) more ports")
             }
             ZStack(alignment: .trailing) {
                 Color.clear

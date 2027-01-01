@@ -18,6 +18,10 @@ struct Server: Identifiable {
     var isPublic = false                // reachable from the internet
     var clashes: [Int: String] = [:]    // a port something else uses as well
     var canStop = true
+
+    /// Some programs listen on a dozen ports. Three fit beside the name, and the rest is a click away.
+    var firstPorts: [Int] { let all = web.sorted(); return all.count < 5 ? all : Array(all.prefix(3)) }
+    var morePorts: [Int] { Array(web.sorted().dropFirst(firstPorts.count)) }
 }
 
 private let databases = ["postgres": "PostgreSQL", "redis-server": "Redis", "mysqld": "MySQL", "mongod": "MongoDB"]
