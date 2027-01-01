@@ -191,9 +191,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let store = self?.store else { return }
             if sample == nil { store.testSpeed() } else { store.testingSpeed = true }
         }
-        model.openPort = { [weak self] p in self?.collapse(); NSWorkspace.shared.open(URL(string: "http://localhost:\(p)")!) }
+        model.openPort = { [weak self] p in self?.collapse(); if sample == nil { NSWorkspace.shared.open(URL(string: "http://localhost:\(p)")!) } }
         model.openMonitor = { [weak self] in self?.collapse(); if sample == nil { NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Utilities/Activity Monitor.app")) } }
-        model.showFolder = { [weak self] p in self?.collapse(); NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: p)]) }
+        model.showFolder = { [weak self] p in self?.collapse(); if sample == nil { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: p)]) } }
         model.trash = { [weak self] l in
             guard let self, self.confirmed(l.id) else { return }
             if sample == nil { self.store.trash(l) } else { self.store.leftovers?.removeAll { $0.id == l.id } }
@@ -729,7 +729,7 @@ extension AppDelegate {
               say(self.model.openedProjects.contains("w:Claude:storefront"), "Return opens a project"); press(kVK_RightArrow)
               say(self.model.tab == .mac && self.model.selected == "load:CPU", "the arrows work on the System page too"); press(kVK_ANSI_T); say(self.store.testingSpeed, "T starts a speed test")
               press(kVK_Return); say(self.model.openLoad == .cpu && self.store.openLoad == .cpu, "Return shows the apps that use the CPU"); press(kVK_DownArrow); press(kVK_Return); say(self.model.openLoad == .gpu, "one tile at a time"); press(kVK_Return); say(self.model.openLoad == nil, "and closes it again")
-              (0..<3).forEach { _ in press(kVK_DownArrow) }; say(self.model.selected == "disk", "the disk comes after the tiles"); press(kVK_DownArrow); press(kVK_Return); press(kVK_DownArrow); press(kVK_Return)
+              (0..<2).forEach { _ in press(kVK_DownArrow) }; say(self.model.selected == "disk", "the disk comes after the tiles"); press(kVK_DownArrow); press(kVK_Return); press(kVK_DownArrow); press(kVK_Return)
               say(self.model.showCleanup && self.model.askStop != nil && self.store.leftovers!.count == 4, "Return on an old copy only asks"); press(kVK_Return)
               say(self.store.leftovers!.count == 3, "the second one moves it")
               let s = self.store.servers![1]
