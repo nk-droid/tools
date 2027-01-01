@@ -4,7 +4,7 @@
 
 **A small Mac app in the notch for the things worth a quick look.** Point at the notch to see your Claude Code and Codex sessions, what got done, what this Mac is running, and what your subscriptions cost.
 
-![Topside opens from the notch and goes through its four pages](docs/topside.gif)
+![Topside shows sessions, the Mac, subscriptions and the day, then three tasks go on overnight and the notch says in the morning how they went](docs/topside.gif)
 
 <sub>Drawn with made-up sessions and subscriptions.</sub>
 
