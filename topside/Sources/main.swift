@@ -61,6 +61,18 @@ func madeUpPanels(_ store: SessionStore) {
     var db = s("d", "PostgreSQL", "Database", [5432], 220); db.web = []; db.canStop = false
     store.servers = markClashes([tunnel, s("a", "storefront", "web, vite", [5173], 3), s("b", "api", "uvicorn", [8000], 30), s("e", "game", "http.server", [8000], 1), boxes, db])
     store.speed = Speed(down: 12.4e6, up: 340e3); store.speedTest = SpeedTest(down: 93e6, up: 100e6, at: Date().addingTimeInterval(-200))
+    let gb = 1_073_741_824.0, wave: [Double] = (0..<Load.kept).map { i in
+        let t = Double(i + 5), slow = 14 * sin(t / 5), quick = 9 * sin(t / 1.7)
+        return 24 + slow + quick + (i > 40 && i < 47 ? 30.0 : 0)
+    }
+    store.load.cpu = wave; store.load.gpu = wave.map { max(3, $0 * 0.5 - 1.6) }; store.load.heat = 46
+    store.load.memory = Load.Memory(used: 11.3 * gb, total: 16 * gb, compressed: 2.1 * gb, swapped: 1.4 * gb)
+    store.loadFacts = LoadFacts(chip: "M5", fast: 4, slow: 6, gpuCores: 10, gpuMemory: 1.2e9, started: Date().addingTimeInterval(-4.2 * 86400))
+    func apps(_ amounts: [Double], _ order: [Int]) -> [AppUse] {
+        let all = [("Claude Code", "storefront, game"), ("Google Chrome", "31 processes"), ("Visual Studio Code", "18 processes"), ("WindowServer", "draws the screen"), ("Containers", "a virtual machine"), ("Spotlight", "search index"), ("node", "website"), ("Music", "")]
+        return zip(order, amounts).map { AppUse(name: all[$0].0, detail: all[$0].1, amount: $1) }
+    }
+    store.apps = [.cpu: apps([11.2, 6.1, 3.4, 2.2, 1.3, 0.8], [0, 1, 6, 3, 2, 5]), .gpu: apps([6.3, 2.9, 1.4, 0.6], [3, 1, 2, 7]), .memory: apps([3.4e9, 2.6e9, 2.1e9, 1.5e9, 8.1e8, 3.9e8], [1, 0, 4, 2, 6, 3])]
     if store.disk == nil { store.disk = Disk(free: 13.6e9, total: 494e9) }
     store.foldersAt = Date().addingTimeInterval(-7300)
     store.folders = [Folder(path: "/1", name: "projects/storefront", bytes: 33.4e9), Folder(path: "/2", name: "Ollama models", bytes: 24.3e9), Folder(path: "/3", name: "npm", bytes: 10.3e9, isCache: true),
@@ -172,7 +184,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.tabChanged = { [weak self] in
             guard let self else { return }
             self.stopTyping(); self.dropEmptyForm(); self.model.snoozing = nil
-            self.store.tab = self.model.tab; self.store.span = self.model.span
+            self.store.tab = self.model.tab; self.store.span = self.model.span; self.store.openLoad = self.model.openLoad
             if sample == nil { self.store.lookAgain() }
         }
         model.testSpeed = { [weak self] in
@@ -180,6 +192,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if sample == nil { store.testSpeed() } else { store.testingSpeed = true }
         }
         model.openPort = { [weak self] p in self?.collapse(); NSWorkspace.shared.open(URL(string: "http://localhost:\(p)")!) }
+        model.openMonitor = { [weak self] in self?.collapse(); if sample == nil { NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Utilities/Activity Monitor.app")) } }
         model.showFolder = { [weak self] p in self?.collapse(); NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: p)]) }
         model.trash = { [weak self] l in
             guard let self, self.confirmed(l.id) else { return }
@@ -313,7 +326,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
             guard let self else { return }
             self.moving -= 1
-            if !self.model.expanded { self.model.tab = .sessions; self.model.filter = nil; self.model.kind = nil; self.model.category = nil; self.model.span = .today; self.model.showFolders = false; self.model.showCleanup = false; self.model.askStop = nil; self.model.openedProjects = []; self.model.showIdle = false; self.model.selected = nil; self.model.snoozing = nil }   // start fresh next time
+            if !self.model.expanded { self.model.tab = .sessions; self.model.filter = nil; self.model.kind = nil; self.model.category = nil; self.model.span = .today; self.model.showFolders = false; self.model.showCleanup = false; self.model.openLoad = nil; self.model.askStop = nil; self.model.openedProjects = []; self.model.showIdle = false; self.model.selected = nil; self.model.snoozing = nil }   // start fresh next time
             self.place()
         }
     }
@@ -712,7 +725,9 @@ extension AppDelegate {
               press(kVK_RightArrow); say(self.model.tab == .today, "right arrow changes pages"); press(kVK_Tab); press(kVK_Tab)
               say(self.model.span == .week && self.model.selected == "p:w:Claude:storefront", "Tab goes to the week"); press(kVK_Return)
               say(self.model.openedProjects.contains("w:Claude:storefront"), "Return opens a project"); press(kVK_RightArrow)
-              say(self.model.tab == .mac && self.model.selected == "disk", "the arrows work on the System page too"); press(kVK_ANSI_T); say(self.store.testingSpeed, "T starts a speed test"); press(kVK_DownArrow); press(kVK_Return); press(kVK_DownArrow); press(kVK_Return)
+              say(self.model.tab == .mac && self.model.selected == "load:CPU", "the arrows work on the System page too"); press(kVK_ANSI_T); say(self.store.testingSpeed, "T starts a speed test")
+              press(kVK_Return); say(self.model.openLoad == .cpu && self.store.openLoad == .cpu, "Return shows the apps that use the CPU"); press(kVK_DownArrow); press(kVK_Return); say(self.model.openLoad == .gpu, "one tile at a time"); press(kVK_Return); say(self.model.openLoad == nil, "and closes it again")
+              (0..<3).forEach { _ in press(kVK_DownArrow) }; say(self.model.selected == "disk", "the disk comes after the tiles"); press(kVK_DownArrow); press(kVK_Return); press(kVK_DownArrow); press(kVK_Return)
               say(self.model.showCleanup && self.model.askStop != nil && self.store.leftovers!.count == 4, "Return on an old copy only asks"); press(kVK_Return)
               say(self.store.leftovers!.count == 3, "the second one moves it")
               let s = self.store.servers![1]
@@ -815,6 +830,19 @@ if args.contains("--dump") {
             print("\(n): \(x?.left(Date()) ?? -1)% left, resets in \(longTime(x?.resets?.timeIntervalSinceNow ?? 0)), \(x?.runsOut(Date()).map { "may run out in " + longTime($0.timeIntervalSinceNow) } ?? "lasts until the reset")")
         }
         print("limits are \(shortTime(-l.asOf.timeIntervalSinceNow)) old")
+    }
+    if args.contains("--load") {
+        var m = LoadMeter(), t = Date()
+        for i in 0..<4 { if i > 0 { Thread.sleep(forTimeInterval: 2) }; t = Date(); let g = LoadMeter.graphics(); m.add(ticks: LoadMeter.ticks(), clients: g.clients, busy: g.busy, memory: LoadMeter.memory(), at: t) }
+        print(String(format: "one look took %.1f ms", Date().timeIntervalSince(t) * 1000))
+        var l = m.load; t = Date(); l.heat = LoadMeter.heat()
+        print(String(format: "temperature took %.1f ms", Date().timeIntervalSince(t) * 1000))
+        let f = LoadFacts.read(LoadFacts()), r = AppReader()
+        for k in l.kinds {
+            let w = l.words(k); t = Date(); let a = r.read(k)
+            print("\(k.rawValue): \([w.value, w.corner].filter { !$0.isEmpty }.joined(separator: ", ")), level \(w.level) | \(f.line(k, l).joined(separator: ", "))" + (a.isEmpty ? "" : String(format: " | apps took %.2fs", Date().timeIntervalSince(t))))
+            for u in a { print("   \(u.name) | \(u.detail) | \(k == .memory ? memoryText(u.amount) : shareText(u.amount))") }
+        }
     }
     if args.contains("--week") {
         let t = Date(), use = UsageReader().load()
@@ -1002,6 +1030,15 @@ if let i = args.firstIndex(of: "--render"), i + 1 < args.count {
             store.billOff = args.contains("--off"); model.openedProjects.insert("t:Google Cloud"); model.kind = .trial
         }
         if args.contains("--testing") { store.testingSpeed = true }
+        if let i = args.firstIndex(of: "--load"), i + 1 < args.count {
+            model.openLoad = LoadKind.allCases.first { $0.rawValue.lowercased() == args[i + 1] }
+            if args[i + 1] == "busy" {
+                store.load.cpu = store.load.cpu.map { min(100, $0 / 6 + 90) }; store.load.memory?.used = 15.4 * 1_073_741_824; store.load.memory?.level = 2; store.load.heat = 98
+                store.apps[.cpu] = (store.apps[.cpu] ?? []).map { AppUse(name: $0.name + " with a name that goes on and on", detail: "storefront, a-much-longer-project-name, website and 4 more", amount: $0.amount * 8) }; model.openLoad = .cpu
+            }
+            if args[i + 1] == "first" { store.load = Load(); store.apps = [:]; model.openLoad = .cpu }
+            if args[i + 1] == "tight" { store.load.memory?.level = 1; store.load.memory?.used = 13.4 * 1_073_741_824; model.openLoad = .memory }
+        }
         if args.contains("--untested") { store.speedTest = nil; store.speed = nil }
         if args.contains("--looking") { store.leftovers = nil; store.looking = true }
         if let i = args.firstIndex(of: "--room"), i + 1 < args.count, let h = Double(args[i + 1]) { Metrics.maxList = h }

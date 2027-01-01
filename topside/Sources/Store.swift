@@ -127,6 +127,12 @@ final class SessionStore: ObservableObject {
     private var listRead: Date?
     var chargeSoon: () -> Void = {}
     var tab = Tab.sessions
+    @Published var load = Load()
+    @Published var loadFacts = LoadFacts()
+    @Published var apps: [LoadKind: [AppUse]] = [:]   // that use the most
+    var openLoad: LoadKind? { didSet { if openLoad != oldValue { appsAt = .distantPast } } }
+    private var loadMeter = LoadMeter(), factsAt = Date.distantPast, readingFacts = false, appsAt = Date.distantPast, readingApps = false
+    private let appReader = AppReader()
     var diskLow: (Disk) -> Void = { _ in }
     private let mac = MacReader(), day = DayReader()
     private var reading = Set<Tab>(), read: [Tab: Date] = [:], diskAt = Date.distantPast
@@ -426,6 +432,7 @@ final class SessionStore: ObservableObject {
         if cloud != nil, now.timeIntervalSince(billAt) > 600, now.timeIntervalSince(bill?.readAt ?? .distantPast) > (onScreen && tab == .subscriptions ? 3600 : 6 * 3600) { readBill() }
         meter.add(SpeedMeter.counts(), at: now)     // always, so the page has a number when it opens
         if onScreen, tab == .mac, meter.speed != speed { speed = meter.speed }
+        readLoad(now)
         if onScreen, tab == .today, span == .today { readPushes(now) }
         readNight(now)
         if onScreen, tab == .today, span == .week, !readingUse, now.timeIntervalSince(useAt) > 20 {
@@ -457,6 +464,30 @@ final class SessionStore: ObservableObject {
             DispatchQueue.main.async {
                 self.reading.remove(t)
                 if t == .mac { self.servers = servers; self.findLeftovers(); self.measureFolders() } else { self.work = work }
+            }
+        }
+    }
+    /// The counters take a thousandth of a second. The rest is only read while it can be seen.
+    private func readLoad(_ now: Date) {
+        let g = LoadMeter.graphics()
+        loadMeter.add(ticks: LoadMeter.ticks(), clients: g.clients, busy: g.busy, memory: LoadMeter.memory(), at: now)
+        guard onScreen, tab == .mac else { if !apps.isEmpty { apps = [:] }; return }
+        var l = loadMeter.load
+        l.heat = load.heat; l.throttled = [.serious, .critical].contains(ProcessInfo.processInfo.thermalState)
+        if l != load { load = l }
+        if !readingFacts, now.timeIntervalSince(factsAt) > 6 {
+            readingFacts = true; factsAt = now
+            let old = loadFacts
+            DispatchQueue.global(qos: .utility).async {
+                let heat = LoadMeter.heat(), f = LoadFacts.read(old)
+                DispatchQueue.main.async { self.readingFacts = false; self.load.heat = heat; if f != self.loadFacts { self.loadFacts = f } }
+            }
+        }
+        if let k = openLoad, !readingApps, now.timeIntervalSince(appsAt) > 3.5 {
+            readingApps = true; appsAt = now
+            DispatchQueue.global(qos: .userInitiated).async {
+                let a = self.appReader.read(k)
+                DispatchQueue.main.async { self.readingApps = false; if self.openLoad == k { self.apps = [k: steady(a, self.apps[k])] } }
             }
         }
     }

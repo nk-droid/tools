@@ -947,4 +947,50 @@ MainActor.assumeIsolated {
     check(look([.working]).width == 289 && look([.idle]).width == 185, "short ones keep the size they had, and with nothing to show it is only the notch")
 }
 
+// CPU, GPU and memory
+do {
+    let gb = 1_073_741_824.0, room = Load.Memory(used: 11.3 * gb, total: 16 * gb)
+    var m = LoadMeter(); let t0 = Date(timeIntervalSince1970: 1_000_000)
+    func at(_ s: Double, _ t: [UInt32], _ g: [GPUClient] = [], busy: Double? = nil) -> Load { m.add(ticks: t, clients: g, busy: busy, memory: room, at: t0.addingTimeInterval(s)); return m.load }
+    func c(_ id: UInt64, _ pid: Int32, _ seconds: Double) -> GPUClient { GPUClient(id: id, pid: pid, time: UInt64(seconds * 1e9)) }
+    check(at(0, [100, 100, 800, 0], [c(1, 10, 50)]).cpu.isEmpty && m.load.memory == room, "one look is not enough for a percentage, but it is for memory")
+    check(at(2, [130, 110, 960, 0], [c(1, 10, 50.2), c(2, 11, 0.3)]).cpu == [20] && m.load.gpu.map { $0.rounded() } == [25], "CPU is the time that wasn't idle, GPU the time of all programs")
+    check(at(2.5, [999, 110, 960, 0]).cpu == [20] && at(4, [130, 110, 1160, 0], [c(2, 11, 0.3)]).cpu == [20, 0] && m.load.gpu.last == 0, "a look right after the last one is skipped, and a program that closed doesn't count")
+    _ = at(6, [UInt32.max - 9, 110, 1260, 0], [c(2, 11, 0.3)])
+    check(at(8, [40, 110, 1310, 0], [c(2, 11, 9)]).cpu.last == 50 && m.load.gpu.last == 100, "the counters can start over, and nothing goes above 100%")
+    check(at(60, [90, 110, 1360, 0], [c(2, 11, 9)]).cpu.isEmpty && m.load.gpu.isEmpty, "the graph starts over after sleep")
+    check(at(62, [90, 110, 1460, 0], busy: 41).gpu == [41], "where programs aren't counted, it shows what the chip says")
+    for i in 0..<100 { _ = at(64 + Double(i) * 2, [90, 110, 1560 + UInt32(i) * 100, 0], busy: 1) }
+    check(m.load.cpu.count == Load.kept && m.load.gpu.count == Load.kept, "two minutes are kept")
+
+    check(Load.level(Array(repeating: 10, count: 30) + Array(repeating: 97, count: 12)) == 0 && Load.level(Array(repeating: 97, count: 15)) == 1 && Load.level([100, 100]) == 0, "only half a minute of hard work turns orange")
+    var l = Load(); check(l.words(.cpu).value == "Measuring" && l.kinds == [.cpu, .gpu, .memory], "before the first number")
+    l.cpu = [20, 23.6]; l.heat = 46.4; l.memory = room
+    check(l.words(.cpu) == ("24%", "46\u{B0}C", 0) && l.kinds == [.cpu, .memory] && l.words(.memory) == ("11.3 GB", "of 16 GB", 0), "what the tiles say")
+    l.throttled = true; l.memory?.level = 2; check(l.words(.cpu) == ("24%", "Hot", 1) && l.words(.memory).level == 2, "a hot Mac and a full memory have a colour")
+    check(memoryText(16 * gb) == "16 GB" && memoryText(11.3 * gb) == "11.3 GB" && memoryText(4.4e8) == "420 MB" && [24.3, 9.96, 3.44, 0.04].map(shareText) == ["24%", "10%", "3.4%", "0%"], "sizes and shares are short")
+    check(LoadMeter.isChip("PMU tdie4") && LoadMeter.isChip("pACC MTR Temp Sensor2") && !LoadMeter.isChip("gas gauge battery") && !LoadMeter.isChip("PMU tdev1"), "the temperature is the chip's")
+
+    let list = processes("    1     0   4:12.50  12000 /sbin/launchd\n  613     1 512:03.11 900000 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer\n 7001     1 1-02:03:04  2048 /Applications/Visual Studio Code.app/Contents/Frameworks/Code Helper (Renderer).app/Contents/MacOS/Code Helper (Renderer)\nnot a process\n")
+    check(list.map(\.pid) == [1, 613, 7001] && list[1].time == 512 * 60 + 3.11 && list[2].time == 93784 && list[1].memory == 900000 * 1024, "it reads times of minutes, hours and days")
+    check(appName(list[2].path).name == "Visual Studio Code" && appName(list[1].path) == ("WindowServer", "draws the screen") && appName("/Users/a/.vscode/extensions/x/claude").name == "Claude Code" && appName("/Users/a/.local/share/claude/versions/2.1.4").name == "Claude Code"
+        && appName("/System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter").name == "Control Center" && appName("postgres: writer ").name == "postgres" && appName("/opt/homebrew/bin/python3.12").name == "python" && appName("/Library/mdworker_shared").name == "Spotlight"
+        && appName("/System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine").name == "Containers" && appName("-zsh").name == "-zsh", "programs have the names people know")
+    func p(_ pid: Int32, _ n: String, _ a: Double) -> Proc { Proc(pid: pid, parent: 1, time: 0, memory: a, path: n) }
+    let used = appUse([p(1, "a", 2), p(2, "b", 5), p(3, "a", 4), p(4, "c", 1), p(5, "d", 9)], most: 3, amount: { $0.pid == 5 ? nil : $0.memory }, name: { ($0.path, $0.pid == 3 ? "note" : "") })
+    check(used.map(\.use) == [AppUse(name: "a", detail: "note", amount: 6), AppUse(name: "b", amount: 5), AppUse(name: "c", amount: 1)] && used[0].pids == [3, 1], "processes of one app are added up")
+    check(steady([AppUse(name: "b", amount: 3)], [AppUse(name: "a", amount: 2), AppUse(name: "b", amount: 1)]).map { "\($0.name) \($0.amount)" } == ["b 3.0", "a 0.0"] && steady([AppUse(name: "b", amount: 3)], nil).count == 1, "the card doesn't jump when an app stops")
+
+    let f = LoadFacts(chip: "M5", fast: 4, slow: 6, gpuCores: 10, gpuMemory: gb, started: Date().addingTimeInterval(-2 * 86400 - 3700), lowPower: true)
+    check(f.line(.cpu, l) == ["M5", "4 fast and 6 efficient cores", "Low Power Mode", "on for 2d 1h"] && f.line(.gpu, l) == ["10 cores", "1 GB of memory"] && f.line(.memory, l) == ["Nearly full", "0 MB moved to the disk", "0 MB compressed"], "the line above the apps")
+    let now = LoadMeter.ticks(), mem = LoadMeter.memory()
+    check(now.count == 4 && now[2] > 0 && mem != nil && mem!.used > 1e9 && mem!.used <= mem!.total, "it reads this Mac")
+    let apps = AppReader().read(.memory)
+    check(apps.count == AppReader.most && apps[0].amount >= apps[5].amount && Set(apps.map(\.name)).count == 6, "and its apps")
+
+    let store = SessionStore(sessions: []), model = BoardModel(); store.load = l; store.servers = []
+    let closed = MacPlan(store, model); model.openLoad = .cpu; let open = MacPlan(store, model); store.apps = [.cpu: [AppUse(name: "a", amount: 1)]]; let one = MacPlan(store, model); model.openLoad = .gpu
+    check(open.height - closed.height == 205 && one.height - closed.height == 75 && MacPlan(store, model).openLoad == nil && closed.height == MacPlan(store, model).height, "the card makes the page as much longer as it is, and a tile that isn't there can't be open")
+}
+
 print(failed == 0 ? "All passed" : "\(failed) failed"); exit(failed == 0 ? 0 : 1)

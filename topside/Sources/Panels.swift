@@ -290,10 +290,14 @@ struct MacPlan {
     let speed: Speed?, test: SpeedTest?, testing: Bool, failed: Bool
     let leftovers: [Leftover], listed: [Leftover], moved: [Moved], moving: Set<String>, kept: [Kept], cleaning: Bool, looking: Bool
     let morePorts: Set<String>      // servers that show all their ports
+    let load: Load, kinds: [LoadKind], openLoad: LoadKind?, facts: [String], apps: [AppUse]?
 
     init(_ store: SessionStore, _ model: BoardModel) {
         servers = store.servers?.filter(\.canStop); databases = (store.servers ?? []).filter { !$0.canStop }
         morePorts = Set((store.servers ?? []).filter { !$0.morePorts.isEmpty && model.openedProjects.contains(ServerRow.ports($0)) }.map(\.id))
+        load = store.load; let shown = store.load.kinds; kinds = shown
+        let tile = model.openLoad.flatMap { shown.contains($0) ? $0 : nil }
+        openLoad = tile; facts = tile.map { store.loadFacts.line($0, store.load) } ?? []; apps = tile.flatMap { store.apps[$0] }
         speed = store.speed; test = store.speedTest; testing = store.testingSpeed; failed = store.testFailed
         disk = store.disk; measured = store.foldersAt; measuring = store.measuring
         // All caches make one row.
@@ -329,10 +333,11 @@ struct MacPlan {
         folders.isEmpty ? (measuring ? "Measuring folders, this takes a few minutes" : nil)
             : folders.prefix(3).map { "\(($0.name as NSString).lastPathComponent) \(gigabytes($0.bytes))" }.joined(separator: ", ")
     }
+    var loadHeight: CGFloat { NumberTile.height + Metrics.gap + (openLoad.map { LoadCard.height($0, apps) + Metrics.gap } ?? 0) }
     var diskHeight: CGFloat { (biggest == nil ? 54 : 74) + (open ? CGFloat(folders.count) * Self.folder + 8 : 0) }
     var height: CGFloat {
         let list = (servers ?? []).map { Metrics.oneLine + (morePorts.contains($0.id) ? ServerRow.height($0.morePorts) : 0) }.reduce(0, +)
-        return NumberTile.height + (disk == nil ? 0 : Metrics.gap + diskHeight) + cleanupHeight + Metrics.header + (list == 0 ? 48 : list) + (databases.isEmpty ? 0 : Metrics.oneLine)
+        return loadHeight + NumberTile.height + (disk == nil ? 0 : Metrics.gap + diskHeight) + cleanupHeight + Metrics.header + (list == 0 ? 48 : list) + (databases.isEmpty ? 0 : Metrics.oneLine)
     }
 }
 
@@ -342,6 +347,13 @@ struct MacView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            HStack(spacing: Metrics.gap) {
+                ForEach(plan.kinds, id: \.self) { k in
+                    LoadTile(kind: k, load: plan.load, open: plan.openLoad == k, picked: model.selected == k.id) { model.openLoad = model.openLoad == k ? nil : k }.id(k.id)
+                }
+            }
+            .padding(.bottom, Metrics.gap)
+            if let k = plan.openLoad { LoadCard(kind: k, facts: plan.facts, apps: plan.apps, openMonitor: model.openMonitor).padding(.bottom, Metrics.gap) }
             HStack(spacing: Metrics.gap) {
                 now("Download", plan.speed?.down); now("Upload", plan.speed?.up); test
             }

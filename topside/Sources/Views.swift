@@ -138,7 +138,7 @@ struct Board {
             return p.groups.flatMap(\.list).map { t in Pick(id: t.id) { model.toggle(t.id) } } + (p.cancelled.isEmpty ? [] : [Pick(id: SubscriptionsPlan.done) { model.toggle(SubscriptionsPlan.done) }])
         case .mac:
             let p = MacPlan(store, model)
-            return (p.folders.isEmpty ? [] : [Pick(id: "disk") { model.showFolders.toggle() }]) + (p.open ? p.folders.map { f in Pick(id: f.path) { model.showFolder(f.path) } } : [])
+            return p.kinds.map { k in Pick(id: k.id) { model.openLoad = model.openLoad == k ? nil : k } } + (p.folders.isEmpty ? [] : [Pick(id: "disk") { model.showFolders.toggle() }]) + (p.open ? p.folders.map { f in Pick(id: f.path) { model.showFolder(f.path) } } : [])
                 + (p.hasCleanup ? [Pick(id: "cleanup") { model.showCleanup.toggle() }] : []) + (p.cleaning ? p.listed.map { l in Pick(id: l.id) { model.trash(l) } } + (p.listed.count < p.leftovers.count ? [Pick(id: MacPlan.more) { model.toggle(MacPlan.more) }] : []) : [])
                 + (p.servers ?? []).map { s in Pick(id: s.id) { if let port = s.web.min() { model.openPort(port) } else { NSSound.beep() } } }
         }
@@ -864,6 +864,8 @@ final class BoardModel: ObservableObject {
     @Published var span = Span.today { didSet { if span != oldValue { openedProjects = []; tabChanged() } } }
     @Published var openedProjects = Set<String>()     // on the Summary page, showing everything
     @Published var showCleanup = false
+    @Published var openLoad: LoadKind? { didSet { if openLoad != oldValue { tabChanged() } } }      // the tile on the System page that shows its apps
+    var openMonitor: () -> Void = {}
     @Published var answers: [Int: [String]] = [:] { didSet { AskPlan.step = answers.mapValues(\.count) } }     // to the questions of a prompt so far
     @Published var marked: [Int: Set<Int>] = [:]      // options chosen where several are allowed
     @Published var answersOn = true
