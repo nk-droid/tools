@@ -4,7 +4,7 @@
 
 **A small Mac app in the notch for the things worth a quick look.** Point at the notch to see your Claude Code, Codex and Antigravity sessions, what got done, what this Mac is running, and what your subscriptions cost.
 
-![A tour of the four pages: sessions, a speed test and a cleanup, subscriptions with the Google Cloud credit and a new trial, the week, and a push. Then three tasks go on overnight, and the notch says in the morning how they went](docs/topside.gif)
+![A tour of the four pages: sessions, the apps that use the CPU and memory, a speed test and a cleanup, subscriptions with the Google Cloud credit and a new trial, the week, and a push. Then three tasks go on overnight, and the notch says in the morning how they went](docs/topside.gif)
 
 <sub>Drawn with made-up sessions and subscriptions.</sub>
 
@@ -14,7 +14,7 @@
 |---|---|---|
 | **Sessions** | Every open session, its current step, about how long it still takes, what is left to do and what waits for you, and how much of each limit is left | Go to its window, answer Claude's prompts, ask what is pending, get a second opinion from the other tool, snooze or remove what can wait |
 | **Summary** | What each project finished, commits that aren't pushed yet, which projects used the weekly limit, and what could be done tonight | Push after a check for keys and passwords, and hand open work to [Lineup](../lineup/README.md) for the night |
-| **System** | Network speed, disk space, old files and running servers | Test the speed, free up space, open or stop a server |
+| **System** | CPU, GPU, memory, network speed, disk space, old files and running servers | See which apps use the most, test the speed, free up space, open or stop a server |
 | **Subscriptions** | Trials, paid plans and free plans by category, what charges next, which projects use each tool, and what Google Cloud really cost | Add one, open its cancel page, note that you cancelled |
 
 ## Start it

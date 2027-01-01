@@ -14,6 +14,7 @@ What each part does exactly, where it gets its data, and what it can't do. For a
 - [Tonight](#tonight)
 - [Subscriptions](#subscriptions) and [the Google Cloud bill](#google-cloud-bill)
 - [Cleanup](#cleanup)
+- [CPU, GPU and memory](#cpu-gpu-and-memory)
 - [Network speed](#network-speed)
 - [Where the data comes from](#where-the-data-comes-from)
 - [Known gaps](#known-gaps)
@@ -45,6 +46,7 @@ When the board was opened with the pointer, typing still goes to the app in fron
 
 **System**
 
+- **CPU, GPU and memory:** How busy this Mac is, with the last two minutes as a graph and the temperature of the chip. Click one for the six apps that use the most. See [CPU, GPU and memory](#cpu-gpu-and-memory).
 - **Network:** How much is going down and up right now, for all apps together. Click the speed test for the most your connection can do. See [Network speed](#network-speed).
 - **Disk:** Free space and the three biggest folders. Click the card to see more, and a folder to see it in Finder.
 - **Cleanup:** Old project copies and build folders, with the space each would free. Point at a row to move it to the Trash, which needs a second click. See [Cleanup](#cleanup).
@@ -285,6 +287,16 @@ The System page looks every 12 hours at most, in the folders under your home fol
 - The size is what would really be freed. Package tools share files between copies, so it is often far less than Finder shows. The space comes back when the Trash is emptied.
 - After emptying the Trash, `git worktree prune` in the main project clears git's record of the removed copies. Until then their branches can't be checked out elsewhere.
 
+## CPU, GPU and memory
+
+Each number is for the whole Mac: 100% is every core at work. So the apps add up to the number on the tile, while Activity Monitor counts 100% for each core.
+
+- **Apps:** All processes of an app count together. Helpers of macOS count for the app they work for, and virtual machines show as **Containers**. Programs started in a project show its name. **macOS** is the system itself and programs that came and went between two looks, such as compilers.
+- **Memory:** The tile counts what is in use, like Activity Monitor. An app also counts for what macOS compressed or moved to the disk, so the apps can add up to more than the Mac has.
+- **Colours:** CPU and GPU turn orange after half a minute at 90% or more, or when the Mac slows down because it is hot. Memory turns orange when macOS says it is tight, and red when it is nearly full.
+
+Nothing can be stopped from here. **Activity Monitor** opens the app that can. The numbers come from macOS and need no password. Every two seconds Topside reads the counters, which takes about a thousandth of a second. The temperature and the apps are only read while they are on the screen.
+
 ## Network speed
 
 Download and Upload are measured every 2 seconds from the counters macOS keeps for Wi-Fi, Ethernet and phones on a cable. Traffic inside your own network counts too. What goes through a VPN is counted once.
@@ -320,6 +332,8 @@ The app makes no network requests, except for the speed test and the pushes you 
 - Codex doesn't write approval prompts to its session files, so a Codex session waiting for approval shows as working.
 - The Summary takes Claude's runs from the records its stop hook writes, so it needs at least one stop hook, such as the session manager's. A session that waits on you without ending in a question mark isn't listed under Waiting on you.
 - Folder sizes are measured when the System page opens and are older than 12 hours. That takes a few minutes at low priority. Caches are npm, uv, pip, pnpm, Gradle, Homebrew, Playwright, CocoaPods and Xcode builds.
+- The chip's temperature and the time each app spends on the GPU have no official source. If a macOS update takes them away, the temperature is left out, and the GPU shows only its total.
+- Memory of programs that belong to another user or the system is counted without the compressed part.
 - Commands older than 3 hours are treated as servers and left out, and so are monitors that never give up.
 - What is left was only measured for Claude sessions. When Codex runs commands through scripts, its log doesn't say what they were for, so there is less to go by.
 - What could go on tonight is the opinion of a small model, so read a line before you tick it.
@@ -332,7 +346,7 @@ The app makes no network requests, except for the speed test and the pushes you 
 
 ### What the board would show
 
-`Topside --dump` prints what the board would show. Add `--ask` for current limits, `--week` for weekly use, `--cleanup` for what cleanup would offer, `--changes` for what a review of each session would read, `--push` for commits that aren't pushed and what the check finds in them, or `--bill` to look for the Google Cloud export. None of them change anything. `--push --dry` with the name of a project also asks the server whether a push would work, without sending anything. `--night` lists what could go on tonight, which asks the small model about each session, and starts nothing. `--review` with the start of a session's id asks for a real review, which uses some of the other tool's limit. `--pending` with one asks what is left there, and `--text` only shows what would be sent.
+`Topside --dump` prints what the board would show. Add `--ask` for current limits, `--week` for weekly use, `--cleanup` for what cleanup would offer, `--load` for CPU, GPU and memory with their apps, `--changes` for what a review of each session would read, `--push` for commits that aren't pushed and what the check finds in them, or `--bill` to look for the Google Cloud export. None of them change anything. `--push --dry` with the name of a project also asks the server whether a push would work, without sending anything. `--night` lists what could go on tonight, which asks the small model about each session, and starts nothing. `--review` with the start of a session's id asks for a real review, which uses some of the other tool's limit. `--pending` with one asks what is left there, and `--text` only shows what would be sent.
 
 ### Pictures
 
@@ -344,7 +358,7 @@ The app makes no network requests, except for the speed test and the pushes you 
 | `--today`, `--week` | `--more` opens a project |
 | `--push`, commits on the Summary page | `--more`, `--asks` |
 | `--night`, Tonight | `--none`, `--running` with `--started`, `--over` with `--more`, `--battery`, `--problem`, `--missing`, `--empty`, `--only` |
-| `--mac`, the System page | `--testing`, `--untested`, `--cleanup`, `--many` for a long list, `--moved`, `--more` |
+| `--mac`, the System page | `--load` with `cpu`, `gpu`, `memory`, `busy`, `tight` or `first`, `--room 2000` for a page that is too long, `--testing`, `--untested`, `--cleanup`, `--many` for a long list, `--moved`, `--more` |
 | `--subscriptions` | `--trials`, `--paid`, `--free`, `--tech`, `--entertainment`, `--more`, `--login`, `--empty`, `--cloud` with `--most`, `--over`, `--ask` or `--off`, `--list file.json` for another list, `--opened` with the start of a name |
 | `--subscriptions --form` | `--paid`, `--upi`, `--free`, `--projects`, `--edit`, `--wrong` |
 
