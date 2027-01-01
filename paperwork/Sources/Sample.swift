@@ -253,6 +253,18 @@ enum Sample {
         w.places = ["portfolio", "linkedin", "github", "resume:Frontend.tex"]; w.instead = ["resume:Frontend.tex": "Crumb"]
         return w
     }
+    static var update: WriteUp {
+        var w = WriteUp()
+        w.repo = home + "/work/fernway"; w.name = "Fernway"; w.kicker = "Trail Maps and Routes Offline"; w.about = "A trail map that plans a walk and works when the phone has no signal."
+        w.points = ["Plans routes that avoid steep paths, from the map that is on the phone.", "Shares a walk with a friend, and shows the weather in the valley."]; w.stack = ["TypeScript", "Canvas", "SQLite", "WebRTC"]; w.skills = ["TypeScript", "Canvas", "SQLite"]
+        w.post = "A trail map that plans a walk without a signal.\n\n• Finds routes that avoid steep paths.\n• Shares a walk with a friend nearby.\n• Keeps a whole valley on the phone."; w.line = "A trail map that plans routes and works without a signal."
+        func words(_ k: String, _ p: [String], _ d: String) -> WriteUp.Words { .init(kicker: k, points: p, dates: d) }
+        w.update = .init(since: Day("2026-08-02")!, at: today.date, commits: 96, news: ["routes that avoid steep paths", "sharing a walk", "weather", "a compass"], words: [
+            "resume:Frontend.tex": words("Trail Maps Offline", ["Planned routes that avoid steep paths on a **map of a whole valley** kept on the phone."], "May – Dec 2026"),
+            "resume:Maps.tex": words("Maps and Routes Offline", ["Found routes that avoid steep paths, without a signal."], "May – Dec 2026"), "linkedin": words("", [], "May 2026 – Dec 2026")])
+        w.places = ["portfolio", "linkedin", "github", "resume:Frontend.tex", "resume:Maps.tex"]
+        return w
+    }
     static var places: [Place] {
         [("portfolio", "Portfolio", PlaceKind.portfolio, portfolio), ("linkedin", "LinkedIn", .linkedin, linkedin), ("github", "GitHub", .github, github), ("Frontend.tex", "Frontend Engineer", .resume, resume), ("Maps.tex", "Map Engineer", .resume, resume.replacingOccurrences(of: "Crumb", with: "Birdbook"))].map { f, n, k, t in
             var p = Place(kind: k, name: n, path: "/sample/" + f, text: t, projects: Places.projects(t, k)); p.changed = Day("2026-12-01")!.date; p.periods = Places.periods(t); return p
@@ -264,6 +276,8 @@ enum Sample {
         p.places = places
         p.allMismatches = [.init(id: "1", title: "Crumb isn't in your portfolio", detail: "It's on your Frontend Engineer resume", fix: .writeUp("Crumb")), .init(id: "missing|github|birdbook", title: "Birdbook is missing on GitHub", detail: "It's in your portfolio", fix: .addTo(place: "github", project: "Birdbook"))]
         p.allFresh = [("ticket-shop", 214, "2026-12-03", "Sells tickets for a small theatre, with family prices"), ("seat-map", 58, "2026-12-10", "Pick a seat in a small theatre"), ("tea-timer", 31, "2026-11-12", "Tells you when the tea is ready")].map { n, c, d, a in .init(path: home + "/work/" + n, name: n, commits: c, first: Day("2026-11-02")!, last: Day(d)!, about: a) }
+        p.allOutdated = [.init(repo: .init(path: home + "/work/fernway", name: "Fernway", commits: 302, first: Day("2026-05-04")!, last: Day("2026-12-16")!, about: ""), name: "Fernway", since: Day("2026-08-02")!.date, commits: 96, added: ["added routes that avoid steep paths", "added sharing a walk with a friend", "added weather for the whole valley", "added a compass", "added huts and springs", "added walks that others made"])]
+        if state.hasPrefix("update") { let w = update; p.saved.drafts = [w]; p.pick = .draft(w.id); p.shownPlace = state == "updateresume" ? "resume:Frontend.tex" : state == "updatelinkedin" ? "linkedin" : nil }
         if state == "mismatch" { p.pick = .mismatch("missing|github|birdbook") }
         if ["draft", "resume", "linkedin", "github"].contains(state) { let w = writeUp; p.saved.drafts = [w]; p.pick = .draft(w.id); p.shownPlace = state == "resume" ? "resume:Frontend.tex" : state == "draft" ? nil : state }
         if state.hasPrefix("remove") {

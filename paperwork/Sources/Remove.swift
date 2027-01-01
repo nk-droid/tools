@@ -21,7 +21,8 @@ enum Remove {
     }
     private static func isBlank(_ s: String) -> Bool { s.allSatisfy(\.isWhitespace) }
 
-    private static func portfolio(_ t: String, _ name: String) -> String? {
+    /// Where each project of a portfolio begins and ends. Nil when the list isn't what it should be.
+    static func items(_ t: String) -> [Range<String.Index>]? {
         guard let a = t.firstRange(of: #/"items"\s*:\s*\[/#) else { return nil }
         var depth = 1, i = a.upperBound, text = false, escaped = false, start = i, l: [Range<String.Index>] = []
         while i < t.endIndex, depth > 0 {
@@ -32,7 +33,10 @@ enum Remove {
             else if c == "]" || c == "}" { depth -= 1; if depth == 1 { l.append(start..<next) } }
             i = next
         }
-        guard depth == 0, let n = l.firstIndex(where: { r in ((try? JSONSerialization.jsonObject(with: Data(t[r].utf8))) as? [String: Any])?["title"].map { same($0 as? String ?? "", name) } == true }) else { return nil }
+        return depth == 0 ? l : nil
+    }
+    private static func portfolio(_ t: String, _ name: String) -> String? {
+        guard let l = items(t), let n = l.firstIndex(where: { r in ((try? JSONSerialization.jsonObject(with: Data(t[r].utf8))) as? [String: Any])?["title"].map { same($0 as? String ?? "", name) } == true }) else { return nil }
         // With the comma after it, or the one before it when it is the last.
         let gone = n + 1 < l.count ? l[n].lowerBound..<l[n + 1].lowerBound : (n > 0 ? l[n - 1].upperBound : l[n].lowerBound)..<l[n].upperBound
         let out = String(t[..<gone.lowerBound] + t[gone.upperBound...])

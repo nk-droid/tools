@@ -7,7 +7,10 @@ import SwiftUI
         var paths = ProfilePaths(), leftOut: [String] = [], fine: [String] = [], drafts: [WriteUp] = []
         var unpublished: [String: Changed] = [:]        // by repository
         var gone: [String]?                             // removed here, and still to be removed on LinkedIn by hand
+        var right: [String: Date]?                      // when the words about a project were fine, by its name
+        var told: [String: Told]?                       // how much of a change you have seen
     }
+    struct Told: Codable, Equatable { var since: Date, commits: Int }
     /// What was changed from here in a repository, and in which files. Other changes in it are left alone.
     struct Changed: Codable, Equatable { var what: [String] = [], files: Set<String> = [] }
     struct Publish: Identifiable, Equatable { var repo: String, name: String, files: [String], message: String, behind: Bool, ahead: Int, others = 0; var id: String { repo } }
@@ -19,6 +22,7 @@ import SwiftUI
     @Published var places: [Place] = []
     @Published var allMismatches: [Mismatch] = []
     @Published var allFresh: [Places.Repo] = []
+    @Published var allOutdated: [Outdated] = []
     @Published var publish: [Publish] = []
     @Published var pick: Pick?
     @Published var shownPlace: String?
@@ -29,23 +33,35 @@ import SwiftUI
     @Published var asksPublish: Publish?
     @Published var removeFrom: Set<String> = []         // the places that are chosen
     @Published var reach: Reach?
-    var isSample = false
+    var isSample = false, isSeen: () -> Bool = { false }        // the page is in front of someone
     private var l0: [Place] = []
-    private var running: [String: Process] = [:], backup: [(path: String, old: Data?, new: Data?)] = [], kept: Saved?, noteTimer: Timer?, looks = false, again = false, freshAt = Date.distantPast, freshFor: ProfilePaths?
+    private var running: [String: Process] = [:], backup: [(path: String, old: Data?, new: Data?)] = [], kept: Saved?, noteTimer: Timer?, looks = false, again = false, freshAt = Date.distantPast, freshFor: Saved?
 
     var mismatches: [Mismatch] { allMismatches.filter { !saved.fine.contains($0.id) } }
     var drafts: [WriteUp] { saved.drafts.filter { $0.applied == nil } }
     var toPaste: [WriteUp] { saved.drafts.filter { $0.applied != nil && $0.toPaste } }
     var fresh: [Places.Repo] { let d = Set(saved.drafts.map(\.repo)); return allFresh.filter { !saved.leftOut.contains($0.path) && !d.contains($0.path) } }
-    /// Next to Profile in the side bar.
+    /// On the profile, and changed a lot since.
+    var outdated: [Outdated] { allOutdated.filter { o in (saved.right?[bare(o.name)]).map { $0 <= o.since } ?? true && !drafts.contains { $0.repo == o.id } } }
     var gone: [String] { saved.gone ?? [] }
-    var waiting: Int { mismatches.count + drafts.count + toPaste.count + gone.count + publish.count }
+    /// Next to Profile in the side bar.
+    var waiting: Int { mismatches.count + drafts.count + toPaste.count + gone.count + publish.count + outdated.count }
     var needs: [Model.Need] {
         var l: [Model.Need] = []
         if !toPaste.isEmpty { l.append(.init(text: "\(toPaste.count == 1 ? toPaste[0].name + " is" : "\(toPaste.count) texts are") ready to paste on LinkedIn", page: "profile", from: .today)) }
         if !gone.isEmpty { l.append(.init(text: "\(gone.count == 1 ? gone[0] + " has" : "\(gone.count) projects have") to be removed on LinkedIn", page: "profile", from: .today)) }
         for p in publish { l.append(.init(text: "\(p.name) changes aren't published", page: "profile", from: .today)) }
+        // Once, and again when it is twice as much.
+        let o = outdated.filter { o in saved.told?[bare(o.name)].map { $0.since != o.since || o.commits >= $0.commits * 2 } ?? true }
+        if let a = o.first { l.append(.init(text: "\(o.count == 1 ? a.name + " has" : "\(o.count) projects have") changed a lot since you wrote about \(o.count == 1 ? "it" : "them")", page: "profile", from: .today, detail: o.count == 1 ? a.about : o.map(\.name).joined(separator: ", "))) }
         return l
+    }
+    /// Seeing the page is enough.
+    func looked() {
+        guard !isSample else { return }
+        var t = saved.told ?? [:]
+        for o in outdated where t[bare(o.name)].map({ $0.since != o.since || o.commits >= $0.commits * 2 }) ?? true { t[bare(o.name)] = .init(since: o.since, commits: o.commits) }
+        if t != saved.told ?? [:] { saved.told = t }
     }
 
     func load() { saved = Files.read("profile.json", Saved.self) ?? Saved() }
@@ -55,12 +71,13 @@ import SwiftUI
         guard !isSample else { return }
         if looks { again = true; return }
         looks = true
-        let p = saved.paths, waiting = saved.unpublished, known = Date().timeIntervalSince(freshAt) < 600 && freshFor == p && l0 == places ? allFresh : nil     // asking every repository takes a while
+        let p = saved.paths, right = saved.right, waiting = saved.unpublished, key = Saved(paths: p, right: right), known = Date().timeIntervalSince(freshAt) < 600 && freshFor == key && l0 == places ? (allFresh, allOutdated) : nil     // asking every repository takes a while
         DispatchQueue.global(qos: .userInitiated).async {
-            let l = Places.read(p), m = Places.mismatches(l, p), f = known ?? Places.fresh(p, places: l), u = waiting.compactMap { Self.state($0.key, $0.value) }.sorted { $0.name < $1.name }
+            let l = Places.read(p), m = Places.mismatches(l, p), (f, o) = known ?? (Places.fresh(p, places: l), Outdated.all(p, places: l, right: right ?? [:])), u = waiting.compactMap { Self.state($0.key, $0.value) }.sorted { $0.name < $1.name }
             DispatchQueue.main.async { [self] in
-                looks = false; if known == nil { freshAt = Date(); freshFor = p }
-                l0 = l; if places != l { places = l }; if allMismatches != m { allMismatches = m }; if allFresh != f { allFresh = f }; if publish != u { publish = u }
+                looks = false; if known == nil { freshAt = Date(); freshFor = key }
+                l0 = l; if places != l { places = l }; if allMismatches != m { allMismatches = m }; if allFresh != f { allFresh = f }; if allOutdated != o { allOutdated = o }; if publish != u { publish = u }
+                if isSeen() { looked() }
                 for r in waiting.keys where !u.contains(where: { $0.repo == r }) { saved.unpublished[r] = nil }     // it was published in another way
                 if again { again = false; look() }
             }
@@ -74,15 +91,16 @@ import SwiftUI
         let l = t.matches(of: #/(?m)^  (\w+):\s*(?:\n\s*)?'/#).map { String($0.1) }.filter { !["github", "linkedin", "email", "download", "arrowDown", "arrowLeft", "arrowUpRight", "mapPin", "send", "phone", "hashnode", "heart"].contains($0) }
         return l.isEmpty ? ["package"] : l
     }
-    func write(_ r: Places.Repo) {
-        guard writing[r.path] == nil, !isSample else { return }
-        writing[r.path] = Date()
-        let l = places, icons = icons
+    func write(_ r: Places.Repo) { let l = places, icons = icons; write(r.path) { Writer.write(r, places: l, icons: icons, started: $0) } }
+    func update(_ o: Outdated) { let l = places; write(o.id) { Writer.update(o, places: l, started: $0) } }
+    private func write(_ path: String, _ ask: @escaping (@escaping (Process) -> Void) -> Writer.Answer) {
+        guard writing[path] == nil, !isSample else { return }
+        writing[path] = Date()
         DispatchQueue.global(qos: .userInitiated).async {
-            let a = Writer.write(r, places: l, icons: icons) { p in DispatchQueue.main.async { self.running[r.path] = p; if self.writing[r.path] == nil { p.terminate() } } }
+            let a = ask { p in DispatchQueue.main.async { self.running[path] = p; if self.writing[path] == nil { p.terminate() } } }
             DispatchQueue.main.async { [self] in
-                let stopped = writing[r.path] == nil
-                writing[r.path] = nil; running[r.path] = nil
+                let stopped = writing[path] == nil
+                writing[path] = nil; running[path] = nil
                 if stopped { return }
                 switch a {
                 case .done(let w): saved.drafts.append(w); pick = .draft(w.id); shownPlace = nil; if !w.unproven.isEmpty { tell("Check \(w.unproven.joined(separator: ", ")): not in the project's own files", problem: true) }
@@ -93,13 +111,13 @@ import SwiftUI
     }
     func stop(_ repo: String) { writing[repo] = nil; running[repo]?.terminate() }
     func leaveOut(_ repo: String) { saved.leftOut.append(repo) }
+    /// Its words are fine. It comes back when it has changed a lot again.
+    func isRight(_ name: String, at: Date = .whole) { saved.right = (saved.right ?? [:]).merging([bare(name): at]) { max($0, $1) } }
     func edit(_ id: UUID, _ f: (inout WriteUp) -> Void) { if let i = saved.drafts.firstIndex(where: { $0.id == id }) { f(&saved.drafts[i]) } }
     func discard(_ id: UUID) { saved.drafts.removeAll { $0.id == id }; if pick == .draft(id) { pick = nil } }
     /// A project that is in one place already, found again by its name.
     func repo(named n: String) -> Places.Repo? {
-        let all = Array(Set(saved.paths.projects.flatMap { Git.below(full($0)) }))
-        let r = all.first { same(($0 as NSString).lastPathComponent, n) } ?? places.lazy.compactMap { p in p.text.firstMatch(of: try! Regex("(?i)\(NSRegularExpression.escapedPattern(for: n))[^\\n]*?github\\.com/([\\w.-]+/[\\w.-]+)").asciiOnlyDigits()) }.first.flatMap { m in m.output[1].substring.map(String.init) }.flatMap { l in all.first { Git.link($0)?.lowercased().hasSuffix(l.lowercased()) == true } }
-        guard let r else { return nil }
+        guard let r = Places.folder(n, places: places, repos: Places.repos(saved.paths)) else { return nil }
         let t = Git.line(r, ["log", "--all", "--no-merges", "--format=%at"]).split(separator: "\n").compactMap { Double($0) }
         guard let a = t.min(), let b = t.max() else { return nil }
         return .init(path: r, name: n, commits: t.count, first: Day(Date(timeIntervalSince1970: a)), last: Day(Date(timeIntervalSince1970: b)), about: Places.about(r))
@@ -141,16 +159,20 @@ import SwiftUI
         guard let w = saved.drafts.first(where: { $0.id == id }) else { return }
         let l = places.filter { w.places.contains($0.id) }
         guard !l.isEmpty else { return tell("Choose where it goes first", problem: true) }
-        for p in l { if let why = w.problem(p.kind) { shownPlace = p.id; return tell("\(p.name): \(why.lowercased())", problem: true) } }
+        for p in l { if let why = w.problem(p.kind, at: p.id) { shownPlace = p.id; return tell("\(p.name): \(why.lowercased())", problem: true) } }
         let new = l.compactMap { p in Insert.new(w, p).map { (p, $0) } }
-        guard new.count == l.count else { let bad = l.first { p in !new.contains { $0.0.id == p.id } }!; shownPlace = bad.id; return tell("Couldn't find the projects in \(bad.name)", problem: true) }
-        apply(new, done: "Added \(w.name) to \(count(l.count, "place"))", what: "added \(w.name.lowercased())") { [self] in
-            edit(id) { $0.applied = .whole; $0.toPaste = l.contains { $0.kind == .linkedin } }; pick = nil
+        guard new.count == l.count else { let bad = l.first { p in !new.contains { $0.0.id == p.id } }!; shownPlace = bad.id; return tell(w.update == nil ? "Couldn't find the projects in \(bad.name)" : "Couldn't change \(w.name) in \(bad.name). Change that file by hand", problem: true) }
+        let places = l.count == 1 ? l[0].name : count(l.count, "place")
+        apply(new, done: w.update == nil ? "Added \(w.name) to \(places)" : "Updated \(w.name) in \(places)", what: "\(w.update == nil ? "added" : "updated") \(w.name.lowercased())", longer: w.update == nil ? "Choose a project it replaces" : "Make its points shorter") { [self] in
+            let paste = l.contains { $0.kind == .linkedin && (w.update == nil || $0.shows(w.name) == true) }
+            if paste { for i in saved.drafts.indices where same(saved.drafts[i].name, w.name) { saved.drafts[i].toPaste = false } }      // only the newest words
+            edit(id) { $0.applied = .whole; $0.toPaste = paste }; pick = nil
+            if let u = w.update { isRight(w.name, at: u.at) }
         }
     }
 
     /// Writes the files. Resumes are built first, and nothing is changed when one of them doesn't work out.
-    private func apply(_ new: [(Place, String)], done: String, what: String, publish out: Bool = false, then: @escaping () -> Void = {}) {
+    private func apply(_ new: [(Place, String)], done: String, what: String, publish out: Bool = false, longer: String = "Choose a project it replaces", then: @escaping () -> Void = {}) {
         guard working.isEmpty else { return }
         working = new.contains { $0.0.kind == .resume } ? "Building your resume" : "Saving"
         let paths = saved.paths
@@ -165,7 +187,7 @@ import SwiftUI
                 switch Resume.build(t, name: (p.path as NSString).lastPathComponent) {
                 case .failure(let e): problem = "\(p.name) resume: \(e.text)"
                 case .success(let d):
-                    if let old = Resume.pages(at: pdf), let n = Resume.pages(d), n > old { problem = "That makes your \(p.name) resume \(n) pages long. Choose a project it replaces"; break }
+                    if let old = Resume.pages(at: pdf), let n = Resume.pages(d), n > old { problem = "That makes your \(p.name) resume \(n) pages long. \(longer)"; break }
                     files += [(pdf, d)] + Places.copies(of: pdf, paths).map { ($0, d) }
                 }
                 if problem != nil { break }

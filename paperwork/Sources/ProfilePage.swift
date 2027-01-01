@@ -19,10 +19,11 @@ struct ProfilePage: View {
                         Outgoing(profile: profile)
                         ToFix(profile: profile)
                         Drafts(profile: profile)
+                        Stale(profile: profile)
                         Grid(profile: profile)
                         Fresh(profile: profile)
                     }.padding(.horizontal, 20).padding(.top, 28).padding(.bottom, 24)
-                }.frame(minWidth: 480, maxWidth: .infinity)
+                }.frame(minWidth: 480, maxWidth: .infinity).onAppear { profile.looked() }
                 Rectangle().fill(Ink.line).frame(width: 1)
                 Side(profile: profile).frame(width: 450).background(Ink.side)
             }
@@ -119,13 +120,50 @@ private struct Drafts: View {
                         if i > 0 { Line(inset: 44) }
                         HStack(spacing: 10) {
                             Image(systemName: "sparkles").font(.system(size: 13)).foregroundStyle(Ink.link).frame(width: 20)
-                            VStack(alignment: .leading, spacing: 2) { Text(w.name).font(.system(size: 13, weight: .medium)).foregroundStyle(Ink.strong); Text(w.kicker).font(.system(size: 11.5)).foregroundStyle(Ink.quiet).lineLimit(1) }
+                            VStack(alignment: .leading, spacing: 2) { Text(w.name).font(.system(size: 13, weight: .medium)).foregroundStyle(Ink.strong); Text(w.update.map { "New words, after \(count($0.commits, "commit")) since \($0.since.short())" } ?? w.kicker).font(.system(size: 11.5)).foregroundStyle(Ink.quiet).lineLimit(1) }
                             Spacer(); LinkText(text: "Discard", color: Ink.quiet) { profile.discard(w.id) }
                         }.padding(.horizontal, 14).frame(height: 50).contentShape(Rectangle()).onTapGesture { profile.pick = .draft(w.id) }.background(Color.white.opacity(profile.pick == .draft(w.id) ? 0.06 : 0))
                     }
                 }
             }
         }
+    }
+}
+
+/// Projects that can do more now than their words say.
+private struct Stale: View {
+    @ObservedObject var profile: ProfileModel
+    var body: some View {
+        let l = profile.outdated
+        if !l.isEmpty {
+            VStack(spacing: 4) {
+                Heading(text: "Changed since you wrote about \(l.count == 1 ? "it" : "them")", note: l.count > 1 ? "\(l.count)" : "", color: Ink.needs)
+                Card {
+                    ForEach(Array(l.enumerated()), id: \.element.id) { i, o in
+                        if i > 0 { Line(inset: 44) }
+                        HStack(spacing: 10) {
+                            Image(systemName: "clock.arrow.circlepath").font(.system(size: 13)).foregroundStyle(Ink.needs).frame(width: 20)
+                            VStack(alignment: .leading, spacing: 2) { Text(o.name).font(.system(size: 13, weight: .medium)).foregroundStyle(Ink.strong).lineLimit(1); Text(o.about).font(.system(size: 11.5)).foregroundStyle(Ink.quiet).lineLimit(1) }.help("\(o.added.count) of them add something. The last ones:\n" + o.added.prefix(8).joined(separator: "\n"))
+                            Spacer()
+                            if let since = profile.writing[o.id] { Writing(since: since) { profile.stop(o.id) } } else {
+                                LinkText(text: "That's fine", color: Ink.quiet) { profile.isRight(o.name) }.help("Until it has changed a lot again")
+                                Pill(text: "Write an update", icon: "sparkles") { profile.update(o) }
+                            }
+                        }.padding(.horizontal, 14).frame(height: 52)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// While Claude Code writes.
+private struct Writing: View {
+    let since: Date, stop: () -> Void
+    var body: some View {
+        ProgressView().controlSize(.small)
+        TimelineView(.periodic(from: since, by: 1)) { t in Text("Writing, \(max(0, Int(t.date.timeIntervalSince(since)))) s").font(.system(size: 12)).foregroundStyle(Ink.quiet).monospacedDigit() }
+        LinkText(text: "Stop", action: stop)
     }
 }
 
@@ -194,11 +232,7 @@ private struct Fresh: View {
                                 Text("\(count(r.commits, "commit")), last \(r.last.short())" + (r.about.isEmpty ? "" : ". " + r.about)).font(.system(size: 11.5)).foregroundStyle(Ink.quiet).lineLimit(1)
                             }
                             Spacer()
-                            if let since = profile.writing[r.path] {
-                                ProgressView().controlSize(.small)
-                                TimelineView(.periodic(from: since, by: 1)) { t in Text("Writing, \(max(0, Int(t.date.timeIntervalSince(since)))) s").font(.system(size: 12)).foregroundStyle(Ink.quiet).monospacedDigit() }
-                                LinkText(text: "Stop") { profile.stop(r.path) }
-                            } else {
+                            if let since = profile.writing[r.path] { Writing(since: since) { profile.stop(r.path) } } else {
                                 LinkText(text: "Leave out", color: Ink.quiet) { profile.leaveOut(r.path) }
                                 Pill(text: "Write it up", icon: "sparkles") { profile.write(r) }
                             }
@@ -243,35 +277,39 @@ private struct Side: View {
 private struct DraftView: View {
     @ObservedObject var profile: ProfileModel
     let w: WriteUp
-    private var place: Place? { profile.places.first { $0.id == profile.shownPlace } ?? profile.places.first }
+    private var places: [Place] { profile.places.filter(w.canGo) }
+    private var place: Place? { places.first { $0.id == profile.shownPlace } ?? places.first }
     var body: some View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 10) {
-                TextField("Name", text: bind(\.name)).font(.system(size: 17, weight: .bold)).foregroundStyle(Ink.strong).box().padding(.leading, -8)
+                if let u = w.update {
+                    Text("Update \(w.name)").font(.system(size: 17, weight: .bold)).foregroundStyle(Ink.strong).lineLimit(1)
+                    if !u.news.isEmpty { Text("\(Text("New since \(u.since.short()):").foregroundStyle(Ink.normal)) \(u.news.joined(separator: ", "))").font(.system(size: 12)).foregroundStyle(Ink.quiet).fixedSize(horizontal: false, vertical: true).textSelection(.enabled) }
+                } else { TextField("Name", text: bind(\.name)).font(.system(size: 17, weight: .bold)).foregroundStyle(Ink.strong).box().padding(.leading, -8) }
                 Flow {
-                    ForEach(profile.places) { p in PlaceTab(name: p.name + (p.kind == .resume ? " resume" : ""), on: w.places.contains(p.id), shown: p.id == place?.id) { profile.shownPlace = p.id } toggle: { profile.edit(w.id) { if $0.places.remove(p.id) == nil { $0.places.insert(p.id) } }; profile.shownPlace = p.id } }
+                    ForEach(places) { p in PlaceTab(name: p.name + (p.kind == .resume ? " resume" : ""), on: w.places.contains(p.id), shown: p.id == place?.id) { profile.shownPlace = p.id } toggle: { profile.edit(w.id) { if $0.places.remove(p.id) == nil { $0.places.insert(p.id) } }; profile.shownPlace = p.id } }
                 }
                 if !w.unproven.isEmpty {
                     HStack(spacing: 8) { Image(systemName: "exclamationmark.triangle.fill"); Text("Check \(w.unproven.joined(separator: ", ")). It isn't in the project's own files"); Spacer(); LinkText(text: "It's right") { profile.edit(w.id) { $0.unproven = [] } } }.font(.system(size: 12)).foregroundStyle(Ink.needs)
                 }
-            }.padding(20).padding(.bottom, -6)
+            }.padding(20).padding(.bottom, -6).frame(maxWidth: .infinity, alignment: .leading)
             if let p = place {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 10) {
                         fields(p)
-                        if !w.link.isEmpty, p.kind != .linkedin || true {
+                        if !w.link.isEmpty, w.update == nil {
                             HStack(spacing: 6) { Toggle("", isOn: Binding(get: { w.showsLink }, set: { v in profile.edit(w.id) { $0.showsLink = v } })).toggleStyle(.switch).controlSize(.mini).labelsHidden(); Text("Show the link").foregroundStyle(Ink.normal); Text(w.link.replacingOccurrences(of: "https://", with: "")).foregroundStyle(Ink.quiet).lineLimit(1).truncationMode(.middle) }.font(.system(size: 12)).help("Only if the repository is public")
                         }
                         if w.places.contains(p.id) {
                             Heading(text: "What changes in \((p.path as NSString).lastPathComponent)").padding(.horizontal, -4).padding(.top, 4)
-                            if let n = Insert.new(w, p) { ChangeView(old: p.text, new: n, path: p.path) } else { Text("Couldn't find the list of projects in this file").font(.system(size: 12)).foregroundStyle(Ink.needs) }
-                        } else { LinkText(text: "Add it here too") { profile.edit(w.id) { $0.places.insert(p.id) } } }
+                            if let n = Insert.new(w, p) { ChangeView(old: p.text, new: n, path: p.path) } else { Text(w.update == nil ? "Couldn't find the list of projects in this file" : "Couldn't find its words in this file. Change it by hand").font(.system(size: 12)).foregroundStyle(Ink.needs) }
+                        } else { LinkText(text: w.update == nil ? "Add it here too" : "Change it here too") { profile.edit(w.id) { $0.places.insert(p.id) } } }
                     }.padding(.horizontal, 20).padding(.vertical, 10)
                 }
             }
             Rectangle().fill(Ink.line).frame(height: 1)
             HStack {
-                Text(w.places.isEmpty ? "Choose where it goes" : "Goes to \(count(w.places.count, "place")) on this Mac").font(.system(size: 12)).foregroundStyle(Ink.quiet)
+                Text(w.places.isEmpty ? "Choose where it goes" : "\(w.update == nil ? "Goes to" : "Changes") \(count(w.places.count, "place")) on this Mac").font(.system(size: 12)).foregroundStyle(Ink.quiet)
                 Spacer()
                 Pill(text: "Approve", icon: "checkmark", look: .main, large: true) { profile.approve(w.id) }.disabled(w.places.isEmpty || !profile.working.isEmpty)
             }.padding(.horizontal, 20).frame(height: 62)
@@ -280,17 +318,17 @@ private struct DraftView: View {
     @ViewBuilder private func fields(_ p: Place) -> some View {
         switch p.kind {
         case .portfolio:
-            text("Short name", \.kicker); text("Description", \.about, lines: 2, most: 190); list("Points", \.points, most: 200); words("Built with", \.stack); text("Date", \.dates)
+            text("Short name", \.kicker); text("Description", \.about, lines: 2, most: 190); list("Points", \.points, most: 200); words("Built with", \.stack); if w.update == nil { text("Date", \.dates) }
         case .resume:
-            text("Short name", \.resumeKicker); list("Points", \.resumePoints, most: 280); text("Date", \.dates)
-            HStack(spacing: 8) {
+            text("Short name", \.[kicker: p.id]); list("Points", \.[points: p.id], most: 280); text("Date", \.[dates: p.id])
+            if w.update == nil { HStack(spacing: 8) {
                 Text("In place of").foregroundStyle(Ink.quiet)
                 Menu(w.instead[p.id] ?? "Nothing, add it at the end") {
                     Button("Nothing, add it at the end") { profile.edit(w.id) { $0.instead[p.id] = nil } }
                     ForEach(p.projects.filter { !$0.hidden }.map(\.title), id: \.self) { t in Button(t) { profile.edit(w.id) { $0.instead[p.id] = t } } }
                 }.menuStyle(.borderlessButton).fixedSize()
-            }.font(.system(size: 12.5))
-        case .linkedin: text("Short name", \.kicker); text("Description", \.post, lines: 8, most: 2000); words("Skills", \.skills); text("Date", \.dates)
+            }.font(.system(size: 12.5)) }
+        case .linkedin: text("Short name", \.kicker); text("Description", \.post, lines: 8, most: 2000); words("Skills", \.skills); text("Date", \.[dates: p.id])
         case .github: text("Line", \.line, lines: 2, most: 190)
         }
     }

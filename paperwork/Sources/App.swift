@@ -67,7 +67,7 @@ struct Root: View {
         if !quiet { open() }
         if model.jobs.helperOn { Helper.copy(Bundle.main.resourceURL!.appendingPathComponent("extension")) }
         DistributedNotificationCenter.default().addObserver(forName: Helper.changed, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.model.jobs.takeEvents() } }
-        model.isSeen = { [weak self] in self?.sees(.invoices) == true }; model.jobs.isSeen = { [weak self] in self?.sees(.jobs) == true }
+        model.isSeen = { [weak self] in self?.sees(.invoices) == true }; model.jobs.isSeen = { [weak self] in self?.sees(.jobs) == true }; model.profile.isSeen = { [weak self] in self?.sees(.profile) == true }
         model.readWork { [weak self] in self?.look() }
         timer = .scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.look() } }; timer?.tolerance = 10
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in DispatchQueue.main.asyncAfter(deadline: .now() + 20) { self?.look() } }
@@ -92,7 +92,7 @@ struct Root: View {
         window?.makeKeyAndOrderFront(nil); NSApp.activate()
     }
     func windowWillClose(_ n: Notification) { NSApp.setActivationPolicy(.accessory) }
-    func windowDidBecomeKey(_ n: Notification) { model.readWork(); model.jobs.takeEvents(); if model.tab == .jobs { model.jobs.looked() } else if model.tab == .invoices { model.looked() } }
+    func windowDidBecomeKey(_ n: Notification) { model.readWork(); model.jobs.takeEvents(); if model.tab == .jobs { model.jobs.looked() } else if model.tab == .invoices { model.looked() } else if model.tab == .profile { model.profile.looked() } }
     func applicationShouldHandleReopen(_ s: NSApplication, hasVisibleWindows: Bool) -> Bool { open(); return true }
     func applicationShouldTerminateAfterLastWindowClosed(_ s: NSApplication) -> Bool { false }
     /// paperwork://invoices, from Topside.

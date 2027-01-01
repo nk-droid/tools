@@ -12,12 +12,22 @@ struct WriteUp: Codable, Identifiable, Equatable {
     var instead: [String: String] = [:]     // on a resume, the project it replaces
     var unproven: [String] = []             // numbers that aren't in what it was written from
     var applied: Date?, toPaste = false     // LinkedIn takes no text from programs
+    var update: Update?                     // it is on the profile already, and gets new words there
+
+    /// `news` is what came since then, in a few words. `words` are those that differ from place to place.
+    struct Update: Codable, Equatable { var since: Day, at: Date, commits: Int, news: [String] = [], words: [String: Words] = [:] }
+    struct Words: Codable, Equatable { var kicker = "", points: [String] = [], dates = "" }
+    subscript(kicker id: String) -> String { get { update == nil ? resumeKicker : update!.words[id]?.kicker ?? "" } set { if update == nil { resumeKicker = newValue } else { update!.words[id, default: .init()].kicker = newValue } } }
+    subscript(points id: String) -> [String] { get { update == nil ? resumePoints : update!.words[id]?.points ?? [] } set { if update == nil { resumePoints = newValue } else { update!.words[id, default: .init()].points = newValue } } }
+    subscript(dates id: String) -> String { get { update == nil ? dates : update!.words[id]?.dates ?? "" } set { if update == nil { dates = newValue } else { update!.words[id, default: .init()].dates = newValue } } }
+    /// The places it can go to. An update only changes what is there.
+    func canGo(_ p: Place) -> Bool { update == nil || p.shows(name) != nil }
 
     /// What can't be right in one place.
-    func problem(_ kind: PlaceKind) -> String? {
+    func problem(_ kind: PlaceKind, at id: String = "") -> String? {
         switch kind {
         case .portfolio: return about.isEmpty || points.allSatisfy(\.isEmpty) ? "Add a description and a point" : nil
-        case .resume: return resumePoints.allSatisfy(\.isEmpty) ? "Add a point" : nil
+        case .resume: return self[points: id].allSatisfy(\.isEmpty) ? "Add a point" : nil
         case .linkedin: return post.isEmpty ? "Add the text" : post.count > 2000 ? "\(post.count - 2000) characters too long for LinkedIn" : nil
         case .github: return line.isEmpty ? "Add the line" : nil
         }
@@ -27,6 +37,7 @@ struct WriteUp: Codable, Identifiable, Equatable {
 /// Puts a write-up into the files, in the form the other entries have. Nil when the file isn't what it should be.
 enum Insert {
     static func new(_ w: WriteUp, _ p: Place) -> String? {
+        if w.update != nil { return Entry.revised(w, p) }
         switch p.kind {
         case .portfolio: return portfolio(p.text, w)
         case .resume: return resume(p.text, w, instead: w.instead[p.id])
