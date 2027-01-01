@@ -3,8 +3,8 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
-swiftc -swift-version 5 $(ls Sources/*.swift | grep -v /main.swift) Tests/main.swift -o "$tmp/tests" & t=$!
-swiftc -swift-version 5 -O Sources/*.swift -o "$tmp/Topside" & b=$!
+swiftc -swift-version 5 -Onone -wmo $(ls Sources/*.swift | grep -v /main.swift) Tests/main.swift -o "$tmp/tests" & t=$!
+swiftc -swift-version 5 -O -wmo Sources/*.swift -o "$tmp/Topside" & b=$!
 cc -O2 -Wall -Wextra Hook/answer.c -o "$tmp/answer"
 wait $t; wait $b
 "$tmp/tests" "$tmp/answer"
