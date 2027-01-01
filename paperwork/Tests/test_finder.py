@@ -52,6 +52,7 @@ class Finder(unittest.TestCase):
 
     def test_text(self):
         self.assertEqual(self.f.text_of("<p><strong>What you&#39;ll do</strong></p><ul><li>Build <b>it</b></li><li><p>Run</p></li></ul><p>A&amp;B</p>"), "# What you'll do\n• Build it\n• Run\nA&B")
+        plain = self.f.text_of("<p>𝗘𝘅𝗽𝗲𝗿𝗶𝗲𝗻𝗰𝗲: 𝟰+ 𝘆𝗿𝘀, 𝗜𝗡𝗥 𝟮𝟬-𝟴𝟬 𝗟𝗣𝗔 ₹½ café</p>"); self.assertEqual(plain, "Experience: 4+ yrs, INR 20-80 LPA ₹½ café", "fancy letters become plain, and the rest stays"); self.assertEqual(self.f.min_years(plain), 4)
 
     def test_run(self):
         self.pages["boards/acme/jobs"] = dict(jobs=[job(1), job(2, "AI Engineer", "Pune, India", 3), job(3, place="Berlin"), job(4, "Office Manager"), job(5, "ML Engineer", days=90), job(6, "ML Engineer", "Bengaluru, India", 2)])

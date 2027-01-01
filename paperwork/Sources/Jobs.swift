@@ -120,6 +120,8 @@ enum Pay {
         guard let (unit, rate) = rates.first(where: { s.contains($0.0) }) ?? (s.lowercased().contains("lpa") || s.lowercased().contains("lakh") ? ("INR", 1) : nil) else { return nil }
         let low = s.lowercased(), many: Double = low.contains("month") ? 12 : low.contains("hour") ? 1920 : low.contains("week") ? 52 : 1
         let lakhs = low.contains("lpa") || low.contains("lakh") || low.firstMatch(of: #/\d\s*l\b/#) != nil
+        // "Rs 2000000 to 3000000 (20-30 LPA)" says it twice. The short one is hard to get wrong.
+        if lakhs, low.contains(#/\d[\d,]{4,}/#), let m = low.firstMatch(of: #/(\d+(?:\.\d+)?)(?:\s*(?:-|–|to)\s*(\d+(?:\.\d+)?))?\s*(?:lpa|lakh)/#), let a = Double(m.1), a < 1000 { return (a * 100_000, max(a, m.2.flatMap { Double($0) } ?? a) * 100_000, unit, rate) }
         let l = low.matches(of: #/(\d[\d,]*(?:\.\d+)?)\s*([mk])?/#).compactMap { m -> Double? in Double(m.1.replacingOccurrences(of: ",", with: "")).map { $0 * (m.2 == "m" ? 1_000_000 : m.2 == "k" ? 1000 : lakhs && $0 < 1000 ? 100_000 : 1) } }.filter { $0 >= 5 }.prefix(2)
         guard let a = l.first else { return nil }
         let b = l.count > 1 && l.last! >= a ? l.last! : a

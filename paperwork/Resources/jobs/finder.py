@@ -13,7 +13,7 @@ Hacker News, and Adzuna (which needs a free key in FOLDER/keys.json). All of the
 It never signs in, never submits anything, and sends no personal details. FOLDER/rules.json holds what to leave out.
 The text of a job is only ever data. The result is one line of JSON.
 """
-import csv, html, io, json, os, random, re, sys, time, urllib.error, urllib.parse, urllib.request
+import csv, html, io, json, os, random, re, sys, time, unicodedata, urllib.error, urllib.parse, urllib.request
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
@@ -100,6 +100,9 @@ def get_json(url):
 
 BOLD_LINE = re.compile(r"<(p|div)[^>]*>\s*((?:<[^>/]+>\s*)*)([^<]{2,80}?)\s*(?:<(?:/(?!p|div)[^>]+|br ?/?)>\s*)*</\1>", re.I)
 
+# Some posts write in bold or italic letters that are signs for mathematics. Nobody can search those, or count their zeros.
+PLAIN = {c: unicodedata.normalize("NFKC", chr(c)) for c in range(0x1D400, 0x1D800)}
+
 def text_of(raw):
     """Plain text that keeps the post's shape: '# ' starts a heading and '• ' starts a list item."""
     raw = html.unescape(raw or "")
@@ -111,7 +114,7 @@ def text_of(raw):
     raw = re.sub(inline, "", re.sub(r"(?<=\w)" + inline + r"(?=\w)", " ", raw, flags=re.I), flags=re.I)
     raw = re.sub(r"[ \t\xa0]+", " ", html.unescape(re.sub(r"<[^>]+>", " ", raw)))
     raw = re.sub(r"• *\n\s*(# )?", "• ", raw)
-    return "\n".join(line.strip() for line in raw.split("\n") if line.strip(" •#"))
+    return "\n".join(line.strip() for line in raw.translate(PLAIN).split("\n") if line.strip(" •#"))
 
 def greenhouse(token, light=False):
     data = get_json(f"https://boards-api.greenhouse.io/v1/boards/{token}/jobs" + ("" if light else "?content=true"))
