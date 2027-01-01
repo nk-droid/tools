@@ -24,8 +24,11 @@ import SwiftUI
     @Published var allFresh: [Places.Repo] = []
     @Published var allOutdated: [Outdated] = []
     @Published var publish: [Publish] = []
-    @Published var pick: Pick?
-    @Published var shownPlace: String?
+    @Published var pick: Pick? { didSet { if pick != oldValue { showsBefore = false } } }
+    @Published var shownPlace: String? { didSet { if preview != nil, let p = places.first(where: { $0.id == shownPlace }), Self.canPreview(p), preview != p.id { preview = p.id } } }
+    @Published var preview: String?                     // the place that is shown as it looks, instead of the lists
+    var keep: (String) -> Void = { NSPasteboard.general.clearContents(); NSPasteboard.general.setString($0, forType: .string) }
+    @Published var showsBefore = false                  // without the change that is open
     @Published var writing: [String: Date] = [:]        // by repository
     @Published var working = ""                         // what is being done to files
     @Published var note: Note?
@@ -314,7 +317,7 @@ import SwiftUI
 
     // MARK: LinkedIn
 
-    func copy(_ s: String, _ what: String) { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(s, forType: .string); tell("Copied the \(what)") }
+    func copy(_ s: String, _ what: String) { keep(s); tell("Copied the \(what)") }
     func pasted(_ id: UUID) { edit(id) { $0.toPaste = false } }
 
     // MARK: Publishing

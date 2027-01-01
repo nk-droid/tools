@@ -6,7 +6,7 @@ tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 swiftc -swift-version 5 -module-name Paperwork $(ls Sources/*.swift | grep -v /main.swift) Tests/*.swift -o "$tmp/tests" & t=$!
 swiftc -swift-version 5 -O -module-name Paperwork Sources/*.swift -o "$tmp/Paperwork" & b=$!
 wait $t; wait $b
-parts=(invoice page log finds model places profile outdated removing resume jobs answers tailor search prepare helper window settings); ids=()
+parts=(invoice page log finds model places profile outdated removing resume preview jobs answers tailor search prepare helper window settings); ids=()
 for p in "${parts[@]}"; do "$tmp/tests" "$p" "$PWD/Resources/fonts" > "$tmp/$p.txt" 2>&1 & ids+=($!); done
 /usr/bin/python3 -I -B Tests/test_finder.py > "$tmp/finder.txt" 2>&1 & f=$!
 bad=0

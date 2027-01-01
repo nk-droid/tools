@@ -13,7 +13,7 @@ struct ProfilePage: View {
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             HStack(spacing: 0) {
-                ScrollView {
+                if let p = profile.previewed { PreviewView(profile: profile, place: p).frame(minWidth: 480, maxWidth: .infinity) } else { ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
                         HStack { Text("Profile").font(.system(size: 22, weight: .bold)).foregroundStyle(Ink.strong); Spacer(); if !profile.working.isEmpty { ProgressView().controlSize(.small); Text(profile.working).font(.system(size: 12)).foregroundStyle(Ink.quiet) } }.frame(height: 34)
                         Outgoing(profile: profile)
@@ -23,9 +23,12 @@ struct ProfilePage: View {
                         Grid(profile: profile)
                         Fresh(profile: profile)
                     }.padding(.horizontal, 20).padding(.top, 28).padding(.bottom, 24)
-                }.frame(minWidth: 480, maxWidth: .infinity).onAppear { profile.looked() }
-                Rectangle().fill(Ink.line).frame(width: 1)
-                Side(profile: profile).frame(width: 450).background(Ink.side)
+                }.frame(minWidth: 480, maxWidth: .infinity).onAppear { profile.looked() } }
+                // A preview without a change has all the room.
+                if profile.previewed == nil || profile.pick != nil {
+                    Rectangle().fill(Ink.line).frame(width: 1)
+                    Side(profile: profile).frame(width: 450).background(Ink.side)
+                }
             }
             .confirmationDialog(profile.asksPublish.map { "Publish \($0.name)?" } ?? "", isPresented: Binding(get: { profile.asksPublish != nil }, set: { if !$0 { profile.asksPublish = nil } }), presenting: profile.asksPublish) { p in
                 Button("Publish") { profile.publish(p) }
@@ -176,12 +179,12 @@ private struct Grid: View {
         var seen = Set<String>()
         let names = l.flatMap(\.projects).map(\.title).filter { seen.insert(bare($0)).inserted }
         VStack(spacing: 4) {
-            Heading(text: "What is where")
+            Heading(text: "What is where") { if let p = l.first(where: { $0.kind == .resume }) ?? l.first(where: ProfileModel.canPreview) { LinkText(text: "Preview") { profile.preview = p.id } } }
             Card {
                 HStack(spacing: 0) {
                     Text("Project").padding(.leading, 14); Spacer()
                     ForEach(l) { p in
-                        VStack(spacing: 1) { Text(short(p)).lineLimit(1).minimumScaleFactor(0.7); if p.kind == .resume { Text("resume").font(.system(size: 9)).opacity(0.7) } }.padding(.horizontal, 2).frame(width: column).help(p.name + (p.changed.map { ", changed \(Day($0).short())" } ?? "") + "\nClick to open the file").onTapGesture { NSWorkspace.shared.open(URL(fileURLWithPath: p.path)) }
+                        Head(place: p, name: short(p), width: column) { if ProfileModel.canPreview(p) { profile.preview = p.id } else { profile.openFile(p.path) } }
                     }
                     Color.clear.frame(width: 26)
                 }.font(.system(size: 11, weight: .medium)).foregroundStyle(Ink.quiet).padding(.trailing, 6).frame(height: 36)
@@ -200,6 +203,17 @@ private struct Grid: View {
         }
     }
     private func short(_ p: Place) -> String { p.kind == .resume && p.name.count > 11 ? p.name.split(separator: " ").prefix(p.name.count > 16 ? 1 : 2).joined(separator: " ") : p.name }
+}
+
+/// The name of a place, which opens it.
+private struct Head: View {
+    let place: Place, name: String, width: Double, open: () -> Void
+    @State private var over = false
+    var body: some View {
+        Button(action: open) {
+            VStack(spacing: 1) { Text(name).lineLimit(1).minimumScaleFactor(0.7); if place.kind == .resume { Text("resume").font(.system(size: 9)).opacity(0.7) } }.foregroundStyle(over ? Ink.link : Ink.quiet).padding(.horizontal, 2).frame(width: width, height: 34).contentShape(Rectangle())
+        }.buttonStyle(.plain).onHover { over = $0 }.help(place.name + (place.changed.map { ", changed \(Day($0).short())" } ?? "") + (ProfileModel.canPreview(place) ? "\nClick to see it" : "\nClick to open the file")).accessibilityLabel(ProfileModel.canPreview(place) ? "Preview \(ProfileModel.title(place))" : "Open the file of \(place.name)")
+    }
 }
 
 /// A project in one place. Under the pointer it offers to remove it.
@@ -254,7 +268,7 @@ private struct Side: View {
         case .mismatch(let id):
             if let m = profile.mismatches.first(where: { $0.id == id }), case .addTo(let place, let project) = m.fix, let p = profile.places.first(where: { $0.id == place }), let (_, t) = profile.fromPortfolio(project, to: p) {
                 VStack(alignment: .leading, spacing: 14) {
-                    Text("Add \(project) to \(p.name)").font(.system(size: 17, weight: .bold)).foregroundStyle(Ink.strong)
+                    HStack { Text("Add \(project) to \(p.name)").font(.system(size: 17, weight: .bold)).foregroundStyle(Ink.strong).lineLimit(1); Spacer(); PreviewPill(profile: profile, place: p, all: [p]) }
                     Text("In the words of your portfolio. You can change the file afterwards.").font(.system(size: 12.5)).foregroundStyle(Ink.quiet)
                     ScrollView { ChangeView(old: p.text, new: t, path: p.path) }
                     HStack { Spacer(); Pill(text: "Cancel", look: .quiet, large: true) { profile.pick = nil }; Pill(text: "Add it", look: .main, large: true) { profile.fix(m) }.disabled(!profile.working.isEmpty) }
@@ -283,9 +297,9 @@ private struct DraftView: View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 10) {
                 if let u = w.update {
-                    Text("Update \(w.name)").font(.system(size: 17, weight: .bold)).foregroundStyle(Ink.strong).lineLimit(1)
+                    HStack { Text("Update \(w.name)").font(.system(size: 17, weight: .bold)).foregroundStyle(Ink.strong).lineLimit(1); Spacer(); PreviewPill(profile: profile, place: place, all: places.filter { w.places.contains($0.id) }) }
                     if !u.news.isEmpty { Text("\(Text("New since \(u.since.short()):").foregroundStyle(Ink.normal)) \(u.news.joined(separator: ", "))").font(.system(size: 12)).foregroundStyle(Ink.quiet).fixedSize(horizontal: false, vertical: true).textSelection(.enabled) }
-                } else { TextField("Name", text: bind(\.name)).font(.system(size: 17, weight: .bold)).foregroundStyle(Ink.strong).box().padding(.leading, -8) }
+                } else { HStack { TextField("Name", text: bind(\.name)).font(.system(size: 17, weight: .bold)).foregroundStyle(Ink.strong).box().padding(.leading, -8); PreviewPill(profile: profile, place: place, all: places.filter { w.places.contains($0.id) }) } }
                 Flow {
                     ForEach(places) { p in PlaceTab(name: p.name + (p.kind == .resume ? " resume" : ""), on: w.places.contains(p.id), shown: p.id == place?.id) { profile.shownPlace = p.id } toggle: { profile.edit(w.id) { if $0.places.remove(p.id) == nil { $0.places.insert(p.id) } }; profile.shownPlace = p.id } }
                 }
@@ -363,7 +377,7 @@ private struct RemoveView: View {
         let place = l.first { $0.id == profile.shownPlace } ?? picked.first ?? l.first, repos = (profile.reach?.repos.values.sorted(by: >) ?? [])
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 10) {
-                HStack { Text("Remove \(name)").font(.system(size: 17, weight: .bold)).foregroundStyle(Ink.strong).lineLimit(1); Spacer(); IconButton(icon: "xmark", name: "Close") { profile.pick = nil } }
+                HStack { Text("Remove \(name)").font(.system(size: 17, weight: .bold)).foregroundStyle(Ink.strong).lineLimit(1); Spacer(); PreviewPill(profile: profile, place: place, all: picked); IconButton(icon: "xmark", name: "Close") { profile.pick = nil } }
                 Text("Choose where. Click a name to see what goes.").font(.system(size: 12.5)).foregroundStyle(Ink.quiet)
                 Flow { ForEach(l) { p in PlaceTab(name: p.name + (p.kind == .resume ? " resume" : ""), on: profile.removeFrom.contains(p.id), shown: p.id == place?.id, mark: "minus.circle.fill", color: Ink.low, says: "removed there") { profile.shownPlace = p.id } toggle: { profile.toggleRemove(p.id) } } }
             }.padding(20).padding(.bottom, -6).frame(maxWidth: .infinity, alignment: .leading)

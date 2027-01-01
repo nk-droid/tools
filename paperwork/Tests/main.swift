@@ -539,7 +539,7 @@ MainActor.assumeIsolated {
     switch part {
     case "invoice": Parts.invoice(); case "page": Parts.page(); case "log": Parts.log(); case "finds": Parts.finds()
     case "model": Parts.model(); case "places": Parts.placesPart(); case "profile": Parts.profile(); case "outdated": Parts.outdated(); case "removing": Parts.removing(); case "resume": Parts.resume(); case "window": Parts.window(); case "settings": Parts.settings()
-    case "jobs": Parts.jobs(); case "answers": Parts.answers(); case "tailor": Parts.tailor(); case "search": Parts.search(); case "prepare": Parts.prepare(); case "helper": Parts.helper()
+    case "jobs": Parts.jobs(); case "answers": Parts.answers(); case "tailor": Parts.tailor(); case "search": Parts.search(); case "prepare": Parts.prepare(); case "helper": Parts.helper(); case "preview": Parts.preview()
     default: check(false, "There is no part \(part)")
     }
 }

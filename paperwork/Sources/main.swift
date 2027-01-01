@@ -37,7 +37,9 @@ if let out = value("--render") {
         if let t = value("--tab") { m.tab = Tab.allCases.first { $0.rawValue.lowercased() == t } ?? .invoices; if let s = Tab.allCases.first(where: { $0.rawValue.lowercased() == value("--part") }) { m.settings = s } }
         let w = NSWindow(contentRect: NSRect(origin: NSPoint(x: -20000, y: -20000), size: size), styleMask: [.borderless], backing: .buffered, defer: false)
         let v: NSView = NSHostingView(rootView: Root(model: m)); w.appearance = NSApp.appearance; w.contentView = v; w.orderFrontRegardless()
-        RunLoop.main.run(until: Date().addingTimeInterval(0.6))
+        if args.contains("--draft"), let d = m.profile.drafts.first { m.profile.pick = .draft(d.id) }
+        if let s = value("--preview") { m.profile.preview = m.profile.places.first { $0.name.lowercased().hasPrefix(s.lowercased()) }?.id }
+        RunLoop.main.run(until: Date().addingTimeInterval(Double(value("--wait") ?? "") ?? 0.6))
         // A sheet is a window of its own, so that is drawn when there is one.
         let shown = w.attachedSheet?.contentView ?? v, b = shown.bounds.size; shown.layoutSubtreeIfNeeded()
         let r = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(b.width * 2), pixelsHigh: Int(b.height * 2), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!

@@ -205,6 +205,33 @@ enum Sample {
     \\resumeSubHeadingListEnd
 
     """
+    static func has(_ p: Place) -> Bool { p.path.hasPrefix("/sample/") }
+    /// The whole page around the made-up resume.
+    static func paper(_ t: String) -> String {
+        #"""
+        \documentclass[a4paper,11pt]{article}
+        \usepackage[margin=0.7in]{geometry}
+        \usepackage{enumitem}
+        \usepackage[hidelinks]{hyperref}
+        \pagestyle{empty}
+        \setlength{\parindent}{0pt}
+        \newcommand{\resumeItem}[1]{\item{#1}}
+        \newcommand{\resumeProjectHeading}[2]{\item {#1} \hfill \textit{#2}}
+        \newcommand{\resumeSubHeadingListStart}{\begin{itemize}[leftmargin=0in, label={}]\item[]}
+        \newcommand{\resumeSubHeadingListEnd}{\end{itemize}}
+        \newcommand{\resumeItemListStart}{\begin{itemize}}
+        \newcommand{\resumeItemListEnd}{\end{itemize}}
+        \begin{document}
+        \begin{center}{\LARGE \textbf{ASHA RAO}} \\[4pt] {\small Mysuru, India $|$ asha@example.com $|$ github.com/example}\end{center}
+
+        """# + "\n" + t + "\n\\end{document}\n"
+    }
+    @MainActor private static var papers: [String: Data] = [:]
+    @MainActor static func pdf(_ t: String) -> Data? { if let d = papers[t] { return d }; if case .success(let d) = Resume.build(paper(t), name: "a.tex") { papers[t] = d; return d }; return nil }
+    static func leaves(_ p: Place) -> [Places.Leaf] {
+        guard p.kind == .linkedin else { return [.init(path: p.path, text: p.text)] }
+        return [.init(path: "/sample/01-headline-and-intro.md", text: "# Headline\n\n> **42 of 220 characters**\n\n```text\nFrontend Engineer, maps that work offline\n```\n\n| Field | Value |\n|---|---|\n| **Name** | `Asha Rao` |\n| **Place** | `Mysuru, India` *(or remote)* |\n"), .init(path: "/sample/02-about.md", text: "# About\n\nI make pages that stay quick on an old phone."), .init(path: p.path, text: p.text)]
+    }
     static let linkedin = """
     # Projects
 
@@ -269,7 +296,7 @@ enum Sample {
         return w
     }
     static var places: [Place] {
-        [("portfolio", "Portfolio", PlaceKind.portfolio, portfolio), ("linkedin", "LinkedIn", .linkedin, linkedin), ("github", "GitHub", .github, github), ("Frontend.tex", "Frontend Engineer", .resume, resume), ("Maps.tex", "Map Engineer", .resume, resume.replacingOccurrences(of: "Crumb", with: "Birdbook"))].map { f, n, k, t in
+        [("projects.json", "Portfolio", PlaceKind.portfolio, portfolio), ("05-projects.md", "LinkedIn", .linkedin, linkedin), ("README.md", "GitHub", .github, github), ("Frontend.tex", "Frontend Engineer", .resume, resume), ("Maps.tex", "Map Engineer", .resume, resume.replacingOccurrences(of: "Crumb", with: "Birdbook"))].map { f, n, k, t in
             var p = Place(kind: k, name: n, path: "/sample/" + f, text: t, projects: Places.projects(t, k)); p.changed = Day("2026-12-01")!.date; p.periods = Places.periods(t); return p
         }
     }
@@ -281,6 +308,11 @@ enum Sample {
         p.allFresh = [("ticket-shop", 214, "2026-12-03", "Sells tickets for a small theatre, with family prices"), ("seat-map", 58, "2026-12-10", "Pick a seat in a small theatre"), ("tea-timer", 31, "2026-11-12", "Tells you when the tea is ready")].map { n, c, d, a in .init(path: home + "/work/" + n, name: n, commits: c, first: Day("2026-11-02")!, last: Day(d)!, about: a) }
         p.allOutdated = [.init(repo: .init(path: home + "/work/fernway", name: "Fernway", commits: 302, first: Day("2026-05-04")!, last: Day("2026-12-16")!, about: ""), name: "Fernway", since: Day("2026-08-02")!.date, commits: 96, added: ["added routes that avoid steep paths", "added sharing a walk with a friend", "added weather for the whole valley", "added a compass", "added huts and springs", "added walks that others made"])]
         if state.hasPrefix("update") { let w = update; p.saved.drafts = [w]; p.pick = .draft(w.id); p.shownPlace = state == "updateresume" ? "resume:Frontend.tex" : state == "updatelinkedin" ? "linkedin" : nil }
+        if state.hasPrefix("see") {
+            let w = update, id = ["seeresume": "resume:Frontend.tex", "seelinkedin": "linkedin", "seegithub": "github"][state.components(separatedBy: "-")[0]] ?? "github"
+            if !state.hasSuffix("-now") { p.saved.drafts = [w]; p.pick = .draft(w.id); p.shownPlace = id }
+            p.preview = id
+        }
         if state == "mismatch" { p.pick = .mismatch("missing|github|birdbook") }
         if ["draft", "resume", "linkedin", "github"].contains(state) { let w = writeUp; p.saved.drafts = [w]; p.pick = .draft(w.id); p.shownPlace = state == "resume" ? "resume:Frontend.tex" : state == "draft" ? nil : state }
         if state.hasPrefix("remove") {

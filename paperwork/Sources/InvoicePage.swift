@@ -21,7 +21,7 @@ struct InvoicePage: View {
                         Bottom(model: model, v: v)
                     }.frame(maxWidth: .infinity)
                     Rectangle().fill(Ink.line).frame(width: 1)
-                    Preview(data: model.pdf(v)).frame(width: min(430, max(320, g.size.width - 626)))
+                    PaperPages(data: model.pdf(v)).frame(width: min(430, max(320, g.size.width - 626)))
                 }
             }
         } else { Welcome(model: model) }
@@ -355,38 +355,4 @@ private struct Bottom: View {
             }.padding(.horizontal, 20).frame(height: 62)
         }.background(Ink.side)
     }
-}
-
-// MARK: The page as it will look
-
-private struct Preview: View {
-    let data: Data
-    var body: some View {
-        GeometryReader { g in
-            ScrollView {
-                VStack(spacing: 14) {
-                    let d = CGDataProvider(data: data as CFData).flatMap(CGPDFDocument.init)
-                    let w = g.size.width - 36
-                    ForEach(1..<(max(1, d?.numberOfPages ?? 0) + 1), id: \.self) { n in
-                        PaperView(page: d?.page(at: n)).frame(width: w, height: w * Page.size.height / Page.size.width).shadow(color: .black.opacity(0.4), radius: 8, y: 3)
-                    }
-                }.padding(18)
-            }
-        }.background(Color(white: 0.16)).accessibilityLabel("Preview of the PDF")
-    }
-}
-private struct PaperView: NSViewRepresentable {
-    let page: CGPDFPage?
-    final class Paper: NSView {
-        var page: CGPDFPage? { didSet { needsDisplay = true } }
-        override func draw(_ r: NSRect) {
-            guard let c = NSGraphicsContext.current?.cgContext else { return }
-            NSColor.white.setFill(); bounds.fill()
-            guard let page else { return }
-            let b = page.getBoxRect(.mediaBox); c.interpolationQuality = .high
-            c.scaleBy(x: bounds.width / b.width, y: bounds.height / b.height); c.drawPDFPage(page)
-        }
-    }
-    func makeNSView(context: Context) -> Paper { let v = Paper(); v.page = page; return v }
-    func updateNSView(_ v: Paper, context: Context) { v.page = page }
 }
