@@ -329,7 +329,7 @@ The app makes no network requests, except for the speed test and the pushes you 
 | Sessions | `--pending` with `--opened`, `--prompts`, `--several`, `--long`, `--offer`, `--codex`, `--idle`, `--away` with `--times` or `--back`, `--review` with `--picked`, `--small` for the closed notch |
 | `--today`, `--week` | `--more` opens a project |
 | `--push`, commits on the Summary page | `--more`, `--asks` |
-| `--night`, Tonight | `--none`, `--running`, `--over` with `--more`, `--battery`, `--problem`, `--missing`, `--empty`, `--only` |
+| `--night`, Tonight | `--none`, `--running` with `--started`, `--over` with `--more`, `--battery`, `--problem`, `--missing`, `--empty`, `--only` |
 | `--mac`, the System page | `--testing`, `--untested`, `--cleanup`, `--many` for a long list, `--moved`, `--more` |
 | `--subscriptions` | `--trials`, `--paid`, `--free`, `--tech`, `--entertainment`, `--more`, `--login`, `--empty`, `--cloud` with `--most`, `--over`, `--ask` or `--off`, `--list file.json` for another list, `--opened` with the start of a name |
 | `--subscriptions --form` | `--paid`, `--upi`, `--free`, `--projects`, `--edit`, `--wrong` |
