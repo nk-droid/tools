@@ -4,7 +4,7 @@
 
 **A small Mac app in the notch for the things worth a quick look.** Point at the notch to see your Claude Code and Codex sessions, what got done, what this Mac is running, and what your subscriptions cost.
 
-![Topside shows sessions, the Mac, subscriptions and the day, then three tasks go on overnight and the notch says in the morning how they went](docs/topside.gif)
+![A tour of the four pages: sessions, a speed test and a cleanup, subscriptions with the Google Cloud credit and a new trial, the week, and a push. Then three tasks go on overnight, and the notch says in the morning how they went](docs/topside.gif)
 
 <sub>Drawn with made-up sessions and subscriptions.</sub>
 
@@ -29,6 +29,8 @@ It needs Apple's command line tools (`xcode-select --install`), and has only bee
 **Open at login**, the alerts and **Quit** are in the gear menu. Alerts only come while Topside is running, so Open at login is worth turning on.
 
 ## Use it
+
+![A command is allowed from the notch and a note says that a session is done. On the board a question is answered, what is left is opened, Codex reviews what Claude changed, and a session is snoozed](docs/sessions.gif)
 
 **Closed**, the notch shows how many sessions are working on the left. On the right it shows the most pressing thing: a trial to cancel today, sessions that need you, a limit or disk that is nearly used up, or what just finished. With nothing going on, only the notch shows.
 
