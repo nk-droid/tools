@@ -984,7 +984,7 @@ if let i = args.firstIndex(of: "--render"), i + 1 < args.count {
             store.subscriptions!.append(Subscription(id: "t:Google Cloud", name: "Google Cloud ($300)", status: .trial, trialEnds: Date().addingTimeInterval(75 * 86400), charges: false, category: .tech, projects: ["mobile"]))
             func l(_ p: String, _ used: Double, _ credit: Double) -> CloudBill.Line { .init(month: CloudBill.month(), project: p, currency: "INR", used: used, credits: -credit, promo: -credit, promoUSD: -credit / 88) }
             let part = args.contains("--most") ? 3.1 : 1.0
-            store.bill = args.contains("--off") || args.contains("--ask") ? nil : CloudBill(lines: [l("WealthOS", 5210 * part, 5210 * part), l("ProcedureOS", 2105 * part, args.contains("--over") ? 900 : 2105 * part)], upTo: Date().addingTimeInterval(-7800), readAt: Date())
+            store.bill = args.contains("--off") || args.contains("--ask") ? nil : CloudBill(lines: [l("storefront", 5210 * part, 5210 * part), l("mobile", 2105 * part, args.contains("--over") ? 900 : 2105 * part)], upTo: Date().addingTimeInterval(-7800), readAt: Date())
             store.billOff = args.contains("--off"); model.openedProjects.insert("t:Google Cloud"); model.kind = .trial
         }
         if args.contains("--testing") { store.testingSpeed = true }

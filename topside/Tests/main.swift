@@ -669,21 +669,21 @@ check(SubscriptionList.read(SubscriptionList.put(toPaid, in: source, now: today)
 check(["Netflix", "Amazon Prime", "Apple TV (amazon)"].allSatisfy { Category.guess($0) == .entertainment } && ["Ollama", "Google AI", "Google Cloud ($300)", "Cloudflare domain (a.dev)", "Tailscale", "Claude Max"].allSatisfy { Category.guess($0) == .tech }
       && Category.guess("LinkedIn Learning") == .learning && Category.guess("Rapid") == nil && Category.guess("Primer") == nil, "well-known names have a category, by whole words")
 do {
-    let text = Data(#"{"subscriptions":[{"name":"Netflix"},{"name":"Netflix","category":"Learning","renews":"2027-01-12"},{"name":"Board","projects":["LastCall","VoxBridge","lastcall"]},{"name":"Board 2","projects":"A; B","category":"music"},{"name":"Plain"}]}"#.utf8), l = SubscriptionList.read(text)!
-    check(l.map(\.category) == [.entertainment, .learning, .tech, .tech, nil] && l[2].projects == ["LastCall", "VoxBridge"] && l[3].projects == ["A", "B"], "what is written comes first, then the projects, then the name")
+    let text = Data(#"{"subscriptions":[{"name":"Netflix"},{"name":"Netflix","category":"Learning","renews":"2027-01-12"},{"name":"Board","projects":["TicketShop","SeatMap","ticketshop"]},{"name":"Board 2","projects":"A; B","category":"music"},{"name":"Plain"}]}"#.utf8), l = SubscriptionList.read(text)!
+    check(l.map(\.category) == [.entertainment, .learning, .tech, .tech, nil] && l[2].projects == ["TicketShop", "SeatMap"] && l[3].projects == ["A", "B"], "what is written comes first, then the projects, then the name")
     check(l.indices.allSatisfy { i in same(raw(SubscriptionList.put(SubscriptionForm(l[i], now: today), in: text, now: today)!.0, i), raw(text, i)) }, "a guess isn't written to the list")
     func saved(_ i: Int, _ change: (inout SubscriptionForm) -> Void) -> [String: Any] { var f = SubscriptionForm(l[i], now: today); change(&f); return raw(SubscriptionList.put(f, in: text, now: today)!.0, i) }
-    let moved = saved(2) { $0.chosen = .productivity }, dropped = saved(2) { $0[.projects] = "" }, set = saved(4) { $0.chosen = .tech; $0[.projects] = " Orbit , orbit,, Topside" }
+    let moved = saved(2) { $0.chosen = .productivity }, dropped = saved(2) { $0[.projects] = "" }, set = saved(4) { $0.chosen = .tech; $0[.projects] = " Fernway , fernway,, Topside" }
     check(moved["category"] as? String == "productivity" && moved["projects"] == nil && dropped["category"] as? String == "tech" && dropped["projects"] == nil, "only tech has projects, and it stays tech without them")
-    check(set["category"] as? String == "tech" && set["projects"] as? [String] == ["Orbit", "Topside"], "projects are saved as a list")
+    check(set["category"] as? String == "tech" && set["projects"] as? [String] == ["Fernway", "Topside"], "projects are saved as a list")
     let new = raw(SubscriptionList.put(filled([.name: "Spotify"]), in: blankList, now: today)!.0, 0); check(new["category"] as? String == "entertainment", "a new one gets the category of its name")
     var f = filled([.name: "Vercel"]); check(f.fields.contains(.projects) && !filled([.name: "Spotify"]).fields.contains(.projects), "projects are asked for tech"); f.kind = .free; check(f.fields == [.name, .plan, .projects, .account, .page, .note], "also on a free plan")
     f.chosen = .health; f[.name] = "GitHub"; check(f.category == .health, "a category that was clicked stays when the name changes")
 }
-let some = ["LastCall", "VoxBridge", "Orbit"]
-check(ProjectNames.suggestions("", from: some) == some && ProjectNames.suggestions("lastcall", from: some) == ["VoxBridge", "Orbit"] && ProjectNames.suggestions("Orbit, vo", from: some) == ["VoxBridge"] && ProjectNames.suggestions("Orbit, ", from: some) == ["LastCall", "VoxBridge"], "known projects are suggested")
-check(ProjectNames.adding("VoxBridge", to: "Orbit, vo") == "Orbit, VoxBridge" && ProjectNames.adding("Orbit", to: "LastCall") == "LastCall, Orbit" && ProjectNames.adding("Orbit", to: "LastCall, ") == "LastCall, Orbit" && ProjectNames.adding("Orbit", to: "orbit") == "orbit", "and a click adds one or finishes a word")
-check(ProjectNames.short(some) == "LastCall, VoxBridge and 1 more" && ProjectNames.short([]) == "", "short names on a row")
+let some = ["TicketShop", "SeatMap", "Fernway"]
+check(ProjectNames.suggestions("", from: some) == some && ProjectNames.suggestions("ticketshop", from: some) == ["SeatMap", "Fernway"] && ProjectNames.suggestions("Fernway, se", from: some) == ["SeatMap"] && ProjectNames.suggestions("Fernway, ", from: some) == ["TicketShop", "SeatMap"], "known projects are suggested")
+check(ProjectNames.adding("SeatMap", to: "Fernway, se") == "Fernway, SeatMap" && ProjectNames.adding("Fernway", to: "TicketShop") == "TicketShop, Fernway" && ProjectNames.adding("Fernway", to: "TicketShop, ") == "TicketShop, Fernway" && ProjectNames.adding("Fernway", to: "fernway") == "fernway", "and a click adds one or finishes a word")
+check(ProjectNames.short(some) == "TicketShop, SeatMap and 1 more" && ProjectNames.short([]) == "", "short names on a row")
 
 // Second opinion
 do {
@@ -789,9 +789,9 @@ do {
 }
 // The Google Cloud bill
 do {
-    let now = ISO8601DateFormatter().date(from: "2026-12-30T12:00:00Z")!, printed = Data("WARNING: Python 3.9 is old [really]\n[{\"credits\":\"-100.5\",\"currency\":\"INR\",\"month\":\"202612\",\"project\":\"WealthOS\",\"promo\":\"-90.5\",\"promoUSD\":\"-1.03\",\"upto\":\"1798600000\",\"used\":\"100.5\"},{\"credits\":\"0.0\",\"currency\":\"INR\",\"month\":\"202612\",\"project\":\"Other\",\"promo\":\"0.0\",\"promoUSD\":\"0.0\",\"upto\":\"1798610000\",\"used\":\"40.25\"},{\"credits\":\"-9000\",\"currency\":\"INR\",\"month\":\"202611\",\"project\":\"Other\",\"promo\":\"-9000\",\"promoUSD\":\"-102.3\",\"upto\":\"1798500000\",\"used\":\"9000\"}]\n".utf8)
+    let now = ISO8601DateFormatter().date(from: "2026-12-30T12:00:00Z")!, printed = Data("WARNING: Python 3.9 is old [really]\n[{\"credits\":\"-100.5\",\"currency\":\"INR\",\"month\":\"202612\",\"project\":\"storefront\",\"promo\":\"-90.5\",\"promoUSD\":\"-1.03\",\"upto\":\"1798600000\",\"used\":\"100.5\"},{\"credits\":\"0.0\",\"currency\":\"INR\",\"month\":\"202612\",\"project\":\"Other\",\"promo\":\"0.0\",\"promoUSD\":\"0.0\",\"upto\":\"1798610000\",\"used\":\"40.25\"},{\"credits\":\"-9000\",\"currency\":\"INR\",\"month\":\"202611\",\"project\":\"Other\",\"promo\":\"-9000\",\"promoUSD\":\"-102.3\",\"upto\":\"1798500000\",\"used\":\"9000\"}]\n".utf8)
     let b = CloudBill.parse(printed, now: now)!
-    check(b.lines.count == 3 && b.used(now) == 140.75 && b.toPay(now) == 40.25 && b.projects(now).map(\.name) == ["WealthOS", "Other"] && b.upTo.timeIntervalSince1970 == 1798610000, "the bill is read after Google's warnings, for this month")
+    check(b.lines.count == 3 && b.used(now) == 140.75 && b.toPay(now) == 40.25 && b.projects(now).map(\.name) == ["storefront", "Other"] && b.upTo.timeIntervalSince1970 == 1798610000, "the bill is read after Google's warnings, for this month")
     check(abs(b.creditUsed("USD")! - 103.33) < 0.01 && b.creditUsed("INR") == 9090.5 && b.creditUsed("EUR") == nil, "trial credit counts from the start, without the free tier")
     check(CloudBill.parse(Data("[]".utf8))?.lines == [] && CloudBill.parse(Data("Access Denied".utf8)) == nil, "an empty export isn't an error")
     check(CloudBill.month(ISO8601DateFormatter().date(from: "2027-01-01T05:00:00Z")!) == "202612", "a month starts at midnight in California")

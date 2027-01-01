@@ -38,7 +38,7 @@ enum Category: String, CaseIterable {
     }
 }
 
-/// Projects as they are typed: "LastCall, VoxBridge".
+/// Projects as they are typed: "TicketShop, SeatMap".
 enum ProjectNames {
     static func list(_ s: String) -> [String] {
         var out: [String] = []
@@ -63,6 +63,6 @@ enum ProjectNames {
         if !has(l, p) { l.append(p) }
         return l.joined(separator: ", ")
     }
-    /// "LastCall, VoxBridge and 2 more"
+    /// "TicketShop, SeatMap and 2 more"
     static func short(_ l: [String]) -> String { l.prefix(2).joined(separator: ", ") + (l.count > 2 ? " and \(l.count - 2) more" : "") }
 }
