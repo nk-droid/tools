@@ -4,10 +4,10 @@ Small tools I build for myself. Each one has its own folder and README, and work
 
 | Tool | What it does | Start it |
 |---|---|---|
-| <img src="topside/docs/icon.png" width="44" alt=""><br>[Topside](topside/README.md) | A Mac app in the notch: Claude Code and Codex sessions and limits, what got done, what this Mac is running, and subscriptions | `open topside/dist/Topside.app` |
-| <img src="lineup/docs/icon.png" width="44" alt=""><br>[Lineup](lineup/README.md) | A task list for Claude Code and Codex in the menu bar. It runs the tasks one by one, waits for usage limits, and stops when something needs me | `open lineup/dist/Lineup.app` |
+| <img src="topside/docs/icon.png" width="44" alt=""><br>[Topside](topside/README.md) | A Mac app in the notch: Claude Code and Codex sessions and limits, what got done and isn't pushed yet, what could go on tonight, what this Mac is running, and subscriptions | `open topside/dist/Topside.app` |
+| <img src="lineup/docs/icon.png" width="44" alt=""><br>[Lineup](lineup/README.md) | A task list for Claude Code and Codex in the menu bar. It runs the tasks one by one, waits for usage limits, and stops when something needs me. At night it goes on with what I ticked in Topside | `open lineup/dist/Lineup.app` |
 | <img src="pinpoint/docs/icon.png" width="44" alt=""><br>[Pinpoint](pinpoint/README.md) | Notes on web pages, in Chrome. Click a spot, type what should change, and hand all notes to Claude or Lineup with pictures | Control + Shift + N in Chrome, after `pinpoint/setup.sh` |
-| <img src="paperwork/docs/icon.png" width="44" alt=""><br>[Paperwork](paperwork/README.md) | Finds jobs and prepares applications, makes invoices from what I really worked on, and keeps my portfolio, resumes, LinkedIn text and GitHub profile in step | `open -a Paperwork`, after `paperwork/build.sh --install` |
+| <img src="paperwork/docs/icon.png" width="44" alt=""><br>[Paperwork](paperwork/README.md) | Finds jobs and prepares applications, makes invoices from what I really worked on, and keeps my portfolio, resumes, LinkedIn text and GitHub profile in step, also when a project has outgrown its text | `open -a Paperwork`, after `paperwork/build.sh --install` |
 
 If a tool isn't built yet, or its code has changed, run the build command in its README first.
 

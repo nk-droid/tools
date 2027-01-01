@@ -905,7 +905,6 @@ if let i = args.firstIndex(of: "--render"), i + 1 < args.count {
         if args.contains("--more") { model.openedProjects = ["storefront"]; model.showFolders = !args.contains("--cleanup") }
         if args.contains("--cleanup") { model.showCleanup = true; model.askStop = "l:builds:website:/website/node_modules" }
         if args.contains("--today") { model.tab = .today }
-        Metrics.maxList = args.contains("--tall") ? 1600 : Metrics.maxList
         if args.contains("--week") { model.tab = .today; model.span = .week; if args.contains("--more") { model.openedProjects = ["w:Claude:storefront"] } }
         if args.contains("--paper") { store.papers = [Paper(text: "Invoice 09 is due", page: "invoices", from: "")] + (args.contains("--several") ? [Paper(text: "x", page: "", from: "")] : []); model.selected = args.contains("--picked") ? Board.paperID : nil }
         if args.contains("--offer") { model.answersOn = false; model.offerHidden = false }

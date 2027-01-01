@@ -10,6 +10,8 @@ What each part does exactly, where it gets its data, and what it can't do. For a
 - [States](#states)
 - [What is left](#what-is-left) and [time left](#time-left)
 - [Weekly use](#weekly-use)
+- [Not pushed yet](#not-pushed-yet)
+- [Tonight](#tonight)
 - [Subscriptions](#subscriptions) and [the Google Cloud bill](#google-cloud-bill)
 - [Cleanup](#cleanup)
 - [Network speed](#network-speed)
@@ -37,7 +39,9 @@ When the board was opened with the pointer, typing still goes to the app in fron
 **Summary**
 
 - **Today and Yesterday:** What each project finished today or yesterday, and everything that waits on you. Each project shows its latest result. Click it to see all of them. A day ends at 5 in the morning. Runs under a minute are left out unless a project has nothing else.
+- **Not pushed yet:** Under Today, projects with commits that are only on this Mac. See [Not pushed yet](#not-pushed-yet).
 - **Week:** Which projects used the weekly limit, for each tool. Click a project to see its sessions. Clicking the limits on the Sessions page goes there too.
+- **Tonight:** What sessions left open that can be done while you sleep, and how last night went. See [Tonight](#tonight).
 
 **System**
 
@@ -59,10 +63,11 @@ Free trials, paid plans and cancelled ones in one list, with the last safe day t
 - **The disk is getting full:** once when less than 20 GB is free and once below 8 GB. The closed notch shows the free space too.
 - **Claude asks something:** see [Answering from the notch](#answering-from-the-notch).
 - **A trial or long plan is about to charge:** see [Subscriptions](#subscriptions).
+- **Something can go on tonight**, and **the night is over:** see [Tonight](#tonight).
 - **Google Cloud costs money:** see [Google Cloud bill](#google-cloud-bill). It goes with the alert for trials and plans in the gear menu.
 - **Paperwork has something:** once for each thing. What its searches in the evening found comes right after them, or when you are back that night, until 5 in the morning. A reminder with a time you chose comes at that time. The rest comes from 9 in the morning, together. **Open** goes to the right page.
 
-Alerts make no sound, show for 12 seconds (30 for prompts, subscriptions and Paperwork), and wait until someone is at the Mac. The gear menu turns each kind off, except for a snooze or a review. An alert is skipped if the board is open at that moment.
+Alerts make no sound, show for 12 seconds (30 for prompts, subscriptions, Paperwork and Tonight), and wait until someone is at the Mac. The gear menu turns each kind off, except for a snooze, a review or the end of a night. An alert is skipped if the board is open at that moment.
 
 ## Answering from the notch
 
@@ -134,6 +139,42 @@ Otherwise it comes from that session's own past runs that lasted longer than the
 ## Weekly use
 
 Each request in the tools' own files is weighed by its tokens and the model's price, and the used part of the weekly limit is split by those weights. It is an estimate: the tools don't publish how they count. Use on other computers or on claude.ai isn't in those files, so it is spread over the projects shown.
+
+## Not pushed yet
+
+Topside looks for git projects in the folders under your home folder that hold projects with an open session, 5 levels deep. The list of projects is made again after 10 minutes, and their state is read while the page is open.
+
+- **What counts:** commits on the branch that is checked out and that aren't on the server as of the last fetch or push. Commits on other branches aren't listed. Topside doesn't fetch by itself.
+- **The list:** up to five projects with a commit in the last 30 days. The rest is behind one line. Click a row to see what was found, the commits, and how many files aren't committed.
+- **Only on this Mac:** the project has no server to push to.
+- **GitHub has 3 newer:** pull those first. There is no button for it, because the two may not fit together.
+
+**The check** goes through everything the commits add, one commit at a time, so a key that was taken out again later is still found. It stops at:
+
+- private keys, and tokens of AWS, GitHub, GitLab, AI services, Google, Slack, Stripe, SendGrid, npm, Hugging Face and Telegram
+- a database address with a password in it, unless the database is on this Mac
+- files that usually hold passwords or keys, such as `.env`
+- files over 100 MB, which GitHub refuses
+- your phone number, PAN, bank account number and address, if they are filled in in [Paperwork](../../paperwork/README.md)
+
+These only get a line in the open row: something that looks like a password, a Google API key (fine in a website for Firebase), files over 50 MB, middle dots between words, and an AI tool named as author.
+
+Topside says what it found and where, never the key itself. Nothing of this leaves the Mac. It knows these kinds only, so finding nothing isn't proof that there is nothing.
+
+**The push** sends the newest commit that was checked, to the branch with the same name. Commits made after the check stay for the next time. It never forces, and a check of the project's own before a push still runs. git uses the login it already has, and can't ask for a password here. For a new branch, it is set to follow the one on the server afterwards.
+
+## Tonight
+
+**What is listed:** sessions that stopped within the last day, also closed ones, without those you removed or snoozed. For each, a small model of the session's own tool reads the end of its log, the same part as for [What is left](#what-is-left), and sorts what is open into two kinds: what can be done without you, and what is for you. Pushing, publishing, deploying, sending, deleting for good, spending, logging in, anything on a server, and real choices are for you. Nothing is ticked at first. Passing over the page uses nothing: reading starts after a second.
+
+**Start** makes one task in [Lineup](../../lineup/README.md) out of each session with something ticked. The task has what you ticked, the end of the log, and these rules: change files only in that project, take the way you would recommend and write it down, run the tests, commit only where that is usual and only on this Mac, and end with what is done, what isn't and what is for you. It runs in the project's folder, which is where the session changed files, or else where it was started.
+
+- Claude works in auto mode, where its own check looks at each command. On top, `git push`, `gh` and publishing to npm are blocked. Codex stays in its sandbox, without network.
+- Lineup runs them one after the other, also when its list is paused, and waits for a limit that is used up. See [Tasks for the night](../../lineup/docs/details.md#tasks-for-the-night).
+- If Lineup isn't open, Topside opens it. It only shows in the menu bar.
+- The Mac stays awake while tasks are left. Closing the lid still puts it to sleep.
+
+**The notes:** once an evening Topside asks whether something should go on, at 3 AM unless you chose another hour or **Never** in the gear menu. It does so only if someone is at the Mac, and up to three hours later. For that it reads the sessions once. When everything has ended, or at 8 in the morning, another note says how it went. The results stay on the page until 8 in the evening. To stop, answer or open a task, go to Lineup.
 
 ## Subscriptions
 
@@ -253,12 +294,13 @@ Both are in megabits a second (Mbps), like internet plans. Divide by 8 for megab
 | The line about Paperwork | `needs.json`, which [Paperwork](../../paperwork/docs/details.md#reminders) writes | The same file |
 | Limits | Saved copy in `~/.claude.json` | Session files and Codex itself |
 | What a session changed | `~/.claude/projects` and git | `~/.codex/sessions` and git |
+| Tasks of the night | The tasks in `~/Library/Application Support/Lineup` | The same |
 
 Limits go out of date, so the app asks each tool for current ones: once at the start, every 2 minutes while the board is open, and every 10 minutes while that tool is working or has a session waiting for usage. In that case it also asks right after a reset. This runs a short `claude` or `codex` process that calls no model and starts no session. If it fails, the board shows how old the numbers are.
 
 "May run out in" assumes the rest of the window goes like the part so far. It shows only when that would be before the reset.
 
-The app makes no network requests, except for the speed test you start yourself, and never sees a login. The tools use their own. A review goes through `claude` or `codex`, and the Google Cloud bill through `gcloud` and `bq`.
+The app makes no network requests, except for the speed test and the pushes you start yourself, and never sees a login. The tools use their own. A review goes through `claude` or `codex`, and the Google Cloud bill through `gcloud` and `bq`.
 
 ## Known gaps
 
@@ -268,6 +310,7 @@ The app makes no network requests, except for the speed test you start yourself,
 - Folder sizes are measured when the System page opens and are older than 12 hours. That takes a few minutes at low priority. Caches are npm, uv, pip, pnpm, Gradle, Homebrew, Playwright, CocoaPods and Xcode builds.
 - Commands older than 3 hours are treated as servers and left out, and so are monitors that never give up.
 - What is left was only measured for Claude sessions. When Codex runs commands through scripts, its log doesn't say what they were for, so there is less to go by.
+- What could go on tonight is the opinion of a small model, so read a line before you tick it.
 - A review needs git. It can include changes that another session made in the same project on the same day.
 - All of this relies on the tools' own files, which may change in an update.
 
@@ -275,7 +318,7 @@ The app makes no network requests, except for the speed test you start yourself,
 
 ### What the board would show
 
-`Topside --dump` prints what the board would show. Add `--ask` for current limits, `--week` for weekly use, `--cleanup` for what cleanup would offer, `--changes` for what a review of each session would read, or `--bill` to look for the Google Cloud export. None of them change anything. `--review` with the start of a session's id asks for a real review, which uses some of the other tool's limit. `--pending` with one asks what is left there, and `--text` only shows what would be sent.
+`Topside --dump` prints what the board would show. Add `--ask` for current limits, `--week` for weekly use, `--cleanup` for what cleanup would offer, `--changes` for what a review of each session would read, `--push` for commits that aren't pushed and what the check finds in them, or `--bill` to look for the Google Cloud export. None of them change anything. `--push --dry` with the name of a project also asks the server whether a push would work, without sending anything. `--night` lists what could go on tonight, which asks the small model about each session, and starts nothing. `--review` with the start of a session's id asks for a real review, which uses some of the other tool's limit. `--pending` with one asks what is left there, and `--text` only shows what would be sent.
 
 ### Pictures
 
@@ -285,11 +328,13 @@ The app makes no network requests, except for the speed test you start yourself,
 |---|---|
 | Sessions | `--pending` with `--opened`, `--prompts`, `--several`, `--long`, `--offer`, `--codex`, `--idle`, `--away` with `--times` or `--back`, `--review` with `--picked`, `--small` for the closed notch |
 | `--today`, `--week` | `--more` opens a project |
+| `--push`, commits on the Summary page | `--more`, `--asks` |
+| `--night`, Tonight | `--none`, `--running`, `--over` with `--more`, `--battery`, `--problem`, `--missing`, `--empty`, `--only` |
 | `--mac`, the System page | `--testing`, `--untested`, `--cleanup`, `--many` for a long list, `--moved`, `--more` |
 | `--subscriptions` | `--trials`, `--paid`, `--free`, `--tech`, `--entertainment`, `--more`, `--login`, `--empty`, `--cloud` with `--most`, `--over`, `--ask` or `--off`, `--list file.json` for another list, `--opened` with the start of a name |
 | `--subscriptions --form` | `--paid`, `--upi`, `--free`, `--projects`, `--edit`, `--wrong` |
 
-`--notice` draws a note instead, and `--notice --paper` one from Paperwork (`--work` for hours). `--room 1400` helps if the picture is cut off, and `--plain` leaves out the gray around it.
+`--notice` draws a note instead, `--notice --paper` one from Paperwork (`--work` for hours), and `--notice --night` one about tonight (`--over` for the morning). `--room 1400` helps if the picture is cut off, and `--plain` leaves out the gray around it.
 
 ### The running app
 
