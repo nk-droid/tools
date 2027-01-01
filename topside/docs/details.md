@@ -29,12 +29,12 @@ When the board was opened with the pointer, typing still goes to the app in fron
 
 **Sessions**
 
-- **The list:** Limits at the top, then sessions by state. Click a row to go to its window. Idle sessions stay folded into one line. When there are too many sessions to fit, what is left goes first, then working rows shrink to one line, then agents are only counted, and after that the list scrolls.
+- **The list:** Limits at the top, then sessions by state. Click a row to go to its window. For Antigravity, see [Antigravity](#antigravity). Idle sessions stay folded into one line. When there are too many sessions to fit, what is left goes first, then working rows shrink to one line, then agents are only counted, and after that the list scrolls.
 - **Answering:** When Claude asks for permission, the row shows the exact command or change with Allow and Deny. When it asks a question, the row shows the choices. A note drops out of the notch too. See [Answering from the notch](#answering-from-the-notch).
 - **Snooze and Remove:** Point at a session that needs you to take it off the list, for a while or until it does something new. See [Snooze and remove](#snooze-and-remove).
 - **What is left:** Under a session at work is what it still has to do and what waits for you, and **Pending** shows all of it, also for a session that stopped. See [What is left](#what-is-left).
 - **Review:** Point at a session that stopped to have the other tool look at what it changed. See [Second opinion](#second-opinion).
-- **Background work:** Agents, commands and monitors a session started are listed under it, with what each Claude agent is doing right now. A session that is only waiting for them counts as working, and is done when they are.
+- **Background work:** Agents, commands and monitors a session started are listed under it, with what each Claude and Antigravity agent is doing right now. A session that is only waiting for them counts as working, and is done when they are.
 
 **Summary**
 
@@ -78,11 +78,11 @@ Choose Turn on on the Sessions page, or "Answer Claude's prompts here" in the ge
 - A command that is too long to show in full, or has hidden characters, can't be allowed from the notch, only denied or opened.
 - For the first 0.7 seconds after the board opens or a prompt arrives, answers are ignored, so a click or key meant for something else can't allow anything.
 - **Replies and Continue aren't possible.** Claude Code marks text that comes in from outside as not written by the user, and Claude rightly doesn't treat it as a yes. Click the row to go to the window instead.
-- Codex prompts can't be answered here.
+- Codex and Antigravity prompts can't be answered here.
 
 ## Snooze and remove
 
-Both are on every session under Needs you, and under Waiting on you on the Summary page. They only change what Topside shows. Nothing is sent to Claude or Codex, and a prompt keeps waiting in its own window.
+Both are on every session under Needs you, and under Waiting on you on the Summary page. They only change what Topside shows. Nothing is sent to Claude, Codex or Antigravity, and a prompt keeps waiting in its own window.
 
 - **Remove** takes the session off the list until it does something new, such as asking another question. Closing it and opening it again isn't something new.
 - **Snooze** hides it for 1 hour, 3 hours or until tomorrow at 9 in the morning. Late at night, before 5, that is the same morning. Then it is back for a day, with a note. If it does something new before that, it is back right away.
@@ -94,7 +94,7 @@ With the keyboard: S and then 1, 2 or 3 to snooze, R to remove, P to put back. S
 
 ## Second opinion
 
-**Review** is on every session that stopped. Codex reviews what Claude did, and Claude reviews what Codex did. The result shows under the session: no problems, or a line for each one. Point at a line to read when it goes wrong, and click it to open the file at that line in VS Code. **Copy and open** copies all of them with a short request to check and fix them, and opens the session, so you can paste it there.
+**Review** is on every session that stopped. Codex reviews what Claude did, and Claude reviews what Codex and Antigravity did. The result shows under the session: no problems, or a line for each one. Point at a line to read when it goes wrong, and click it to open the file at that line in VS Code. **Copy and open** copies all of them with a short request to check and fix them, and opens the session, so you can paste it there.
 
 - **What it reads:** the changes that aren't committed yet, in the project where the session edited the most. If its work is committed, it reads everything from the last day the session worked, which starts at 5 in the morning. Files the session edited come first, then the newest. Other changes from the same time are included too, because a session can also change files with commands.
 - **What it leaves out:** files that usually hold passwords or keys, such as `.env`, `.pem` and credentials files, and files that a program wrote, such as lock files and pictures. Changes that are too long are only named, and the reviewer looks into the ones that matter. At most 40 files are looked at. It is told not to open files with passwords, and Claude is also blocked from opening the usual ones.
@@ -107,7 +107,7 @@ With the keyboard: S and then 1, 2 or 3 to snooze, R to remove, P to put back. S
 
 | State | Meaning |
 |---|---|
-| Needs you | In the last day: asked a question, asked for permission or an answer (Claude only), ran out of usage or stopped with an error |
+| Needs you | In the last day: asked a question, asked for permission or an answer (not for Codex), ran out of usage or stopped with an error |
 | Working | Running now, or waiting for agents, commands or monitors it started |
 | Just finished | Stopped within the last hour |
 | Idle | Everything else |
@@ -127,6 +127,18 @@ A small model reads the end of the session's log and says three things: what is 
 - **What it costs:** a check takes 6 to 10 seconds and a very small part of the 5-hour limit. It isn't done by itself when less than 6% of a limit is left. Codex uses more, about 13,000 tokens, so it only runs when you ask.
 - It can be wrong or miss something, because it only knows what the log says. The session itself knows best.
 - **Check what is left by itself**, in the gear menu, turns off the first row of the table.
+
+It isn't there for Antigravity sessions.
+
+## Antigravity
+
+Conversations of the Antigravity app, its editor (Antigravity IDE) and its command-line tool `agy` are on the board together, like sessions of the other tools.
+
+- **Which ones show:** those that did something in the last day, while Antigravity runs, also in the background. It doesn't say which conversations are open, so they can't go away when you close them. Agents are listed under the conversation that started them.
+- **Click** brings the app to the front, or opens the project's folder in the editor. Antigravity has no link to one conversation.
+- **Limits:** Gemini models have a 5-hour and a weekly limit, and Claude and GPT models in Antigravity have two of their own. The second pair gets a line once any of it is used. A session that ran out is checked against the pair its model uses. **Week** counts only Gemini models.
+- **Not there:** answering prompts, **Pending** and **Tonight**.
+- **Updates:** asking for the limits would also make `agy` look for a newer version of itself and install it. Topside turns that off for its own question.
 
 ## Time left
 
@@ -283,20 +295,20 @@ Both are in megabits a second (Mbps), like internet plans. Divide by 8 for megab
 
 ## Where the data comes from
 
-| | Claude Code | Codex |
-|---|---|---|
-| Open sessions | `~/.claude/sessions` | Lock files held by running Codex programs |
-| Activity and past runs | `~/.claude/projects` | `~/.codex/sessions` |
-| Permission prompts, errors | `~/.claude/session-manager` log | Session file (errors only) |
-| Prompts to answer | A hook, if turned on | Not available |
-| Weekly use | `~/.claude/projects` | `~/.codex/sessions` |
-| Subscriptions | The list described above | The same list |
-| The line about Paperwork | `needs.json`, which [Paperwork](../../paperwork/docs/details.md#reminders) writes | The same file |
-| Limits | Saved copy in `~/.claude.json` | Session files and Codex itself |
-| What a session changed | `~/.claude/projects` and git | `~/.codex/sessions` and git |
-| Tasks of the night | The tasks in `~/Library/Application Support/Lineup` | The same |
+| | Claude Code | Codex | Antigravity |
+|---|---|---|---|
+| Open sessions | `~/.claude/sessions` | Lock files held by running Codex programs | `conversations` in `~/.gemini/antigravity`, `antigravity-ide` and `antigravity-cli` |
+| Activity and past runs | `~/.claude/projects` | `~/.codex/sessions` | The same databases |
+| Permission prompts, errors | `~/.claude/session-manager` log | Session file (errors only) | The same databases |
+| Prompts to answer | A hook, if turned on | Not available | Not available |
+| Weekly use | `~/.claude/projects` | `~/.codex/sessions` | The same databases |
+| Subscriptions | The list described above | The same list | The same list |
+| The line about Paperwork | `needs.json`, which [Paperwork](../../paperwork/docs/details.md#reminders) writes | The same file | The same file |
+| Limits | Saved copy in `~/.claude.json` | Session files and Codex itself | `agy usage` |
+| What a session changed | `~/.claude/projects` and git | `~/.codex/sessions` and git | The same databases and git |
+| Tasks of the night | The tasks in `~/Library/Application Support/Lineup` | The same | Not available |
 
-Limits go out of date, so the app asks each tool for current ones: once at the start, every 2 minutes while the board is open, and every 10 minutes while that tool is working or has a session waiting for usage. In that case it also asks right after a reset. This runs a short `claude` or `codex` process that calls no model and starts no session. If it fails, the board shows how old the numbers are.
+Limits go out of date, so the app asks each tool for current ones: once at the start, every 2 minutes while the board is open, and every 10 minutes while that tool is working or has a session waiting for usage. In that case it also asks right after a reset. This runs a short `claude`, `codex` or `agy` process that calls no model and starts no session. If it fails, the board shows how old the numbers are.
 
 "May run out in" assumes the rest of the window goes like the part so far. It shows only when that would be before the reset.
 
@@ -313,6 +325,8 @@ The app makes no network requests, except for the speed test and the pushes you 
 - What could go on tonight is the opinion of a small model, so read a line before you tick it.
 - A review needs git. It can include changes that another session made in the same project on the same day.
 - All of this relies on the tools' own files, which may change in an update.
+- Antigravity was only tried on conversations that were over and on made-up ones. What a running one looks like comes from the format of its files.
+- When nothing in its file changed for half an hour, or Antigravity was restarted, a conversation that was at work counts as stopped.
 
 ## Checking it
 
@@ -326,7 +340,7 @@ The app makes no network requests, except for the speed test and the pushes you 
 
 | Page | Options |
 |---|---|
-| Sessions | `--pending` with `--opened`, `--prompts`, `--several`, `--long`, `--offer`, `--codex`, `--idle`, `--away` with `--times` or `--back`, `--review` with `--picked`, `--small` for the closed notch |
+| Sessions | `--pending` with `--opened`, `--prompts`, `--several`, `--long`, `--offer`, `--codex`, `--antigravity`, `--other` for the limits of its other models, `--idle`, `--away` with `--times` or `--back`, `--review` with `--picked`, `--small` for the closed notch |
 | `--today`, `--week` | `--more` opens a project |
 | `--push`, commits on the Summary page | `--more`, `--asks` |
 | `--night`, Tonight | `--none`, `--running` with `--started`, `--over` with `--more`, `--battery`, `--problem`, `--missing`, `--empty`, `--only` |

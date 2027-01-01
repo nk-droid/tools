@@ -2,7 +2,7 @@
 
 # Topside
 
-**A small Mac app in the notch for the things worth a quick look.** Point at the notch to see your Claude Code and Codex sessions, what got done, what this Mac is running, and what your subscriptions cost.
+**A small Mac app in the notch for the things worth a quick look.** Point at the notch to see your Claude Code, Codex and Antigravity sessions, what got done, what this Mac is running, and what your subscriptions cost.
 
 ![A tour of the four pages: sessions, a speed test and a cleanup, subscriptions with the Google Cloud credit and a new trial, the week, and a push. Then three tasks go on overnight, and the notch says in the morning how they went](docs/topside.gif)
 
@@ -30,7 +30,7 @@ It needs Apple's command line tools (`xcode-select --install`), and has only bee
 
 ## Use it
 
-![A command is allowed from the notch and a note says that a session is done. On the board a question is answered, what is left is opened, Codex reviews what Claude changed, and a session is snoozed](docs/sessions.gif)
+![A command is allowed from the notch and a note says that a session is done. On the board a question is answered, what is left is opened, Codex reviews what Claude changed, a session is snoozed, and the list shows only Codex and then only Antigravity](docs/sessions.gif)
 
 **Closed**, the notch shows how many sessions are working on the left. On the right it shows the most pressing thing: a trial to cancel today, sessions that need you, a limit or disk that is nearly used up, or what just finished. With nothing going on, only the notch shows.
 
@@ -103,11 +103,11 @@ Alerts wait until someone is at the Mac. Each kind can be turned off in the gear
 
 ## Your data
 
-- Topside reads the files Claude Code and Codex already keep on this Mac, and never sees a login.
-- It makes no network requests of its own, except for the speed test and the pushes you start yourself. For current limits it asks the `claude` and `codex` programs, which use their own login.
-- To say what is left, it sends the end of a session's log to the tool that session runs in, so to a company that has seen it already: your messages, what was said, and what each step was for. Never commands, what they printed, or files. For Claude sessions at work it does this by itself while the board is open. **Check what is left by itself** in the gear menu turns that off.
+- Topside reads the files Claude Code, Codex and Antigravity already keep on this Mac, and never sees a login.
+- It makes no network requests of its own, except for the speed test and the pushes you start yourself. For current limits it asks the `claude`, `codex` and `agy` programs, which use their own login.
+- To say what is left, it sends the end of a session's log to the tool that session runs in, so to a company that has seen it already (not for Antigravity): your messages, what was said, and what each step was for. Never commands, what they printed, or files. For Claude sessions at work it does this by itself while the board is open. **Check what is left by itself** in the gear menu turns that off.
 - For **Tonight** it sends the same, once for each session that stopped within a day: when you open that page, and once in the evening for the note. Choose **Never** under **Ask what goes on at night** in the gear menu to turn the evening one off.
-- A review you ask for sends that session's changes to the other tool, so to OpenAI or Anthropic. Files that usually hold passwords or keys are left out of what is sent.
+- A review you ask for sends that session's changes to the other tool, so to OpenAI or Anthropic. Claude reviews what Antigravity did. Files that usually hold passwords or keys are left out of what is sent.
 - The Google Cloud bill is read with Google's own `gcloud` and `bq` programs, only after you click Show spending.
 - Your subscriptions are in `~/Library/Application Support/Topside/subscriptions.json`. Card numbers are cut down to their last 4 digits.
 - Nothing is stopped, moved, pushed, started or allowed without a click or a key press.
