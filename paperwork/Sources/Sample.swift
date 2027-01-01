@@ -206,7 +206,7 @@ enum Sample {
 
     """
     static func has(_ p: Place) -> Bool { p.path.hasPrefix("/sample/") }
-    /// The whole page around the made-up resume.
+    /// The whole page around the made-up resume, with a job and a degree in it.
     static func paper(_ t: String) -> String {
         #"""
         \documentclass[a4paper,11pt]{article}
@@ -215,16 +215,21 @@ enum Sample {
         \usepackage[hidelinks]{hyperref}
         \pagestyle{empty}
         \setlength{\parindent}{0pt}
+        \renewcommand{\section}[1]{\par\vspace{9pt}{\large\textbf{\MakeUppercase{#1}}}\par\vspace{-8pt}\rule{\textwidth}{0.4pt}\par}
+        \newcommand{\job}[4]{\item \textbf{#1} \hfill #2 \\ \textit{#3} \hfill \textit{#4}}
         \newcommand{\resumeItem}[1]{\item{#1}}
         \newcommand{\resumeProjectHeading}[2]{\item {#1} \hfill \textit{#2}}
-        \newcommand{\resumeSubHeadingListStart}{\begin{itemize}[leftmargin=0in, label={}]\item[]}
+        \newcommand{\resumeSubHeadingListStart}{\begin{itemize}[leftmargin=0in, label={}, topsep=0pt, itemsep=4pt]}
         \newcommand{\resumeSubHeadingListEnd}{\end{itemize}}
-        \newcommand{\resumeItemListStart}{\begin{itemize}}
+        \newcommand{\resumeItemListStart}{\begin{itemize}[leftmargin=14pt, label=\textbullet, topsep=1pt, itemsep=0pt]}
         \newcommand{\resumeItemListEnd}{\end{itemize}}
         \begin{document}
-        \begin{center}{\LARGE \textbf{ASHA RAO}} \\[4pt] {\small Mysuru, India $|$ asha@example.com $|$ github.com/example}\end{center}
+        \begin{center}{\LARGE \textbf{ASHA RAO}} \\[4pt] {\small Frontend Engineer $|$ Maps and Canvas $|$ Accessible Design} \\[2pt] {\small Mysuru, India $|$ asha@example.com $|$ github.com/example}\end{center}
+        \section{Skills}
+        \textbf{Languages:} TypeScript, JavaScript, HTML, CSS \\ \textbf{Drawing:} Canvas, SVG, map tiles \\ \textbf{Also:} Screen readers, keyboard use, slow networks
 
-        """# + "\n" + t + "\n\\end{document}\n"
+        """# + "\n" + t.replacingOccurrences(of: "  {Engineer}{Oct 2024 -- Present}", with: #"\job{Fernbank Studio}{Mysuru, India}{Engineer}{Oct 2024 -- Present}"# + "\n" + #"\resumeItemListStart\resumeItem{Built shop pages that stay quick on an old phone.}\resumeItem{Made every form work with a keyboard and a screen reader.}\resumeItemListEnd"#)
+            .replacingOccurrences(of: #"(\\section\{Education\}\s*\\resumeSubHeadingListStart)"#, with: "$1\n\\\\job{Lakeside College of Design}{Mysuru, India}{Interaction Design}{2020 -- 2024}", options: .regularExpression) + "\n\\end{document}\n"
     }
     @MainActor private static var papers: [String: Data] = [:]
     @MainActor static func pdf(_ t: String) -> Data? { if let d = papers[t] { return d }; if case .success(let d) = Resume.build(paper(t), name: "a.tex") { papers[t] = d; return d }; return nil }
