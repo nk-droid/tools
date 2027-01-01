@@ -391,7 +391,28 @@ let one = text(launch(["add", "--in", temp + "/link/../cli", "--with", "claude",
 check(one.contains(#""state":"waiting""#) && one.hasSuffix("}\n") && Command.status(place: cpl).contains("\"waiting\":13"), "without the app, a task is saved for later")
 let e3 = engine(cpl); _ = wait(6) { e3.open() }; let wf = e3.job(oneID); check(wf?.text == "Look at \(cpl.attachments(oneID))/a.txt." && get(cpl.attachments(oneID) + "/a.txt") == "1" && wf?.folder == cfo && wf.map { try! e3.arguments($0).contains(cpl.attachments(oneID)) } == true, "attached files are copied and the text points to the copy"); e3.close()
 func refused(_ a: [String], _ input: String = "x") -> Bool { let r = launch(["add"] + a, home: cpl.root, input: input), t = text(r); return r.0.terminationStatus == 1 && t.split(separator: "\n").count == 1 && !t.hasPrefix("{") }
-check(refused(["--in", home, "--with", "claude"]) && refused(["--in", "/none", "--with", "claude"]) && refused(["--in", cfo, "--with", "x"]) && refused(["--in", cfo, "--with", "claude"], " ") && refused(["--in", "cli", "--with", "claude"]) && refused(["--in", cfo, "--with", "claude", "--file", "/none"]) && refused(["--auto"]) && refused(["--in", cfo, "--with", "claude", "--attach", "/none"]) && refused(["--in", temp + "/homelink", "--with", "claude"]), "wrong adds end with one plain sentence")
+check(refused(["--in", home, "--with", "claude"]) && refused(["--in", "/none", "--with", "claude"]) && refused(["--in", cfo, "--with", "x"]) && refused(["--in", cfo, "--with", "claude"], " ") && refused(["--in", "cli", "--with", "claude"]) && refused(["--in", cfo, "--with", "claude", "--file", "/none"]) && refused(["--auto"]) && refused(["--in", cfo, "--with", "claude", "--may", "anything"]) && refused(["--in", cfo, "--with", "claude", "--attach", "/none"]) && refused(["--in", temp + "/homelink", "--with", "claude"]), "wrong adds end with one plain sentence")
+do {        // tasks for the night
+    let np = newPlace(), a = newFolder("night-a"), b = newFolder("night-b"), ne = engine(np); var told: [String] = [], over = 0
+    ne.needsOwner = { _ in told.append("") }; ne.listFinished = { _, _ in over += 1 }; _ = ne.open()
+    let plain = ne.add("OK by day", folder: a, provider: .claude, permission: .careful)
+    func night(_ t: String, _ f: String, _ more: [String] = []) -> String { object(Data(text(launch(["add", "--in", f, "--with", "claude", "--title", t, "--tonight"] + more, home: np.root, input: t)).utf8))?["id"] as? String ?? "" }
+    let one = night("REFUSE at night", b, ["--may", "auto"]), two = night("OK at night", b)
+    check(plain == nil && wait { ne.job(one)?.state == .needsYou && ne.job(two)?.state == .done }, "tasks for the night start although the list is paused, in a folder that was never allowed, and one that needs you holds up no other")
+    let args = runs(b).compactMap { $0["args"] as? [String] }, none = args[0].firstIndex(of: "--disallowedTools").map { args[0][$0 + 1] } ?? ""
+    check(args.count == 2 && args.allSatisfy { $0.contains("--disallowedTools") } && none.contains("Bash(git push *),Bash(gh *)") && args[0].contains("auto") && args[1].contains("acceptEdits"), "they can't push, and do only as much as was said")
+    put("REFUSE", b + "/word"); ne.allow(one); check(wait { ne.job(one)?.state == .done } && ne.job(one)?.result == "Pushed." && (runs(b).last?["args"] as? [String])?.contains("--disallowedTools") == false, "until you allow it yourself")
+    check(ne.jobs[0].state == .waiting && !fm.fileExists(atPath: a + "/runs.log") && !ne.settings.started && ne.settings.allowed == [a] && over == 0 && !ne.isOn, "the rest of the list stays paused, and the folder is only fine for those")
+    check(wait(3) { !ne.isAwake }, "then the Mac may sleep")
+    ne.setStarted(false); let three = night("SLOW 6 at night", b); _ = wait { ne.job(three)?.state == .running }; let four = night("OK later", b); _ = wait(3) { ne.job(four) != nil }
+    check(ne.isOn && ne.isAwake && ne.status.text == "Working on SLOW 6 at night", "while they run, the switch says Pause")
+    ne.setStarted(false); check(!ne.isOn && ne.status.text == "Paused, finishing SLOW 6 at night", "and it pauses them too"); ne.stop(); _ = wait { ne.job(three)?.state == .needsYou }; _ = wait(1) { false }
+    check(ne.job(four)?.state == .waiting && !ne.isAwake && ne.status.text == "Paused, 2 tasks waiting", "nothing new starts then")
+    let again = Place.load(Job.self, np.file(four, "task.json")); check(again?.tonight == true && again?.held == true, "which is remembered")
+    ne.setStarted(true); check(wait { ne.job(four)?.state == .done && ne.jobs[0].state == .done } && over == 1, "Start lets everything go on"); ne.close()
+    var w = job("w", 1, .waiting, "/a", .claude) { $0.tonight = true; $0.limited = true; $0.note = "x"; $0.notBefore = now.addingTimeInterval(3600) }
+    check(status([w], started: false, holds: [:], now: now).text.hasPrefix("Waiting for your Claude limit"), "a limit at night is waited for"); w.held = true; check(status([w], started: false, holds: [:], now: now).kind == .paused, "unless it is paused")
+}
 put("junk", cpl.inbox + "/junk"); let e4 = engine(newPlace()); check(cpl.takeInbox().isEmpty && cpl.names(cpl.inbox).isEmpty, "junk in the inbox is moved out of the way"); e4.close()
 put("[]", temp + "/codex-cache"); check(Tools.newest([fakes + "/fake-codex.py", "/none"], path: "/usr/bin:/bin", cache: temp + "/codex-cache") == fakes + "/fake-codex.py" && get(temp + "/codex-cache").contains("0.180.0"), "the newest Codex is found and its version kept")
 check(Tools.loginPath().contains("/usr/bin"), "the PATH of a login shell")

@@ -62,6 +62,8 @@ final class Engine: ObservableObject {
         jobs = sorted(j); settings = s; self.holds = holds; self.activity = activity; self.damaged = damaged; refreshStatus()
     }
 
+    /// Something runs or will: the list is started, or tasks for the night are on it.
+    var isOn: Bool { settings.started || jobs.contains { ($0.state == .waiting || $0.state == .running) && $0.mayRun(false) } }
     var running: Job? { jobs.first { $0.state == .running } }
     func job(_ id: String) -> Job? { jobs.first { $0.id == id } }
 
@@ -114,9 +116,11 @@ final class Engine: ObservableObject {
 
     /// A task may only wait for its turn in a folder that is allowed.
     private func check(_ id: String) {
-        guard let j = job(id), j.state == .waiting, !settings.allowed.contains(j.folder) else { return }
+        guard let j = job(id), j.state == .waiting, !isAllowed(j) else { return }
         change(id) { $0.state = .needsYou; $0.problem = .folder; $0.note = "Wants to work in \(shortPath(j.folder))" }
     }
+
+    private func isAllowed(_ j: Job) -> Bool { j.tonight || settings.allowed.contains(j.folder) }
 
     func allowFolder(_ path: String) {
         guard let real = FolderRule.real(path), FolderRule.problem(real) == nil else { return }
@@ -130,7 +134,11 @@ final class Engine: ObservableObject {
         refreshStatus()
     }
 
-    func setStarted(_ on: Bool) { set { $0.started = on }; if on { ranSince = 0 }; refreshStatus() }
+    /// Pause also counts for the night, and Start lets go of it again.
+    func setStarted(_ on: Bool) {
+        for j in jobs where j.tonight && (j.state == .waiting || j.state == .running) { change(j.id) { $0.held = !on } }
+        set { $0.started = on }; if on { ranSince = 0 }; refreshStatus()
+    }
     func carryOn(_ id: String) { change(id) { if $0.state == .needsYou || $0.state == .done { $0.carryOn() } }; check(id); tick() }
     func allow(_ id: String) { change(id) { if $0.state == .needsYou || $0.state == .done { $0.allowAndCarryOn() } }; check(id); tick() }
     func skip(_ id: String) { change(id) { $0.skip(Date()) }; tick() }
@@ -156,8 +164,13 @@ final class Engine: ObservableObject {
     func tick() {
         let new = place.takeInbox()
         if !new.isEmpty { take(new); return }
-        if let r = running { stayAwake(true); watch(r) } else { stayAwake(false); startNext() }
+        if let r = running { stayAwake(true); watch(r) } else { stayAwake(nightGoesOn()); startNext() }
         refreshStatus()
+    }
+
+    /// A task for the night is still to come, also when it waits a few hours for a limit. Asleep, the Mac would never get to it.
+    private func nightGoesOn(_ now: Date = Date()) -> Bool {
+        jobs.contains { j in j.state == .waiting && j.tonight && !j.held && max(j.notBefore ?? now, holds[j.provider] ?? now).timeIntervalSince(now) < 8 * 3600 }
     }
 
     private func refreshStatus() {
@@ -170,10 +183,10 @@ final class Engine: ObservableObject {
     private struct Ready { var program: String?, limits: Limits?, before: GitState? }
 
     private func startNext() {
-        guard settings.started, !preparing, !wrapping, let path = searchPath else { return }
+        guard isOn, !preparing, !wrapping, let path = searchPath else { return }
         let now = Date()
         holds = holds.filter { $0.value > now }
-        guard let j = nextJob(jobs, holds: holds, now: now) else {
+        guard let j = nextJob(jobs, started: settings.started, holds: holds, now: now) else {
             if ranSince > 0, !jobs.contains(where: { $0.state == .waiting }) {
                 let needs = jobs.filter { $0.state == .needsYou }.count, done = ranSince
                 ranSince = 0
@@ -185,7 +198,7 @@ final class Engine: ObservableObject {
             return fail(j, FolderRule.real(j.folder) == nil ? "The folder \(shortPath(j.folder)) is gone" : "The folder \(shortPath(j.folder)) now leads somewhere else")
         }
         if let p = FolderRule.problem(j.folder) { return fail(j, p) }
-        guard settings.allowed.contains(j.folder) else { return check(j.id) }
+        guard isAllowed(j) else { return check(j.id) }
 
         preparing = true
         let known = limits[j.provider].flatMap { now.timeIntervalSince($0.asOf) < timing.limitsAge ? $0 : nil }
@@ -205,7 +218,7 @@ final class Engine: ObservableObject {
 
     private func launch(_ id: String, _ r: Ready, _ path: String) {
         // The owner may have changed something in the meantime.
-        guard settings.started, running == nil, let j = job(id), j.state == .waiting, settings.allowed.contains(j.folder), blocker(of: j, in: jobs) == nil else { return refreshStatus() }
+        guard running == nil, let j = job(id), j.state == .waiting, j.mayRun(settings.started), isAllowed(j), blocker(of: j, in: jobs) == nil else { return refreshStatus() }
         guard let program = r.program else { return fail(j, "\(j.provider.name) isn't installed, or Lineup can't find it") }
         let now = Date()
         if let l = r.limits {
@@ -232,12 +245,17 @@ final class Engine: ObservableObject {
         tick()
     }
 
+    /// What leaves the Mac waits until someone is there. The task says the same in words. Gone once the owner allowed something: that
+    /// may be the push itself, and this list would win over it.
+    static let notAtNight = ["git push", "gh", "npm publish", "pnpm publish", "yarn publish"].map { "Bash(\($0) *)" } + ["Bash(git push)"]
+
     /// Never anything stronger than these: no arguments that skip permissions exist in this app.
     func arguments(_ j: Job) throws -> [String] {
         switch j.provider {
         case .claude:
             var a = ["-p", "--permission-mode", j.permission == .auto ? "auto" : "acceptEdits", "--permission-prompts", "none", "--output-format", "stream-json", "--verbose"]
             a += j.next != nil ? ["--resume", j.session ?? ""] : ["--session-id", j.session ?? ""]
+            if j.tonight, j.allowed.isEmpty { a += ["--disallowedTools", Self.notAtNight.joined(separator: ",")] }
             if j.attached { a += ["--add-dir", place.attachments(j.id)] }
             if !j.allowed.isEmpty { a += ["--settings", try AllowCheck.prepare(j, place: place, binary: binary)] }
             return a + (extra[.claude] ?? [])
@@ -321,7 +339,7 @@ final class Engine: ObservableObject {
                     if restarted, $0.problem == .interrupted { $0.note = "The Mac restarted before it was done" }
                 }
                 guard let new = self.job(j.id) else { return }
-                if new.state == .done { self.ranSince += 1 }
+                if new.state == .done, !new.tonight { self.ranSince += 1 }        // Topside tells about the night
                 if new.state == .needsYou {
                     if new.problem != .stopped { self.needsOwner(new) }
                     if !self.jobs.contains(where: { $0.state == .waiting }) { self.ranSince = 0 }       // it was just told, no need to say the list is over too

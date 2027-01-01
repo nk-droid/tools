@@ -9,6 +9,8 @@ struct Request: Codable {
     var provider: Provider
     var added: Date
     var attached = false
+    var permission: Permission?
+    var tonight: Bool?
 }
 
 /// The data folder. Every task has a folder of its own in `tasks`. The command line only
@@ -117,7 +119,7 @@ struct Place {
 
     static func job(_ r: Request) -> Job {
         var j = Job(id: r.id, title: r.title, text: r.text, folder: r.folder)
-        j.provider = r.provider; j.added = r.added; j.attached = r.attached
+        j.provider = r.provider; j.added = r.added; j.attached = r.attached; j.permission = r.permission ?? .careful; j.tonight = r.tonight ?? false
         return j
     }
 

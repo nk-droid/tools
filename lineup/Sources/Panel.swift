@@ -89,7 +89,7 @@ func stops(_ e: Engine, _ m: PanelModel) -> [Stop] {
     case .list:
         let p = { m.provider = flip(m.provider) }, q = { m.permission = flip(m.permission) }
         var out = [Stop(id: "text"), Stop(id: "folder", press: { m.folderMenu() }), Stop(id: "provider", press: p, shift: { _ in p() }), Stop(id: "permission", press: q, shift: { _ in q() }),
-                   Stop(id: "add") { m.add(e) }, Stop(id: "gear") { m.go(.settings) }, Stop(id: "switch") { m.start(!e.settings.started) }]
+                   Stop(id: "add") { m.add(e) }, Stop(id: "gear") { m.go(.settings) }, Stop(id: "switch") { m.start(!e.isOn) }]
         let l = Lists(e.jobs, all: m.showAllDone)
         out += (l.needs + l.running + l.waiting + l.done).map { j in Stop(id: j.id, isRow: true) { m.go(.job(j.id)) } }
         if l.more > 0 { out.append(Stop(id: "more", isRow: true) { m.showAllDone = true }) }
@@ -163,7 +163,7 @@ struct TopLine: View {
     @ObservedObject var engine: Engine
     @ObservedObject var model: PanelModel
     var body: some View {
-        let s = engine.status, on = engine.settings.started
+        let s = engine.status, on = engine.isOn
         HStack(spacing: 8) {
             icon(s.kind).frame(width: 16)
             Text(engine.trouble ?? s.text).font(.system(size: 13, weight: .semibold)).foregroundStyle(engine.trouble != nil ? Ink.low : Ink.strong).lineLimit(2).minimumScaleFactor(0.9).help(s.text)

@@ -75,7 +75,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard let self else { return }
             self.show(); if let id, self.engine.job(id) != nil { self.model.go(.job(id)) }
         }
-        engine.needsOwner = { [weak self] j in self?.notes.tell("Needs you: \(j.title)", j.problem == .folder ? "It wants to work in \(shortPath(j.folder)). Allow the folder to start it." : j.note, job: j.id) }
+        engine.needsOwner = { [weak self] j in if j.tonight { return }; self?.notes.tell("Needs you: \(j.title)", j.problem == .folder ? "It wants to work in \(shortPath(j.folder)). Allow the folder to start it." : j.note, job: j.id) }
         engine.listFinished = { [weak self] done, needs in
             self?.notes.tell("The list is finished", needs == 0 ? "\(plural(done, "task")) done" : "\(plural(done, "task")) done, \(needs) need\(needs == 1 ? "s" : "") you")
         }
@@ -107,6 +107,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         model.folderMenu = { [weak self] in self?.folderMenu() }
         model.chooseFolder = { [weak self] in self?.chooseFolder($0) }
     }
+
+    /// Opening Lineup again, from Topside or Finder, shows the list.
+    func applicationShouldHandleReopen(_ app: NSApplication, hasVisibleWindows: Bool) -> Bool { show(); return false }
 
     // MARK: Folders
 
@@ -140,7 +143,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func clicked() {
         if NSApp.currentEvent?.type == .rightMouseDown {
-            let m = NSMenu(), on = engine.settings.started
+            let m = NSMenu(), on = engine.isOn
             m.addItem(MenuItem("Open") { [weak self] in self?.show() })
             m.addItem(MenuItem(on ? "Pause" : "Start") { [weak self] in self?.model.start(!on) })
             m.addItem(.separator()); m.addItem(MenuItem("Quit Lineup") { NSApp.terminate(nil) })

@@ -36,18 +36,19 @@ enum FolderRule {
 // MARK: Order
 
 /// The next task that can start, going down the list.
-func nextJob(_ jobs: [Job], holds: [Provider: Date], now: Date) -> Job? {
+func nextJob(_ jobs: [Job], started: Bool = true, holds: [Provider: Date], now: Date) -> Job? {
     sorted(jobs).first { j in
-        j.state == .waiting && (j.notBefore ?? .distantPast) <= now && (holds[j.provider] ?? .distantPast) <= now
+        j.state == .waiting && j.mayRun(started) && (j.notBefore ?? .distantPast) <= now && (holds[j.provider] ?? .distantPast) <= now
             && blocker(of: j, in: jobs) == nil && !limitedElsewhere(j, jobs, now)
     }
 }
 func sorted(_ jobs: [Job]) -> [Job] { jobs.sorted { ($0.order, $0.id) < ($1.order, $1.id) } }
 
 /// The earlier task for the same folder that this one has to wait for: one that needs the owner, or one that is half done.
+/// At night nobody is there to look, and those tasks come from different sessions, so only the second counts for them.
 func blocker(of j: Job, in jobs: [Job]) -> Job? {
     sorted(jobs).first { o in
-        o.id != j.id && o.folder == j.folder && (o.order, o.id) < (j.order, j.id) && (o.state == .needsYou || o.isHalfDone)
+        o.id != j.id && o.folder == j.folder && (o.order, o.id) < (j.order, j.id) && (o.state == .needsYou && !(o.tonight && j.tonight) || o.isHalfDone)
     } ?? jobs.first { o in o.id != j.id && o.folder == j.folder && o.isHalfDone && !j.isHalfDone }
 }
 /// Another task of the same program found a limit used up, so this one would too.
@@ -169,17 +170,17 @@ struct Status: Equatable {
     var kind: Kind, text: String
 }
 func status(_ jobs: [Job], started: Bool, holds: [Provider: Date], unread: Set<Provider> = [], now: Date) -> Status {
-    let waiting = sorted(jobs.filter { $0.state == .waiting }), needs = jobs.filter { $0.state == .needsYou }
+    let all = sorted(jobs.filter { $0.state == .waiting }), waiting = all.filter { $0.mayRun(started) }, needs = jobs.filter { $0.state == .needsYou }
     let careful = unread.isEmpty ? "" : ". Couldn't read your \(unread.map(\.name).sorted().joined(separator: " and ")) limits, going on carefully"
     if let r = jobs.first(where: { $0.state == .running }) {
         if r.stopping != nil { return Status(kind: .working, text: "Stopping \(r.title)") }
-        return started ? Status(kind: .working, text: "Working on \(r.title)" + careful) : Status(kind: .paused, text: "Paused, finishing \(r.title)")
+        return r.mayRun(started) ? Status(kind: .working, text: "Working on \(r.title)" + careful) : Status(kind: .paused, text: "Paused, finishing \(r.title)")
     }
-    if !started { return Status(kind: .paused, text: waiting.isEmpty ? "Paused" : "Paused, \(plural(waiting.count, "task")) waiting") }
+    if !started, waiting.isEmpty { return Status(kind: .paused, text: all.isEmpty ? "Paused" : "Paused, \(plural(all.count, "task")) waiting") }
     guard !waiting.isEmpty else {
         return needs.isEmpty ? Status(kind: .idle, text: jobs.isEmpty ? "Ready for your first task" : "All done") : Status(kind: .needsYou, text: "\(plural(needs.count, "task")) need\(needs.count == 1 ? "s" : "") you")
     }
-    if nextJob(jobs, holds: holds, now: now) != nil { return Status(kind: .working, text: "Starting the next task" + careful) }
+    if nextJob(jobs, started: started, holds: holds, now: now) != nil { return Status(kind: .working, text: "Starting the next task" + careful) }
     // Everything waits. Say what comes free first.
     var soonest: (Date, String)?
     func then(_ t: Date, _ text: String) { if t > now, t < soonest?.0 ?? .distantFuture { soonest = (t, text) } }

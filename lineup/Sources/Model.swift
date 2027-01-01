@@ -134,6 +134,8 @@ struct Job: Codable, Identifiable, Equatable {
     var fileCount: Int?              // nil if the folder isn't a git repo
     var commits: Int?
     var attached = false
+    var tonight = false              // chosen for the night in Topside: it starts although the list is paused, its folder is fine, and it never pushes
+    var held = false                 // Pause was pressed after that
 
     init(id: String, title: String, text: String, folder: String) { self.id = id; self.title = title; self.text = text; self.folder = folder }
 
@@ -151,9 +153,12 @@ struct Job: Codable, Identifiable, Equatable {
         worked = get(.worked, 0); allowance = get(.allowance, 0); finished = get(.finished, nil)
         result = get(.result, ""); refused = get(.refused, []); allowed = get(.allowed, []); files = get(.files, [])
         fileCount = get(.fileCount, nil); commits = get(.commits, nil); attached = get(.attached, false)
+        tonight = get(.tonight, false); held = get(.held, false)
     }
 
     var project: String { (folder as NSString).lastPathComponent }
+    /// Whether it may start at all. `started`: the list isn't paused.
+    func mayRun(_ started: Bool) -> Bool { started || tonight && !held }
     /// It has done part of its work, so nothing else should touch its folder in between.
     var isHalfDone: Bool { state == .waiting && began }
 }
