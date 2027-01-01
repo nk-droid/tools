@@ -4,7 +4,7 @@
 
 **A small Mac app in the notch for the things worth a quick look.** Point at the notch to see your Claude Code, Codex and Antigravity sessions, what got done, what this Mac is running, and what your subscriptions cost.
 
-![A tour of the four pages: sessions, the apps that use the CPU and memory, a speed test and a cleanup, subscriptions with the Google Cloud credit and a new trial, the week, and a push. Then three tasks go on overnight, and the notch says in the morning how they went](docs/topside.gif)
+![A tour of the four pages: sessions, the apps that use the CPU and memory, a speed test and a cleanup, subscriptions with the Google Cloud credit and a new trial, the week, and a push. Then a note offers what can go on at night, three tasks are ticked and run one after the other, and the notch says in the morning how they went](docs/topside.gif)
 
 <sub>Drawn with made-up sessions and subscriptions.</sub>
 
