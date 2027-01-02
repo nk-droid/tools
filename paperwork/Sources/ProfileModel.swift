@@ -56,7 +56,7 @@ import SwiftUI
         for p in publish { l.append(.init(text: "\(p.name) changes aren't published", page: "profile", from: .today)) }
         // Once, and again when it is twice as much.
         let o = outdated.filter { o in saved.told?[bare(o.name)].map { $0.since != o.since || o.commits >= $0.commits * 2 } ?? true }
-        if let a = o.first { l.append(.init(text: "\(o.count == 1 ? a.name + " has" : "\(o.count) projects have") changed a lot since you wrote about \(o.count == 1 ? "it" : "them")", page: "profile", from: .today, detail: o.count == 1 ? a.about : o.map(\.name).joined(separator: ", "))) }
+        if let a = o.first { l.append(.init(text: "\(o.count == 1 ? a.name + " has" : "\(o.count) projects have") changed a lot since you wrote about \(o.count == 1 ? "it" : "them")", page: "profile", from: .today, title: "\(o.count == 1 ? a.name + " has" : "\(o.count) projects have") changed a lot", detail: o.count == 1 ? a.about : o.map(\.name).joined(separator: ", "))) }
         return l
     }
     /// Seeing the page is enough.
