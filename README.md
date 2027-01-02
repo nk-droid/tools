@@ -2,6 +2,10 @@
 
 Small tools I build for myself. Each one has its own folder and README, and works without the others.
 
+This is a day with all four:
+
+![One day with all four tools. Three notes on a shop page go from Pinpoint to Lineup, Claude makes the changes, and the page shows them. Topside shows the sessions and limits of Claude, Codex and Antigravity, a command is allowed there, and before a push it finds a phone number it knows from Paperwork. In the evening 4.5 new hours go on an invoice, which is saved and sent. At night Lineup does what was ticked in Topside, and in the morning a refused command is allowed. Then a project that outgrew its text gets a new one on the whole profile](docs/demo.gif)
+
 | Tool | What it does | Start it |
 |---|---|---|
 | <img src="topside/docs/icon.png" width="44" alt=""><br>[Topside](topside/README.md) | A Mac app in the notch: Claude Code, Codex and Antigravity sessions and limits, what got done and isn't pushed yet, what could go on tonight, what keeps this Mac busy, and subscriptions | `open topside/dist/Topside.app` |
