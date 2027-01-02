@@ -1,6 +1,6 @@
 # What the tools hand over
 
-The files and commands behind the arrows in the [diagrams](../README.md#how-they-connect). Each tool works without the others.
+The files and commands behind the arrows in the [diagram](../README.md#how-they-connect). Each tool works without the others.
 
 | From | To | What | How | Without the other tool |
 |---|---|---|---|---|

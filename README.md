@@ -19,10 +19,6 @@ If a tool isn't built yet, or its code has changed, run the build command in its
 
 ![The tools on a Mac. Pinpoint in Chrome gives Lineup notes as a task. Topside in the notch gives Lineup work for the night and hears how it went. Paperwork tells Topside what needs you, and makes the invoice and the texts of the profile. Claude Code and Codex do the tasks, and Topside also shows the sessions and limits of Antigravity](docs/tools-map.png)
 
-What you can do with them. The blue steps are yours:
-
-![Fix a checkout page: you pin three notes on it in Pinpoint, Lineup has Claude or Codex make all three changes, and says when it is done. Work at night: you tick what is open in Topside, Lineup does it overnight, and Topside says how it went. Send an invoice: Paperwork counts your hours, Topside tells you, and you check it and send it. Update your profile: Paperwork spots an old text, Topside tells you, and you approve the text Claude wrote](docs/tools-steps.png)
-
 [What is handed over](docs/how-they-connect.md) lists the files and commands behind the arrows.
 
 ## Adding a tool
